@@ -7,7 +7,7 @@ import { ROLES_CONFIGURABLES, ROL_NOMBRE, savePermisos } from "./lib/permisosRol
 
 export default function PermisosRoles({ items, groups, externas, config, onSaved, db, persist, addAudit, session }) {
   const defecto = (rol, n) => n.roles.includes(rol);
-  const bloqueado = (rol, n) => (n.roles.length === 1 && n.roles[0] === "admin") || (externas[rol] ? !externas[rol].includes(n.key) : false);
+  const bloqueado = (rol, n) => (n.roles.length === 1 && n.roles[0] === "admin") || (n.soloRol && n.soloRol !== rol) || (externas[rol] ? !externas[rol].includes(n.key) : false);
   const valorGuardado = (rol, n) => { const o = config.roles && config.roles[rol]; return o && typeof o[n.key] === "boolean" ? o[n.key] : defecto(rol, n); };
   const [draft, setDraft] = useState(() => Object.fromEntries(ROLES_CONFIGURABLES.map((r) => [r, Object.fromEntries(items.map((n) => [n.key, bloqueado(r, n) ? false : valorGuardado(r, n)]))])));
   const [msg, setMsg] = useState("");
@@ -80,7 +80,7 @@ export default function PermisosRoles({ items, groups, externas, config, onSaved
                 {cat.items.map((n) => (
                   <tr key={n.key}>
                     <td style={{ paddingLeft: 24 }}>{n.label}</td>
-                    <td style={{ textAlign: "center" }}><input type="checkbox" checked disabled readOnly /></td>
+                    <td style={{ textAlign: "center" }}>{n.soloRol ? <span style={{ color: "var(--text-faint)" }} title="Se abre desde Reportes">—</span> : <input type="checkbox" checked disabled readOnly />}</td>
                     {ROLES_CONFIGURABLES.map((r) => (
                       <td key={r} style={{ textAlign: "center" }}>
                         {bloqueado(r, n) ? <span style={{ color: "var(--text-faint)" }} title="No disponible para este rol">—</span>

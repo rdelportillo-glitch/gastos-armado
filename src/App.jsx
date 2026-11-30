@@ -4,7 +4,7 @@ import {
   CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
 import {
-  LayoutDashboard, FilePlus2, History, HardHat, FolderTree, Package,
+  FilePlus2, History, HardHat, FolderTree, Package,
   UserCog, BarChart3, Settings, LogOut, Menu, Search, X, Pencil, Check,
   AlertTriangle, ChevronDown, ChevronRight, Paperclip, Filter, Download,
   Wrench, Ban, RotateCcw, Plus, ShieldAlert, CircleDot, Upload, FileDown,
@@ -20,7 +20,7 @@ import MonitoreosDash from "./MonitoreosDash";
 import MonitoreosConfig from "./MonitoreosConfig";
 import MonitoreosCronograma from "./MonitoreosCronograma";
 import HistoricoModule from "./Historico";
-import InstalacionTVModule, { ReporteInstalacionTV, TVDashboard, TVConfiguracion } from "./InstalacionTV";
+import InstalacionTVModule, { ReporteInstalacionTV, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
 import ArmadosModule from "./Armados";
 import CambioTecnicoCargaModal from "./CambioTecnicoCargaModal";
@@ -703,6 +703,10 @@ const GlobalStyles = () => (
     }
     .amg-sidebar.closed { transform: translateX(-100%); }
     @media (min-width: 900px) { .amg-sidebar.closed { transform: none; } }
+    /* En computador el menú se puede ocultar con el botón de la barra superior. */
+    @media (min-width: 900px) { .amg-sidebar.oculto, .amg-sidebar.closed.oculto { transform: translateX(-100%); visibility: hidden; } }
+    .amg-menu-btn { display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; padding: 4px; margin: 0 0 0 -4px; cursor: pointer; color: inherit; border-radius: 4px; }
+    .amg-menu-btn:hover { background: var(--panel-2); }
 
     .amg-nav-item {
       display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: var(--text-dim);
@@ -713,7 +717,7 @@ const GlobalStyles = () => (
     .amg-nav-item.active { color: var(--accent); background: var(--accent-dim); border-left: 2px solid var(--accent); }
 
     .amg-main { flex: 1; min-width: 0; margin-left: 0; }
-    @media (min-width: 900px) { .amg-main { margin-left: 236px; } }
+    @media (min-width: 900px) { .amg-main { margin-left: 236px; } .amg-main.sin-menu { margin-left: 0; } }
 
     .amg-topbar {
       height: 56px; border-bottom: 1px solid var(--border); display: flex; align-items: center;
@@ -954,7 +958,6 @@ const ASIGNACION_UI = { Badge, Modal, ConfirmModal, StatCard, HoverText, ZonaPic
 const EXTERNAS = { cliente: ["programacion", "armados", "armadosinforme"], tecnico: ["miruta", "midesempeno", "armados", "instalaciontv", "ventas", "productosarmado"] };
 
 const NAV_ITEMS = [
-  { key: "dashboard", label: "Inicio / Dashboard", icon: LayoutDashboard, roles: ["admin", "operador", "consulta"] },
   { key: "registrar", label: "Registrar gasto", icon: FilePlus2, roles: ["admin", "operador"] },
   { key: "historial", label: "Historial de gastos", icon: History, roles: ["admin", "operador", "consulta"] },
   { key: "proveedores", label: "Proveedores", icon: Building2, roles: ["admin", "operador"] },
@@ -965,12 +968,12 @@ const NAV_ITEMS = [
   // Los indicadores del propio técnico (reporte Técnico integral), su posición y el detalle de sus quejas, cierres fuera de horario, garantías y monitoreos. El administrador lo ve para elegir un técnico y ver lo mismo que él ve.
   { key: "midesempeno", label: "Mi desempeño", icon: BarChart3, roles: ["tecnico"] },
   { key: "armados", label: "Armados en almacén", icon: PackagePlus, roles: ["admin", "operador", "consulta", "cliente", "tecnico"] },
-  { key: "armadosinforme", label: "Informe de armados en almacén", icon: BarChart3, roles: ["admin", "operador", "consulta", "cliente"] },
+  // En el menú solo lo tiene el cliente; el equipo interno lo abre desde Reportes.
+  { key: "armadosinforme", label: "Informe de armados en almacén", icon: BarChart3, roles: ["cliente"], soloRol: "cliente" },
   { key: "asignacion", label: "Asignación de servicios", icon: MapPin, roles: ["admin", "operador", "consulta"] },
   { key: "preventiva", label: "Gestión preventiva", icon: Phone, roles: ["admin", "operador", "consulta"] },
   { key: "historico", label: "Histórico de asignación", icon: History, roles: ["admin", "operador", "consulta"] },
   { key: "instalaciontv", label: "Instalación de TV", icon: Tv, roles: ["admin", "operador", "consulta", "tecnico"] },
-  { key: "tvdash", label: "Dashboard Instalación de TV", icon: Tv, roles: ["admin", "operador", "consulta"] },
   { key: "ventas", label: "Ventas", icon: ShoppingCart, roles: ["admin", "operador", "consulta", "tecnico"] },
   // Catálogo de Productos de armado en solo lectura: lo ve el técnico con contrato Producción (lo decide la base de datos, sql/68).
   { key: "productosarmado", label: "Productos de armado", icon: Package, roles: ["tecnico"] },
@@ -993,7 +996,7 @@ const NAV_ITEMS = [
 // Agrupación del menú lateral. Si se agrega un módulo a NAV_ITEMS sin ponerlo
 // aquí, aparece al final bajo "Otros" para que nunca quede fuera del menú.
 const NAV_GROUPS = [
-  { label: "Resumen", keys: ["dashboard", "reportes", "tvdash", "armadosinforme", "monitoreosdash"] },
+  { label: "Resumen", keys: ["reportes", "armadosinforme", "monitoreosdash"] },
   { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma"] },
   { label: "Armados en almacén", keys: ["armados"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
@@ -1006,7 +1009,13 @@ const NAV_GROUPS = [
 
 // Último módulo abierto: al recargar la página se vuelve a él (si el rol aún tiene acceso). Se guarda solo en este navegador.
 const VISTA_KEY = "amg_ultima_vista";
-const leerVista = () => { try { return localStorage.getItem(VISTA_KEY) || "dashboard"; } catch (e) { return "dashboard"; } };
+// Pantalla de entrada: Carga; quien no la tiene (consulta) entra a Reportes.
+const VISTA_INICIAL = "carga";
+const leerVista = () => { try { return localStorage.getItem(VISTA_KEY) || VISTA_INICIAL; } catch (e) { return VISTA_INICIAL; } };
+// Menú lateral oculto en computador (preferencia de este navegador).
+const MENU_KEY = "amg_menu_oculto";
+const leerMenuOculto = () => { try { return localStorage.getItem(MENU_KEY) === "1"; } catch (e) { return false; } };
+const guardarMenuOculto = (v) => { try { localStorage.setItem(MENU_KEY, v ? "1" : "0"); } catch (e) { /* sin almacenamiento: no se recuerda */ } };
 const guardarVista = (v) => { try { localStorage.setItem(VISTA_KEY, v === "tecnico-perfil" ? "tecnicos" : v); } catch (e) { /* sin almacenamiento: no se recuerda */ } };
 
 export default function App() {
@@ -1034,8 +1043,18 @@ export default function App() {
   const externas = externasBase ? (externasOk.length ? externasOk : [externasBase[0]]) : null;
   // Un módulo recordado al que el rol ya no tiene acceso (o que ya no existe) se reemplaza por el primero que sí puede ver.
   const vistaPermitida = (k) => (k === "tecnico-perfil" ? itemsPermitidos.some((n) => n.key === "tecnicos") : itemsPermitidos.some((n) => n.key === k));
-  const view = externas ? (externas.includes(viewState) ? viewState : externas[0]) : (session && !vistaPermitida(viewState) ? (itemsPermitidos[0] ? itemsPermitidos[0].key : "dashboard") : viewState);
+  const vistaDeEntrada = () => [VISTA_INICIAL, "reportes"].find(vistaPermitida) || (itemsPermitidos[0] ? itemsPermitidos[0].key : VISTA_INICIAL);
+  const view = externas ? (externas.includes(viewState) ? viewState : externas[0]) : (session && !vistaPermitida(viewState) ? vistaDeEntrada() : viewState);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [menuOculto, setMenuOculto] = useState(leerMenuOculto);
+  // En el celular el botón abre el menú encima de la pantalla; en computador lo oculta o lo muestra.
+  const alternarMenu = () => {
+    if (!window.matchMedia("(min-width: 900px)").matches) { setSidebarOpen(true); return; }
+    setSidebarOpen(false);
+    setMenuOculto(!menuOculto);
+    guardarMenuOculto(!menuOculto);
+  };
+  // Las categorías del menú arrancan contraídas: aquí queda en false la que la persona abre.
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const [selectedTechId, setSelectedTechId] = useState(null);
   const [monPrefill, setMonPrefill] = useState(null); // desde el cronograma: abre el formulario de monitoreo con el técnico y el auditor elegidos
@@ -1164,7 +1183,8 @@ export default function App() {
   const handleLogout = async () => {
     await api.signOut();
     setSession(null);
-    setView("dashboard");
+    setView(VISTA_INICIAL);
+    setCollapsedGroups({});
   };
 
   if (loading) {
@@ -1221,7 +1241,7 @@ export default function App() {
 
       {sidebarOpen && <div onClick={() => setSidebarOpen(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 39 }} />}
 
-      <div className={`amg-sidebar ${sidebarOpen ? "" : "closed"}`}>
+      <div className={`amg-sidebar ${sidebarOpen ? "" : "closed"} ${menuOculto ? "oculto" : ""}`}>
         <div style={{ padding: "18px 16px", borderBottom: "1px solid var(--border)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <div style={{ width: 30, height: 30, borderRadius: 6, background: "var(--accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -1235,12 +1255,12 @@ export default function App() {
         </div>
         <div style={{ flex: 1, overflowY: "auto", padding: "10px 0" }} className="amg-scroll">
           {navGroups.map((g) => {
-            const collapsed = !!collapsedGroups[g.label];
+            const collapsed = collapsedGroups[g.label] !== false;
             // Con el grupo plegado se sigue mostrando la opción activa, para no perder dónde estás.
             const visibles = collapsed ? g.items.filter(isNavActive) : g.items;
             return (
               <div key={g.label}>
-                <div onClick={() => setCollapsedGroups({ ...collapsedGroups, [g.label]: !collapsed })}
+                <div onClick={() => setCollapsedGroups((c) => ({ ...c, [g.label]: !collapsed }))}
                   style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px 5px", fontSize: 10.5, fontWeight: 700, letterSpacing: 0.7, textTransform: "uppercase", color: "var(--text-faint)", cursor: "pointer", userSelect: "none" }}>
                   <span>{g.label}</span>
                   {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
@@ -1264,10 +1284,10 @@ export default function App() {
         </div>
       </div>
 
-      <div className="amg-main">
+      <div className={`amg-main ${menuOculto ? "sin-menu" : ""}`}>
         <div className="amg-topbar">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <Menu size={20} style={{ cursor: "pointer" }} className="amg-mobile-only" onClick={() => setSidebarOpen(true)} />
+            <button type="button" className="amg-menu-btn" title={menuOculto ? "Mostrar el menú" : "Ocultar el menú"} aria-label={menuOculto ? "Mostrar el menú" : "Ocultar el menú"} onClick={alternarMenu}><Menu size={20} /></button>
             <div style={{ fontWeight: 600, fontSize: 14.5 }}>
               {NAV_ITEMS.find((n) => n.key === view)?.label || (view === "tecnico-perfil" ? "Perfil de persona" : "")}
             </div>
@@ -1283,9 +1303,8 @@ export default function App() {
 
         <EmergenteAviso av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
         <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={async () => { await refrescar({ manual: true }); return dbRef.current; }} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
-        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "tvdash", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash"].includes(view) ? "wide" : ""}`}>
+        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash"].includes(view) ? "wide" : ""}`}>
           {["asignacion", "carga", "preventiva"].includes(view) && <FranjaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />}
-          {view === "dashboard" && <Dashboard db={db} onGoTech={goToTech} />}
           {view === "registrar" && <RegistrarGasto db={db} persist={persist} addAudit={addAudit} session={session} onGoInventario={() => setView("inventario")} />}
           {view === "pagos" && <PagosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "proveedores" && <ProveedoresModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
@@ -1300,7 +1319,6 @@ export default function App() {
           {view === "programacion" && <ProgramacionModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "armados" && <ArmadosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "armadosinforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
-          {view === "tvdash" && <TVDashboard db={db} ui={ASIGNACION_UI} />}
           {view === "asignacion" && <AsignacionModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "preventiva" && <GestionPreventivaModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "historico" && <HistoricoModule db={db} ui={ASIGNACION_UI} session={session} persist={persist} addAudit={addAudit} />}
@@ -1514,200 +1532,6 @@ function FiltersBar({ filters, setFilters, db, showTechStatus = true, porBanco =
 /* ============================================================================
    DASHBOARD
 ============================================================================ */
-
-// Resumen de la operación de los últimos 7 días finalizados (viene del histórico de asignación).
-// Si aún no hay días finalizados, o el SQL del histórico no se ha corrido, no se muestra nada.
-function DashAsignacion() {
-  const [rows, setRows] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    const d = new Date(); d.setDate(d.getDate() - 6);
-    fetchHistory({ from: d.toISOString().slice(0, 10), to: todayISO() }).then((r) => { if (alive) setRows(r); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  if (rows.length === 0) return null;
-  const prod = rows.reduce((s, r) => s + (Number(r.quantity) || 1), 0);
-  const rea = rows.filter((r) => r.resultado === "Realizado").reduce((s, r) => s + (Number(r.quantity) || 1), 0);
-  return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-dim)", marginBottom: 8 }}>Operación de asignación · últimos 7 días</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px,1fr))", gap: 12 }}>
-        <StatCard label="Productos asignados" value={prod.toLocaleString("es-CO")} sub={`${new Set(rows.map((r) => r.day)).size} días finalizados`} accent />
-        <StatCard label="Efectividad" value={`${prod ? Math.round((rea / prod) * 100) : 0}%`} sub={`${rea.toLocaleString("es-CO")} realizados`} />
-        <StatCard label="No realizados" value={(prod - rea).toLocaleString("es-CO")} sub="volvieron a pendientes" />
-        <StatCard label="Técnicos con ruta" value={new Set(rows.map((r) => r.technician_id || r.technician_name)).size} sub="distintos en el periodo" />
-      </div>
-    </div>
-  );
-}
-
-function Dashboard({ db, onGoTech }) {
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const L = useLookups(db);
-  const activeExpenses = useMemo(() => db.expenses.filter((e) => e.status === "Activo"), [db.expenses]);
-  const filteredAll = useMemo(() => applyAllFilters(activeExpenses, filters, db.technicians), [activeExpenses, filters, db.technicians]);
-  const filteredDims = useMemo(() => applyDimFilters(activeExpenses, filters, db.technicians), [activeExpenses, filters, db.technicians]);
-
-  const now = new Date();
-  const refYear = filters.year ? parseInt(filters.year, 10) : now.getFullYear();
-  const refMonth = filters.month ? parseInt(filters.month, 10) : now.getMonth() + 1;
-  const refKey = `${refYear}-${pad2(refMonth)}`;
-  const prevD = new Date(refYear, refMonth - 2, 1);
-  const prevKey = `${prevD.getFullYear()}-${pad2(prevD.getMonth() + 1)}`;
-
-  const gastoMes = filteredDims.filter((e) => monthKey(e.date) === refKey).reduce((s, e) => s + e.totalValue, 0);
-  const gastoMesAnt = filteredDims.filter((e) => monthKey(e.date) === prevKey).reduce((s, e) => s + e.totalValue, 0);
-  const gastoAnio = filteredDims.filter((e) => yearOf(e.date) === String(refYear)).reduce((s, e) => s + e.totalValue, 0);
-  const variacion = gastoMesAnt > 0 ? ((gastoMes - gastoMesAnt) / gastoMesAnt) * 100 : (gastoMes > 0 ? 100 : 0);
-
-  const numMovs = filteredAll.length;
-  const filteredAllConTecnico = useMemo(() => filteredAll.filter((e) => e.technicianId), [filteredAll]);
-  const techsConGasto = new Set(filteredAllConTecnico.map((e) => e.technicianId)).size;
-  const totalFiltrado = filteredAll.reduce((s, e) => s + e.totalValue, 0);
-  const promedioPorTecnico = techsConGasto ? filteredAllConTecnico.reduce((s, e) => s + e.totalValue, 0) / techsConGasto : 0;
-
-  const porCategoria = useMemo(() => {
-    const m = {};
-    filteredAll.forEach((e) => { m[e.categoryId] = (m[e.categoryId] || 0) + e.totalValue; });
-    return Object.entries(m).map(([id, val]) => ({ name: L.catById[id]?.name || id, value: val })).sort((a, b) => b.value - a.value);
-  }, [filteredAll, L]);
-
-  const porSubcategoria = useMemo(() => {
-    const m = {};
-    filteredAll.forEach((e) => { m[e.subcategoryId] = (m[e.subcategoryId] || 0) + e.totalValue; });
-    return Object.entries(m).map(([id, val]) => ({ name: L.subById[id]?.name || id, value: val })).sort((a, b) => b.value - a.value);
-  }, [filteredAll, L]);
-
-  const porTecnico = useMemo(() => {
-    const m = {};
-    filteredAllConTecnico.forEach((e) => { m[e.technicianId] = (m[e.technicianId] || 0) + e.totalValue; });
-    return Object.entries(m).map(([id, val]) => ({ name: L.techById[id]?.name || id, value: val })).sort((a, b) => b.value - a.value);
-  }, [filteredAllConTecnico, L]);
-
-  const evolucion12 = useMemo(() => {
-    const keys = last12MonthKeys();
-    const m = Object.fromEntries(keys.map((k) => [k, 0]));
-    filteredDims.forEach((e) => { const k = monthKey(e.date); if (k in m) m[k] += e.totalValue; });
-    return keys.map((k) => ({ mes: monthLabel(k), valor: m[k] }));
-  }, [filteredDims]);
-
-  const gastoMensualAnio = useMemo(() => {
-    const keys = currentYearMonths().filter((k) => k.startsWith(String(refYear)));
-    const m = Object.fromEntries(keys.map((k) => [k, 0]));
-    filteredDims.forEach((e) => { const k = monthKey(e.date); if (k in m) m[k] += e.totalValue; });
-    return keys.map((k) => ({ mes: monthLabel(k), valor: m[k] }));
-  }, [filteredDims, refYear]);
-
-  const catTop = porCategoria[0]?.name || "-";
-  const subTop = porSubcategoria[0]?.name || "-";
-  const techTopAll = useMemo(() => {
-    const m = {};
-    activeExpenses.filter((e) => e.technicianId).forEach((e) => { m[e.technicianId] = (m[e.technicianId] || 0) + e.totalValue; });
-    let best = null, bv = -1;
-    Object.entries(m).forEach(([id, v]) => { if (v > bv) { bv = v; best = id; } });
-    return best ? { name: L.techById[best]?.name, id: best, value: bv } : null;
-  }, [activeExpenses, L]);
-
-  const promedioMensualCat = useMemo(() => {
-    const keys = last12MonthKeys();
-    const byMonth = {};
-    keys.forEach((k) => (byMonth[k] = 0));
-    activeExpenses.forEach((e) => { const k = monthKey(e.date); if (k in byMonth) byMonth[k] += e.totalValue; });
-    const vals = Object.values(byMonth);
-    return vals.reduce((a, b) => a + b, 0) / (vals.length || 1);
-  }, [activeExpenses]);
-
-  const alertaCategoria = gastoMes > promedioMensualCat * 1.3 && promedioMensualCat > 0;
-
-  return (
-    <div>
-      <FiltersBar filters={filters} setFilters={setFilters} db={db} />
-
-      {alertaCategoria && (
-        <div className="amg-alert warn"><AlertTriangle size={15} style={{ marginTop: 1 }} />
-          El gasto del mes de referencia ({fmtCOP(gastoMes)}) supera en más de 30% el promedio mensual de los últimos 12 meses ({fmtCOP(promedioMensualCat)}).
-        </div>
-      )}
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px,1fr))", gap: 12, marginBottom: 18 }}>
-        <StatCard label="Gasto total del mes" value={fmtCOP(gastoMes)} accent />
-        <StatCard label="Gasto total del año" value={fmtCOP(gastoAnio)} />
-        <StatCard label="Gasto mes anterior" value={fmtCOP(gastoMesAnt)} />
-        <StatCard label="Variación vs. mes anterior" value={`${variacion >= 0 ? "+" : ""}${variacion.toFixed(1)}%`} sub={variacion >= 0 ? "Incremento" : "Disminución"} />
-        <StatCard label="Movimientos (filtro)" value={numMovs} />
-        <StatCard label="Técnicos con gasto" value={techsConGasto} />
-        <StatCard label="Promedio por técnico" value={fmtCOP(promedioPorTecnico)} />
-        <StatCard label="Categoría con mayor gasto" value={catTop} />
-        <StatCard label="Subcategoría con mayor gasto" value={subTop} />
-        <StatCard label="Técnico con mayor gasto acumulado" value={techTopAll?.name || "-"} sub={techTopAll ? fmtCOP(techTopAll.value) : ""} />
-      </div>
-
-      <DashAsignacion />
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px,1fr))", gap: 14 }}>
-        <ChartPanel title="Gasto mensual (año de referencia)">
-          <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={gastoMensualAnio}><CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis dataKey="mes" tick={{ fill: "#6B5D4D", fontSize: 11 }} /><YAxis tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Bar dataKey="valor" fill="#D98D34" radius={[3, 3, 0, 0]} /></BarChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Evolución del gasto — últimos 12 meses">
-          <ResponsiveContainer width="100%" height={230}>
-            <LineChart data={evolucion12}><CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis dataKey="mes" tick={{ fill: "#6B5D4D", fontSize: 11 }} /><YAxis tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Line type="monotone" dataKey="valor" stroke="#4C7EC9" strokeWidth={2} dot={{ r: 3 }} /></LineChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Gastos por categoría">
-          <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={porCategoria} layout="vertical" margin={{ left: 20 }}><CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis type="number" tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} /><YAxis type="category" dataKey="name" width={130} tick={{ fill: "#6B5D4D", fontSize: 11 }} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Bar dataKey="value" fill="#3F9D6E" radius={[0, 3, 3, 0]} /></BarChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Participación % por categoría">
-          <ResponsiveContainer width="100%" height={230}>
-            <PieChart><Pie data={porCategoria} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={(e) => `${e.name} ${(e.percent * 100).toFixed(0)}%`} labelLine={false}>
-              {porCategoria.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-            </Pie><Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} /></PieChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Gastos por subcategoría (top 8)">
-          <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={porSubcategoria.slice(0, 8)}><CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis dataKey="name" tick={{ fill: "#6B5D4D", fontSize: 10 }} angle={-25} textAnchor="end" height={60} /><YAxis tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Bar dataKey="value" fill="#A9744F" radius={[3, 3, 0, 0]} /></BarChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Top 10 técnicos con mayor gasto">
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={porTecnico.slice(0, 10)} layout="vertical" margin={{ left: 40 }}><CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis type="number" tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} /><YAxis type="category" dataKey="name" width={140} tick={{ fill: "#6B5D4D", fontSize: 10 }} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Bar dataKey="value" fill="#D98D34" radius={[0, 3, 3, 0]} onClick={(d) => { const t = db.technicians.find((tt) => tt.name === d.name); if (t) onGoTech(t.id); }} style={{ cursor: "pointer" }} /></BarChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-
-        <ChartPanel title="Comparativo: mes de referencia vs. mes anterior">
-          <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={[{ name: monthLabel(prevKey), valor: gastoMesAnt }, { name: monthLabel(refKey), valor: gastoMes }]}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis dataKey="name" tick={{ fill: "#6B5D4D", fontSize: 11 }} /><YAxis tick={{ fill: "#6B5D4D", fontSize: 10 }} tickFormatter={(v) => (v / 1000).toFixed(0) + "k"} />
-              <Tooltip formatter={(v) => fmtCOP(v)} contentStyle={{ background: "#F7F1E4", border: "1px solid #E3D8C4" }} />
-              <Bar dataKey="valor" radius={[3, 3, 0, 0]}>
-                <Cell fill="#4C7EC9" /><Cell fill="#D98D34" />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartPanel>
-      </div>
-    </div>
-  );
-}
 
 function ChartPanel({ title, children }) {
   return (
@@ -7121,6 +6945,7 @@ function Reportes({ db, session }) {
     avanceAuditoria: { title: "Cumplimiento (avance de auditoría)", custom: true },
     informeJamar: { title: "Informe de cierre (todas las empresas: resumen, devueltos, pendientes, garantías y primer piso)", custom: true },
     instalaciontv: { title: "Instalación de TV (contactabilidad y concreción)", custom: true },
+    armadosInforme: { title: "Informe de armados en almacén", custom: true },
   };
 
   const rep = active ? reports[active] : null;
@@ -7132,7 +6957,7 @@ function Reportes({ db, session }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px,1fr))", gap: 10, marginBottom: 18 }}>
         {Object.entries(reports).map(([key, r]) => (
           <div key={key} className="amg-card" style={{ padding: 14, cursor: "pointer", borderColor: active === key ? "var(--accent)" : undefined }} onClick={() => setActive(key)}>
-            <div style={{ fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{key === "gastos" && <BarChart3 size={14} color="var(--accent)" />}{key === "vinipel" && <Gauge size={14} color="var(--accent)" />}{key === "stock" && <Boxes size={14} color="var(--accent)" />}{(key === "asignacion" || key === "avanceAuditoria" || key === "instalaciontv" || key === "picoplaca" || key === "zonasSinCoord" || key === "cierreExtreme" || key === "resumenRutas" || key === "capacidad" || key === "csat" || key === "quejas" || key === "garantias" || key === "productividad" || key === "dimensionamiento" || key === "diferenciaTiempos" || key === "dimensionamientoMin" || key === "tecnicoIntegral" || key === "malCerrado") && <MapPin size={14} color="var(--accent)" />}{r.title}</div>
+            <div style={{ fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{key === "gastos" && <BarChart3 size={14} color="var(--accent)" />}{key === "vinipel" && <Gauge size={14} color="var(--accent)" />}{key === "stock" && <Boxes size={14} color="var(--accent)" />}{(key === "asignacion" || key === "avanceAuditoria" || key === "instalaciontv" || key === "picoplaca" || key === "zonasSinCoord" || key === "cierreExtreme" || key === "resumenRutas" || key === "capacidad" || key === "csat" || key === "quejas" || key === "garantias" || key === "productividad" || key === "dimensionamiento" || key === "diferenciaTiempos" || key === "dimensionamientoMin" || key === "tecnicoIntegral" || key === "malCerrado" || key === "armadosInforme") && <MapPin size={14} color="var(--accent)" />}{r.title}</div>
             <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>Ver reporte →</div>
           </div>
         ))}
@@ -7159,6 +6984,7 @@ function Reportes({ db, session }) {
       {rep && active === "avanceAuditoria" && <ReporteAvanceAuditoria db={db} />}
       {rep && active === "informeJamar" && <ReporteInformeJamar db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} />}
+      {rep && active === "armadosInforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
 
       {rep && !rep.custom && (
         <div className="amg-card" style={{ padding: 14 }}>
