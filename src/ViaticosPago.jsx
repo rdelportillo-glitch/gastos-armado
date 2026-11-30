@@ -44,8 +44,11 @@ function PlanesDatosModal({ db, persist, addAudit, session, ui, fecha, cfg, onCf
     (db.expenses || []).filter((e) => e.status === "Activo" && e.subcategoryId === subId && e.date.slice(0, 7) === mes && e.technicianId).forEach((e) => set.add(e.technicianId));
     return set;
   }, [db.expenses, subId, mes]);
-  const personas = db.technicians.filter((t) => t.status === "Activo" && (!q.trim() || plano(`${t.name} ${t.code}`).includes(plano(q)))).sort((a, b) => a.name.localeCompare(b.name, "es"));
-  const marcados = db.technicians.filter((t) => sel.has(t.id) && t.status === "Activo" && !yaRecibio.has(t.id));
+  // A quien la empresa le paga el plan directamente (marca en Personal) no se le registra el auxilio, aunque estuviera marcado de meses anteriores.
+  const aplica = (t) => t.status === "Activo" && !t.planDatosDirecto;
+  const directos = db.technicians.filter((t) => t.status === "Activo" && t.planDatosDirecto).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const personas = db.technicians.filter((t) => aplica(t) && (!q.trim() || plano(`${t.name} ${t.code}`).includes(plano(q)))).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const marcados = db.technicians.filter((t) => sel.has(t.id) && aplica(t) && !yaRecibio.has(t.id));
   const todosMarcados = personas.length > 0 && personas.every((t) => sel.has(t.id));
   const NOMBRE_MES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
   const mesTxt = `${NOMBRE_MES[Number(mes.slice(5, 7)) - 1]} ${mes.slice(0, 4)}`;
@@ -97,6 +100,7 @@ function PlanesDatosModal({ db, persist, addAudit, session, ui, fecha, cfg, onCf
         ))}
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Incluye a todo el personal activo, también el administrativo. La lista de personas y el valor se recuerdan para el mes siguiente. A quien ya tiene un gasto de esta subcategoría en el mes no se le vuelve a registrar.</div>
+      {directos.length > 0 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 4 }} title={directos.map((t) => t.name).join(", ")}>No aparecen {directos.length} persona(s) a quienes la empresa les paga el plan directamente: {directos.slice(0, 6).map((t) => t.name).join(", ")}{directos.length > 6 ? "..." : ""} (se cambia en Personal).</div>}
       {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
     </ui.Modal>
   );
