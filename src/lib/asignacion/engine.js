@@ -56,7 +56,13 @@ import { reporteIndicaIncumplimiento } from "./prioReporte.js";
     return null;
   }
 
-  const CIUDAD_POR_BARRIO = ['PUNTA CANOA', 'BONDA', 'DON JACA', 'BAHIA CONCHA', 'ALTOS DE BAHIA CONCHA', 'TIERRA BAJA'];
+  // Columna buscada sin importar mayúsculas, tildes, espacios o guiones del encabezado ("Cliente Prioritario" = "CLIENTE_PRIORITARIO").
+  function columna(r, nombre) {
+    const k = Object.keys(r).find((h) => deaccent(U(h)).replace(/[^A-Z0-9]/g, '') === nombre);
+    return k === undefined ? null : r[k];
+  }
+
+  const CIUDAD_POR_BARRIO =['PUNTA CANOA', 'BONDA', 'DON JACA', 'BAHIA CONCHA', 'ALTOS DE BAHIA CONCHA', 'TIERRA BAJA'];
 
   function tipoServicio(rep) {
     const s = deaccent(U(rep));
@@ -166,7 +172,7 @@ import { reporteIndicaIncumplimiento } from "./prioReporte.js";
           zona: loc.zona, zonaVia: loc.via, idzona: loc.idzona, cluster: loc.cluster, zc: loc.zc, region: loc.region, lat: loc.lat, lng: loc.lng,
           complejidad, empotrable, personas: personas >= 2 ? 2 : 1,
           perfil: (complejidad === 'Alta' || empotrable) ? 'Maestro' : 'Aprendiz',
-          km: km ? km[0] : null, tipoArmado: txt(pick(r, 'TIPOARMADO')), origen: txt(pick(r, '_origen')) || 'Base',
+          km: km ? km[0] : null, tipoArmado: txt(pick(r, 'TIPOARMADO')), clientePrioritario: txt(columna(r, 'CLIENTEPRIORITARIO')), origen:txt(pick(r, '_origen')) || 'Base',
         });
       }
     }
