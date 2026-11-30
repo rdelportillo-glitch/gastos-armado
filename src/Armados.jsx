@@ -549,7 +549,7 @@ function ApoyoModal({ ui, armado: a, requestNo, tecnicos, onClose, onDone }) {
     try {
       const apoyo = tecnicos.find((t) => t.id === apoyoId) || null;
       const h = await cambiarApoyo({ assembly: a, apoyo, requestNo });
-      await onDone(`${apoyo ? `Apoyo ${apoyo.name} guardado` : "Apoyo quitado"} en ${a.product_name}.${h.historico ? ` Se actualizó en ${h.historico} fila(s) del histórico de asignación.` : " Todavía no está en el histórico: irá con el apoyo cuando se envíe."}`);
+      await onDone(`${apoyo ? `Apoyo ${apoyo.name} guardado` : "Apoyo quitado"} en ${a.product_name}.${h.historico ? ` Se actualizó en ${h.historico} fila(s) del histórico de asignación.` : !A.suma(a) ? " Este registro no suma al armado: no va al histórico." : " Todavía no está en el histórico: irá con el apoyo cuando se envíe."}`);
     } catch (e) { setError(e.message); setBusy(false); }
   };
   return (
@@ -591,7 +591,7 @@ function DetalleModal({ ui, session, internal, esCliente, esTecnico, tecnicos = 
     try {
       const h = await enviarAlHistorico({ request: r, assemblies, warehouse, session });
       const texto = h.omitido ? r.request_no + " ya está en el histórico de asignación (pasó por la Asignación diaria): no se duplicó." : h.n ? h.n + " armado(s) de " + r.request_no + " enviados al histórico de asignación con fecha " + ui.fmtDate(h.dia) + " (la de cierre del PQR): " + h.productos.join("; ") + "." + (h.yaEnAsignacion ? " " + h.yaEnAsignacion + " ya estaban en el histórico por la Asignación diaria (no se duplicaron)." : "") + (h.movidas ? " " + h.movidas + " ya estaban con otra fecha y pasaron a la de cierre." : "") : "No hay armados para enviar al histórico.";
-      const completo = texto + (h.movidasAsignacion ? " " + h.movidasAsignacion + " registro(s) de la Asignación diaria pasaron a la fecha de cierre (" + ui.fmtDate(h.dia) + ")." : "");
+      const completo = texto + textoNoSuman(h.noSuman) +(h.movidasAsignacion ? " " + h.movidasAsignacion + " registro(s) de la Asignación diaria pasaron a la fecha de cierre (" + ui.fmtDate(h.dia) + ")." : "");
       setAvisoEnvio(completo); setMsg(completo);
     } catch (e) { setError("No se pudo enviar al histórico: " + e.message); }
     setEnviando(false);
@@ -608,7 +608,7 @@ function DetalleModal({ ui, session, internal, esCliente, esTecnico, tecnicos = 
         <button className="amg-btn" onClick={onClose}>Cerrar</button>
         {!esTecnico && <button className="amg-btn" disabled={pdfBusy} onClick={onPdf} title="PDF con los datos del PQR, los armados y los soportes (fotos)"><FileText size={14} /> {pdfBusy ? "Generando informe..." : "Informe PDF"}</button>}
         {r.status === "Cerrada" && !esTecnico && <button className="amg-btn" onClick={descargarCierre}><Download size={14} /> Descargar cierre (Excel)</button>}
-        {r.status === "Cerrada" && internal && <button className="amg-btn" disabled={enviando} title="Envía los armados al Histórico de asignación con la fecha en que se cerró el PQR (no duplica; si ya estaban con otra fecha, los pasa a la de cierre)" onClick={enviarHistorico}>{enviando ? "Enviando..." : "Enviar al histórico"}</button>}
+        {r.status === "Cerrada" && internal && <button className="amg-btn" disabled={enviando} title="Envía lo que se armó al Histórico de asignación con la fecha en que se cerró el PQR (no duplica; si ya estaba con otra fecha, lo pasa a la de cierre). Lo que no suma al armado no se envía" onClick={enviarHistorico}>{enviando ? "Enviando..." : "Enviar al histórico"}</button>}
         {session.role === "admin" && (r.status === "Cerrada" || r.status === "Cancelada") && <button className="amg-btn" onClick={() => cambiar({ status: "Abierta", closed_at: null, closed_by: null, cancel_reason: null }, `${r.request_no} reabierta.`)}><RotateCcw size={14} /> {r.status === "Cancelada" ? "Reactivar" : "Reabrir"}</button>}
         {puedeCancelar && <button className="amg-btn" onClick={() => setCancelar(true)}><Ban size={14} color="var(--red)" /> Cancelar / anular solicitud</button>}
         {canEditReq && <button className="amg-btn" onClick={onEdit}><Pencil size={14} /> Editar solicitud</button>}
@@ -669,6 +669,11 @@ function DetalleModal({ ui, session, internal, esCliente, esTecnico, tecnicos = 
   );
 }
 
+// Al histórico solo va lo que se armó: se avisa cuántos registros quedaron por fuera.
+function textoNoSuman(n) {
+  return n ? ` ${n} registro(s) que no suman al armado no se envían al histórico.` : "";
+}
+
 function MotivoModal({ ui, titulo, texto, boton, onConfirm, onClose }) {
   const [motivo, setMotivo] = useState("");
   return (
@@ -702,6 +707,7 @@ function CierreModal({ ui, session, request: r, warehouse, assemblies, onClose, 
       try {
         const h = await enviarAlHistorico({ request: { ...r, pqr_number: pqr.trim(), closed_at: cerradaEn }, assemblies, warehouse, session });
         extra = h.omitido ? " Ya estaba en el histórico de asignación." : h.n ? ` ${h.n} armado(s) enviados al histórico de asignación con la fecha de cierre.${h.yaEnAsignacion ? ` (${h.yaEnAsignacion} ya estaban por la Asignación diaria.)` : ""}` : "";
+        extra += textoNoSuman(h.noSuman);
         if (h.movidasAsignacion) extra += ` ${h.movidasAsignacion} registro(s) de la Asignación diaria pasaron a la fecha de este cierre.`;
       } catch (e) { extra = ` Ojo: no se pudieron enviar al histórico de asignación (${e.message}); usa "Enviar al histórico" en el detalle de la solicitud.`; }
       await onDone(`${r.request_no} cerrada con el PQR ${pqr.trim()}. Ya puedes descargar el Excel del cierre.${extra}`);

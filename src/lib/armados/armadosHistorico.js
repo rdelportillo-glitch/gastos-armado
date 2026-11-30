@@ -1,5 +1,6 @@
-// Al cerrar una solicitud de armado en almacén (PQR), sus armados viajan al Histórico de asignación con la fecha en que se CERRÓ el PQR (closed_at),
+// Al cerrar una solicitud de armado en almacén (PQR), lo que SE ARMÓ viaja al Histórico de asignación con la fecha en que se CERRÓ el PQR (closed_at),
 // no con la de registro del armado. Una fila por registro de armado (producto, cantidad, técnico), con el almacén como ubicación y el número de PQR como servicio.
+// Los registros con causal que no suma al armado (producto ya armado, condición no operable, espera prolongada, no armado por novedad) NO se envían.
 // Es idempotente: la fila usa el id del armado como service_id y el histórico es único por (día, service_id), así que cerrar, reabrir y volver a cerrar
 // (o pulsar "Enviar al histórico") no duplica nada. Si las filas ya estaban en el histórico con otra fecha (la de registro, como se hacía antes, o la de un cierre anterior),
 // al volver a enviarlas pasan a la fecha de cierre actual (se les cambia el día; no se borra nada).
@@ -24,15 +25,14 @@ export function filasHistorico({ request: r, assemblies, warehouse: w, regionDe,
   const dia = diaLocal(r.closed_at); // fecha de cierre del PQR; si no la hay, la del registro del armado
   const servicio = String(r.pqr_number || "").trim() || r.request_no;
   const almacen = w || {};
-  return activos(assemblies, r.id).map((a) => {
-    const hecho = suma(a); // las causales negativas (no quedó armado) no suman, pero también viajan al histórico como No realizado
+  return activos(assemblies, r.id).filter(suma).map((a) => {
     return {
       day: dia || a.assembled_on, service_id: a.id, servicio, codigo: a.product_code || null, producto: a.product_name || null, quantity: a.quantity, tiempo_min: null,
       technician_id: a.technician_id || null, technician_name: a.technician_name || null, helper_name: a.helper_name || null,
       region: regionDe(almacen.department), departamento: almacen.department || null, ciudad: almacen.city || null, barrio: almacen.neighborhood || null,
       direccion: almacen.address || almacen.name || null, cliente: almacen.name || r.client || null, zona: null, ruta_orden: null, prioridad: null, tipo: "Armado en almacén",
-      resultado: hecho ? "Realizado" : "No realizado", estado_extreme: hecho ? "Realizado" : "No realizado", causal_extreme: null, causal_auditada: a.cause || null, diagnostico: null,
-      armado: hecho ? "SI" : "NO", notas: a.notes || null, finalized_by: userId,
+      resultado: "Realizado", estado_extreme: "Realizado", causal_extreme: null, causal_auditada: a.cause || null, diagnostico: null,
+      armado: "SI", notas: a.notes || null, finalized_by: userId,
     };
   });
 }
@@ -179,12 +179,13 @@ const COLUMNAS_ASIGNACION = "id,day,service_id,servicio,codigo,resultado,fila_cs
 export async function corregirFechasHistorico({ requests, assemblies }) {
   const diaPorId = new Map();
   const solicitudDe = new Map();
+  const queSuman = new Set(); // solo lo que se armó se envía: lo demás no cuenta como pendiente de enviar
   (requests || []).filter((r) => r.status === "Cerrada" && r.closed_at).forEach((r) => {
     const dia = diaLocal(r.closed_at);
-    activos(assemblies, r.id).forEach((a) => { diaPorId.set(a.id, dia); solicitudDe.set(a.id, r.id); });
+    activos(assemblies, r.id).forEach((a) => { diaPorId.set(a.id, dia); solicitudDe.set(a.id, r.id); if (suma(a)) queSuman.add(a.id); });
   });
   const res = await redatar(diaPorId);
-  const sinEnviar = [...diaPorId.keys()].filter((id) => !res.encontrados.has(id)).length;
+  const sinEnviar = [...queSuman].filter((id) => !res.encontrados.has(id)).length;
   const diaDe = new Map((requests || []).filter((r) => r.status === "Cerrada" && r.closed_at && r.request_no).map((r) => [r.request_no.toUpperCase(), diaLocal(r.closed_at)]));
   const deAsignacion = [];
   for (let start = 0; ; start += 1000) {
@@ -197,13 +198,15 @@ export async function corregirFechasHistorico({ requests, assemblies }) {
   return { solicitudes: new Set(solicitudDe.values()).size, armados: diaPorId.size, movidas: res.movidas, movidasAsignacion, yaOk: res.yaOk, conflictos: res.conflictos, sinEnviar };
 }
 
-// Devuelve { n, movidas, movidasAsignacion, dia } con los armados enviados (cuántos ya estaban con otra fecha y pasaron a la de cierre, y cuántos de la Asignación diaria cambiaron de fecha),
-// o { omitido: true, movidasAsignacion, dia } si la solicitud completa ya está en el histórico por la Asignación diaria (para no contarla dos veces).
+// Devuelve { n, movidas, movidasAsignacion, dia, noSuman } con los armados enviados (cuántos ya estaban con otra fecha y pasaron a la de cierre, y cuántos de la Asignación diaria cambiaron de fecha;
+// noSuman: registros que no se envían porque no se armó), o { omitido: true, movidasAsignacion, dia, noSuman } si lo armado ya está en el histórico por la Asignación diaria (para no contarlo dos veces).
 export async function enviarAlHistorico({ request, assemblies, warehouse, session }) {
   if (!warehouse) throw new Error("No encuentro el almacén de la solicitud.");
   const info = await loadRegionInfo();
   const filas = filasHistorico({ request, assemblies, warehouse, userId: session.id, regionDe: (d) => (d ? (info.byDept[plano(d)] ?? null) : null) });
-  if (!filas.length) return { n: 0 };
+  const registros = activos(assemblies, request.id);
+  const noSuman = registros.length - filas.length;
+  if (!registros.length) return { n: 0, noSuman };
   // Si las unidades de esta solicitud ya pasaron por la Asignación y el cierre del día, ya están en el histórico con su número de servicio (AA-000001, AA-000001-L1...).
   const propios = new Set(filas.map((f) => f.service_id));
   const { data, error } = await supabase.from("assignment_history").select(COLUMNAS_ASIGNACION).like("servicio", `${request.request_no}%`).eq("anulado", false).limit(500); // las filas anuladas de la Asignación no cuentan: el armado debe poder entrar al cerrar el PQR
@@ -215,10 +218,11 @@ export async function enviarAlHistorico({ request, assemblies, warehouse, sessio
   // Todo el PQR queda con la fecha del último cierre: también lo que llegó por la Asignación diaria (si se reabre y se vuelve a cerrar, la fecha nueva reemplaza a la anterior).
   const cierre = diaLocal(request.closed_at);
   const movidasAsignacion = cierre ? await redatarAsignacion(deAsignacion, new Map([[String(request.request_no).toUpperCase(), cierre]])) : 0;
-  if (deAsignacion.length && !porEnviar.length) return { omitido: true, movidasAsignacion, dia: cierre };
+  if (!filas.length) return { n: 0, movidasAsignacion, dia: cierre, noSuman }; // nada de lo registrado se armó
+  if (deAsignacion.length && !porEnviar.length) return { omitido: true, movidasAsignacion, dia: cierre, noSuman };
   // Filas ya enviadas con otra fecha: se les cambia el día al del cierre (si ya existe la del día de cierre, esa se actualiza abajo y no se toca la otra).
   const { movidas } = await redatar(new Map(porEnviar.map((f) => [f.service_id, f.day])));
   await saveSnapshot(porEnviar);
   // dia y productos: para decirle al usuario qué entró y con qué fecha buscarlo en el Histórico.
-  return { n: porEnviar.length, movidas, movidasAsignacion, yaEnAsignacion: filas.length - porEnviar.length, dia: porEnviar[0].day, productos: porEnviar.map((f) => [f.codigo, f.producto].filter(Boolean).join(" ")) };
+  return { n: porEnviar.length, movidas, movidasAsignacion, noSuman, yaEnAsignacion: filas.length - porEnviar.length, dia: porEnviar[0].day,productos: porEnviar.map((f) => [f.codigo, f.producto].filter(Boolean).join(" ")) };
 }
