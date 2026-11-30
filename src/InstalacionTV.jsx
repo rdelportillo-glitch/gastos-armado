@@ -1120,7 +1120,9 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
 // Valor a descontar = 40% del valor acordado de cada instalación pendiente (el acumulado suma los valores ya redondeados por servicio).
 const PCT_DESCUENTO_PENDIENTE = 40;
 const descuentoPendiente = (o) => Math.round(((Number(o.valor_total) || 0) * PCT_DESCUENTO_PENDIENTE) / 100);
-function PendientesEjecucion({ db, zona, ui }) {
+function PendientesEjecucion({ db, zona, ui, session }) {
+  const puedeCarta = !!session && (session.role === "admin" || session.role === "operador");
+  const [cartaDe, setCartaDe] = useState(null); // nombre del técnico al que se le genera la carta
   const hoy = ui.todayISO();
   const [from, setFrom] = useState(addDays(hoy, -30));
   const [to, setTo] = useState(""); // sin "hasta": incluye las programadas a futuro
@@ -1209,16 +1211,17 @@ function PendientesEjecucion({ db, zona, ui }) {
           <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!porTecnico.length} onClick={() => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.descuento, g.antigua ? ui.fmtDate(g.antigua) : ""]))}><Download size={14} /> CSV</button>
         </div>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th><th>Más antigua</th></tr></thead>
+          <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th><th>Más antigua</th>{puedeCarta && <th>Carta</th>}</tr></thead>
           <tbody>
             {porTecnico.map((g) => (
               <tr key={g.tecnico} style={tec === g.tecnico ? { background: "var(--panel-2)" } : undefined}>
                 <td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} onClick={() => setTec(tec === g.tecnico ? "" : g.tecnico)}>{g.tecnico}</button></td>
                 <td className="amg-mono" style={{ fontWeight: 700 }}>{g.total}</td><td className="amg-mono" style={{ color: g.vencidas ? "var(--red)" : undefined }}>{g.vencidas}</td><td className="amg-mono">{g.hoy}</td><td className="amg-mono">{g.futuras}</td>
                 <td className="amg-mono">{T.fmtCOP(g.valor)}</td><td className="amg-mono" style={{ color: "var(--red)" }}>{T.fmtCOP(g.descuento)}</td><td className="amg-mono">{g.antigua ? ui.fmtDate(g.antigua) : "-"}</td>
+                {puedeCarta && <td>{g.tecnico === "Sin técnico" ? <span style={{ color: "var(--text-faint)" }}>-</span> : <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} title="Carta de notificación del descuento con el detalle de sus servicios (según los filtros) y mensaje de WhatsApp" onClick={() => setCartaDe(g.tecnico)}><Send size={11} /> Carta</button>}</td>}
               </tr>
             ))}
-            {porTecnico.length === 0 && <tr><td colSpan={8}style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+            {porTecnico.length === 0 && <tr><td colSpan={puedeCarta ? 9 : 8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1245,17 +1248,94 @@ function PendientesEjecucion({ db, zona, ui }) {
                 <td className="amg-mono" style={{ color: "var(--red)" }}>{T.fmtCOP(descuentoPendiente(o))}</td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={10}style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
         </table>
         {lista.length > 500 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 500; el CSV trae todas.</div>}
       </div>
+      {cartaDe && <CartaPendientesModal nombre={cartaDe} tecnico={db.technicians.find((t) => t.name === cartaDe) || null} session={session} ui={ui} onClose={() => setCartaDe(null)}
+        filtros={[`desde ${from ? ui.fmtDate(from) : "el inicio"}${to ? ` hasta ${ui.fmtDate(to)}` : " en adelante"}`, depto && `departamento ${depto}`, coord && "coordinador elegido", cuando && { vencida: "solo vencidas", hoy: "solo de hoy", futura: "solo futuras" }[cuando], q.trim() && `búsqueda «${q.trim()}»`, conRepro && "con reprogramadas"].filter(Boolean).join(" · ")}
+        items={base.filter((o) => tecnicoDe(o) === cartaDe).sort((a, b) => String(a.fecha_prog || "9999").localeCompare(String(b.fecha_prog || "9999")) || String(a.servicio).localeCompare(String(b.servicio))).map((o) => ({
+          id: o.id, servicio: String(o.servicio), fecha: o.fecha_prog || "", grupo: grupoFecha(o), situacion: `${textoDias(o)}${o.ejecucion === "Reprogramada" ? " (reprogramada)" : ""}`,
+          cliente: o.cliente || "", ciudad: o.ciudad || "", oferta: textoOferta(o), valor: Number(o.valor_total) || 0, descuento: descuentoPendiente(o),
+        }))} />}
     </div>
   );
 }
 
+// Lo que se le ofreció al cliente: respuesta, pulgadas, adicionales y forma de pago.
+const textoOferta = (o) => [o.estado, o.pulgadas ? `${o.pulgadas}"` : "", Array.isArray(o.adicionales) && o.adicionales.length ? `adicionales: ${o.adicionales.map((a) => a.nombre).join(", ")}` : "", o.forma_pago ? `pago: ${o.forma_pago}` : ""].filter(Boolean).join(" · ");
+
+// Carta al técnico por sus instalaciones pendientes (las que dejan ver los filtros): PDF con cada servicio y su oferta, y el mensaje de WhatsApp.
+function CartaPendientesModal({ nombre, tecnico, items: todos, filtros, session, ui, onClose }) {
+  const [soloVencidas, setSoloVencidas] = useState(false);
+  const items = soloVencidas ? todos.filter((x) => x.grupo === "vencida") : todos;
+  const sinVencer = todos.filter((x) => x.grupo !== "vencida").length;
+  const sinValor = items.filter((x) => !x.valor).length;
+  const valor = items.reduce((s, x) => s + x.valor, 0), descuento = items.reduce((s, x) => s + x.descuento, 0);
+  const numero = telefonoWsp(tecnico && tecnico.phone);
+  const [detalle, setDetalle] = useState(C.DETALLE_PENDIENTES);
+  const [mensajeEditado, setMensajeEditado] = useState(null); // mientras no se edite, sigue a los servicios que van en la carta
+  const mensaje = mensajeEditado ?? C.mensajeWhatsappPendientes({ tecnico: nombre, servicios: items.map((x) => x.servicio), valor: descuento });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [hecho, setHecho] = useState("");
+  const archivo = C.nombreArchivoPendientes(nombre, ui.todayISO());
+  const generar = async (conWhatsapp) => {
+    setError(""); setHecho(""); setBusy(true);
+    // La ventana se abre antes de generar el PDF para que el navegador no la bloquee.
+    const ventana = conWhatsapp ? window.open("", "_blank") : null;
+    try {
+      const blob = await C.cartaPendientesPdf({
+        hoy: ui.todayISO(), ciudad: (tecnico && tecnico.city) || "", tecnico: nombre, documento: (tecnico && tecnico.document) || "", cargo: (tecnico && tecnico.type) || "",
+        porcentaje: PCT_DESCUENTO_PENDIENTE, detalle, firma: session.name, items,
+      });
+      downloadBlob(blob, archivo);
+      if (conWhatsapp) {
+        const url = urlWsp(numero, mensaje);
+        if (ventana) ventana.location.href = url; else window.location.href = url;
+        setHecho(`Se descargó «${archivo}» y se abrió el chat de ${C.nombreBonito(nombre)}. Arrastra el PDF al chat (o usa el clip para adjuntarlo) y envía.`);
+      } else setHecho(`Se descargó «${archivo}».`);
+    } catch (e) { if (ventana) ventana.close(); setError(`No se pudo generar la carta: ${e.message}`); }
+    setBusy(false);
+  };
+  const lista = !busy && items.length > 0 && descuento > 0;
+  return (
+    <ui.Modal title={`Carta de descuento · ${C.nombreBonito(nombre)}`} onClose={onClose} width={820}
+      footer={<><button className="amg-btn" onClick={onClose}>Cerrar</button>
+        <button className="amg-btn" disabled={!lista} onClick={() => generar(false)}><Download size={14} /> Solo descargar</button>
+        <button className="amg-btn primary" disabled={!lista || !numero} title={numero ? "" : "El técnico no tiene un celular válido en Personal"} onClick={() => generar(true)}><Send size={14} /> {busy ? "Generando..." : "Descargar y abrir WhatsApp"}</button></>}>
+      <div style={{ fontSize: 13, marginBottom: 8, lineHeight: 1.7 }}>
+        <b>{items.length}</b> servicio(s) · valor acordado {T.fmtCOP(valor)} · <b>descuento ({PCT_DESCUENTO_PENDIENTE}%): {T.fmtCOP(descuento)}</b><br />
+        WhatsApp: {numero ? <span className="amg-mono">+{numero}</span> : <span style={{ color: "var(--red)" }}>sin celular válido en Personal (agrégalo en la ficha del técnico)</span>}
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Según los filtros del reporte: {filtros}.</div>
+      </div>
+      {sinVencer > 0 && <div className="amg-alert warn" style={{ marginBottom: 8, display: "block" }}>
+        <div><AlertTriangle size={14} /> {sinVencer} de sus servicios todavía no está(n) vencido(s) (son de hoy, futuros o sin fecha).</div>
+        <label style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}><input type="checkbox" checked={soloVencidas} onChange={(e) => setSoloVencidas(e.target.checked)} /> Incluir en la carta solo las vencidas</label>
+      </div>}
+      {sinValor > 0 && <div className="amg-alert warn" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {sinValor} servicio(s) sin valor registrado: salen en la carta con descuento $ 0.</div>}
+      <div style={{ maxHeight: 190, overflow: "auto", marginBottom: 10 }}>
+        <table className="amg-table compact" style={{ fontSize: 12 }}>
+          <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Cliente</th><th>Oferta</th><th>Valor</th><th>Descuento</th></tr></thead>
+          <tbody>
+            {items.map((x) => <tr key={x.id}><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.fecha ? ui.fmtDate(x.fecha) : "-"}<div style={{ fontSize: 10.5, color: x.grupo === "vencida" ? "var(--red)" : "var(--text-faint)" }}>{x.situacion}</div></td><td>{x.cliente}</td><td>{x.oferta}</td><td className="amg-mono">{T.fmtCOP(x.valor)}</td><td className="amg-mono">{T.fmtCOP(x.descuento)}</td></tr>)}
+            {items.length === 0 && <tr><td colSpan={6} style={{ color: "var(--text-faint)" }}>No quedan servicios para la carta.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <label className="amg-label">Detalle (va en la carta; revísalo antes de enviar)</label>
+      <textarea className="amg-textarea" rows={3} value={detalle} onChange={(e) => setDetalle(e.target.value)} />
+      <label className="amg-label" style={{ marginTop: 10 }}>Mensaje de WhatsApp</label>
+      <textarea className="amg-textarea" rows={3} value={mensaje} onChange={(e) => setMensajeEditado(e.target.value)} />
+      {hecho && <div className="amg-alert" style={{ marginTop: 10, background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}><Check size={15} /> {hecho}</div>}
+      {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
+    </ui.Modal>
+  );
+}
+
 // Dashboard de Instalación de TV (grupo Resumen): contactabilidad (llamadas) y concreción / cobro, con los objetivos de Maestros y su % de avance.
-export function TVDashboard({ db, ui }) {
+export function TVDashboard({ db, ui, session }) {
   const [vista, setVista] = useState("contactabilidad");
   const [cfg, setCfg] = useState(null);
   const [error, setError] = useState("");
@@ -1270,13 +1350,13 @@ export function TVDashboard({ db, ui }) {
         <div className={`amg-tab ${vista === "pendientes" ? "active" : ""}`} onClick={() => setVista("pendientes")}>Pendientes por ejecutar</div>
       </div>
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
-      {!cfg ? <div style={{ color: "var(--text-faint)" }}>Cargando...</div> : vista === "pendientes" ? <PendientesEjecucion db={db} zona={zona} ui={ui} /> : vista === "concrecion" ? <Concrecion db={db} zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} /> : <Indicadores zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} />}
+      {!cfg ? <div style={{ color: "var(--text-faint)" }}>Cargando...</div> : vista === "pendientes" ? <PendientesEjecucion db={db} zona={zona} ui={ui} session={session} /> : vista === "concrecion" ? <Concrecion db={db} zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} /> : <Indicadores zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} />}
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Los objetivos se configuran en Maestros → Instalación de TV.</div>
     </div>
   );
 }
 // Para Reportes (se conserva el acceso): es el mismo dashboard.
-export function ReporteInstalacionTV({ db, ui }) { return <TVDashboard db={db} ui={ui} />; }
+export function ReporteInstalacionTV({ db, ui, session }) { return <TVDashboard db={db} ui={ui} session={session} />; }
 
 // Configuración de Instalación de TV (Maestros): tarifas, objetivos, adicionales, guion y objeciones.
 export function TVConfiguracion({ db, session, persist, addAudit, ui }) {
