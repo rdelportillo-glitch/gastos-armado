@@ -1117,6 +1117,9 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
 /* ------------------------------ Pendientes por ejecutar ------------------------------ */
 
 // Instalaciones programadas (el cliente aceptó o quedó indeciso) que todavía no tienen resultado: por servicio y acumulado por técnico.
+// Valor a descontar = 40% del valor acordado de cada instalación pendiente (el acumulado suma los valores ya redondeados por servicio).
+const PCT_DESCUENTO_PENDIENTE = 40;
+const descuentoPendiente = (o) => Math.round(((Number(o.valor_total) || 0) * PCT_DESCUENTO_PENDIENTE) / 100);
 function PendientesEjecucion({ db, zona, ui }) {
   const hoy = ui.todayISO();
   const [from, setFrom] = useState(addDays(hoy, -30));
@@ -1162,10 +1165,11 @@ function PendientesEjecucion({ db, zona, ui }) {
     const m = new Map();
     base.forEach((o) => {
       const k = tecnicoDe(o);
-      const g = m.get(k) || { tecnico: k, total: 0, vencidas: 0, hoy: 0, futuras: 0, valor: 0, antigua: "" };
+      const g = m.get(k) || { tecnico: k, total: 0, vencidas: 0, hoy: 0, futuras: 0, valor: 0, descuento: 0, antigua: "" };
       g.total++; const gf = grupoFecha(o); if (gf === "vencida") g.vencidas++; else if (gf === "hoy") g.hoy++; else if (gf === "futura") g.futuras++;
       g.valor += Number(o.valor_total) || 0;
-      if (o.fecha_prog && (!g.antigua || o.fecha_prog < g.antigua)) g.antigua = o.fecha_prog;
+      g.descuento += descuentoPendiente(o);
+      if (o.fecha_prog &&(!g.antigua || o.fecha_prog < g.antigua)) g.antigua = o.fecha_prog;
       m.set(k, g);
     });
     return [...m.values()].sort((a, b) => b.vencidas - a.vencidas || b.total - a.total || a.tecnico.localeCompare(b.tecnico, "es"));
@@ -1196,24 +1200,25 @@ function PendientesEjecucion({ db, zona, ui }) {
         <ui.StatCard label="De hoy" value={total((o) => grupoFecha(o) === "hoy")} />
         <ui.StatCard label="Futuras" value={total((o) => grupoFecha(o) === "futura")} />
         <ui.StatCard label="Valor por recaudar" value={T.fmtCOP(lista.reduce((s, o) => s + (Number(o.valor_total) || 0), 0))} sub="valor acordado de las pendientes" />
+        <ui.StatCard label="Valor a descontar" value={T.fmtCOP(lista.reduce((s, o) => s + descuentoPendiente(o), 0))} sub={`${PCT_DESCUENTO_PENDIENTE}% del valor acordado`} />
       </div>
 
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Acumulado por técnico <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un técnico para ver solo sus servicios.</span>
-          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!porTecnico.length} onClick={() => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.antigua ? ui.fmtDate(g.antigua) : ""]))}><Download size={14} /> CSV</button>
+          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!porTecnico.length} onClick={() => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.descuento, g.antigua ? ui.fmtDate(g.antigua) : ""]))}><Download size={14} /> CSV</button>
         </div>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Más antigua</th></tr></thead>
+          <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th><th>Más antigua</th></tr></thead>
           <tbody>
             {porTecnico.map((g) => (
               <tr key={g.tecnico} style={tec === g.tecnico ? { background: "var(--panel-2)" } : undefined}>
                 <td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} onClick={() => setTec(tec === g.tecnico ? "" : g.tecnico)}>{g.tecnico}</button></td>
                 <td className="amg-mono" style={{ fontWeight: 700 }}>{g.total}</td><td className="amg-mono" style={{ color: g.vencidas ? "var(--red)" : undefined }}>{g.vencidas}</td><td className="amg-mono">{g.hoy}</td><td className="amg-mono">{g.futuras}</td>
-                <td className="amg-mono">{T.fmtCOP(g.valor)}</td><td className="amg-mono">{g.antigua ? ui.fmtDate(g.antigua) : "-"}</td>
+                <td className="amg-mono">{T.fmtCOP(g.valor)}</td><td className="amg-mono" style={{ color: "var(--red)" }}>{T.fmtCOP(g.descuento)}</td><td className="amg-mono">{g.antigua ? ui.fmtDate(g.antigua) : "-"}</td>
               </tr>
             ))}
-            {porTecnico.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+            {porTecnico.length === 0 && <tr><td colSpan={8}style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1221,11 +1226,11 @@ function PendientesEjecucion({ db, zona, ui }) {
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Por servicio ({lista.length}){tec && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} onClick={() => setTec("")}>✕ {tec}</button>}
-          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!lista.length} onClick={() => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", "Forma de pago"],
-            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", o.forma_pago || ""]))}><Download size={14} /> CSV</button>
+          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!lista.length} onClick={() => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Forma de pago"],
+            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", descuentoPendiente(o), o.forma_pago || ""]))}><Download size={14} /> CSV</button>
         </div>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Situación</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Técnico</th><th>Oferta</th><th>Valor</th></tr></thead>
+          <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Situación</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Técnico</th><th>Oferta</th><th>Valor</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th></tr></thead>
           <tbody>
             {lista.slice(0, 500).map((o) => (
               <tr key={o.id}>
@@ -1237,9 +1242,10 @@ function PendientesEjecucion({ db, zona, ui }) {
                 <td>{tecnicoDe(o)}</td>
                 <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /></td>
                 <td className="amg-mono">{T.fmtCOP(o.valor_total)}</td>
+                <td className="amg-mono" style={{ color: "var(--red)" }}>{T.fmtCOP(descuentoPendiente(o))}</td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={10}style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
         </table>
         {lista.length > 500 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 500; el CSV trae todas.</div>}
