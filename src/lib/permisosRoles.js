@@ -18,8 +18,10 @@ export async function savePermisos(cfg, userId) {
   if (error) throw new Error(error.message);
 }
 
-// ¿El rol puede ver ese módulo? item: { key, roles } de NAV_ITEMS. Los módulos solo de administrador no se pueden abrir a otros roles.
+// ¿El rol puede ver ese módulo? item: { key, roles, soloRol } de NAV_ITEMS. Los módulos solo de administrador no se pueden abrir a otros roles.
+// soloRol: módulo que está en el menú de un único rol (los demás, incluido el administrador, lo abren desde otra parte).
 export function tieneAcceso(cfg, rol, item) {
+  if (item.soloRol && rol !== item.soloRol) return false;
   if (rol === "admin") return true;
   const soloAdmin = item.roles.length === 1 && item.roles[0] === "admin";
   if (soloAdmin) return false;
