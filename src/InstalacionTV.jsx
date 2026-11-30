@@ -1114,6 +1114,140 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
   );
 }
 
+/* ------------------------------ Pendientes por ejecutar ------------------------------ */
+
+// Instalaciones programadas (el cliente aceptó o quedó indeciso) que todavía no tienen resultado: por servicio y acumulado por técnico.
+function PendientesEjecucion({ db, zona, ui }) {
+  const hoy = ui.todayISO();
+  const [from, setFrom] = useState(addDays(hoy, -30));
+  const [to, setTo] = useState(""); // sin "hasta": incluye las programadas a futuro
+  const [offers, setOffers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [depto, setDepto] = useState("");
+  const [coord, setCoord] = useState("");
+  const [tec, setTec] = useState("");
+  const [cuando, setCuando] = useState("");
+  const [conRepro, setConRepro] = useState(false);
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setError("");
+    T.loadOffersRange({ from, to }).then((o) => { if (alive) setOffers(o); }).catch((e) => { if (alive) { setOffers([]); setError(e.message); } }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [from, to]);
+
+  const pendientes = useMemo(() => offers.filter((o) => (o.estado === "Aceptó" || o.estado === "Indeciso") && (!o.ejecucion || o.ejecucion === "Pendiente" || (conRepro && o.ejecucion === "Reprogramada"))), [offers, conRepro]);
+  // Técnico: el de la instalación; si no tiene, el del servicio en Carga o, si volvió a Pendientes, el del histórico ("Sin técnico" registrado no se atribuye).
+  const tecDeServicio = useMemo(() => { const m = {}; (db.services || []).forEach((s) => { if (s.technicianId && s.servicioExterno) m[String(s.servicioExterno)] = s.technicianId; }); return m; }, [db.services]);
+  const [tecHist, setTecHist] = useState({});
+  const faltanClave = useMemo(() => [...new Set(pendientes.filter((o) => !o.tecnico_id && !o.sin_tecnico && !tecDeServicio[String(o.servicio)]).map((o) => String(o.servicio)))].sort().join("|"), [pendientes, tecDeServicio]);
+  useEffect(() => {
+    if (!faltanClave) return undefined;
+    let alive = true;
+    T.tecnicosDeHistorico(faltanClave.split("|")).then((m) => { if (alive) setTecHist(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [faltanClave]);
+  const nombres = useMemo(() => Object.fromEntries(db.technicians.map((t) => [t.id, t.name])), [db.technicians]);
+  const tecnicoDe = (o) => nombres[o.sin_tecnico ? "" : o.tecnico_id || tecDeServicio[String(o.servicio)] || tecHist[String(o.servicio)]] || "Sin técnico";
+
+  const dias = (f) => (f ? Math.round((new Date(`${hoy}T12:00:00`) - new Date(`${f}T12:00:00`)) / 864e5) : null); // positivo = ya pasó
+  const grupoFecha = (o) => { const d = dias(o.fecha_prog); return d === null ? "sin" : d > 0 ? "vencida" : d === 0 ? "hoy" : "futura"; };
+  const textoDias = (o) => { const d = dias(o.fecha_prog); return d === null ? "sin fecha" : d > 0 ? `vencida hace ${d} día${d === 1 ? "" : "s"}` : d === 0 ? "es hoy" : `en ${-d} día${d === -1 ? "" : "s"}`; };
+
+  const base = pendientes.filter((o) => zona.pasa(o.departamento, depto, coord) && (!cuando || grupoFecha(o) === cuando) && (!q.trim() || `${o.servicio} ${o.cliente} ${o.direccion} ${o.ciudad} ${tecnicoDe(o)}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const lista = base.filter((o) => !tec || tecnicoDe(o) === tec).sort((a, b) => String(a.fecha_prog || "9999").localeCompare(String(b.fecha_prog || "9999")) || String(a.servicio).localeCompare(String(b.servicio)));
+  const porTecnico = useMemo(() => {
+    const m = new Map();
+    base.forEach((o) => {
+      const k = tecnicoDe(o);
+      const g = m.get(k) || { tecnico: k, total: 0, vencidas: 0, hoy: 0, futuras: 0, valor: 0, antigua: "" };
+      g.total++; const gf = grupoFecha(o); if (gf === "vencida") g.vencidas++; else if (gf === "hoy") g.hoy++; else if (gf === "futura") g.futuras++;
+      g.valor += Number(o.valor_total) || 0;
+      if (o.fecha_prog && (!g.antigua || o.fecha_prog < g.antigua)) g.antigua = o.fecha_prog;
+      m.set(k, g);
+    });
+    return [...m.values()].sort((a, b) => b.vencidas - a.vencidas || b.total - a.total || a.tecnico.localeCompare(b.tecnico, "es"));
+  }, [base, nombres, tecHist]);
+  const total = (fn) => lista.filter(fn).length;
+  const deptos = useMemo(() => [...new Set(pendientes.map((o) => o.departamento).filter(Boolean))].sort(), [pendientes]);
+  const tecnicosLista = useMemo(() => [...new Set(pendientes.map(tecnicoDe))].sort((a, b) => a.localeCompare(b, "es")), [pendientes, nombres, tecHist]);
+
+  return (
+    <div>
+      <div className="amg-card" style={{ padding: 12, marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+        <label className="amg-label" style={{ margin: 0 }}>Servicios desde</label><input type="date" className="amg-input" style={{ width: 150 }} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <label className="amg-label" style={{ margin: 0 }}>hasta</label><input type="date" className="amg-input" style={{ width: 150 }} value={to} onChange={(e) => setTo(e.target.value)} />
+        <button className="amg-btn" onClick={() => { setFrom(addDays(hoy, -30)); setTo(""); }}>30 días y futuras</button>
+        <button className="amg-btn" onClick={() => { setFrom(""); setTo(""); }}>Todas las fechas</button>
+        <FiltrosZona zona={zona} depto={depto} setDepto={setDepto} coord={coord} setCoord={setCoord} deptos={deptos} />
+        <select className="amg-select" style={{ width: 210 }} value={tec} onChange={(e) => setTec(e.target.value)}><option value="">Todos los técnicos</option>{(tec && !tecnicosLista.includes(tec) ? [tec, ...tecnicosLista] : tecnicosLista).map((t) => <option key={t}>{t}</option>)}</select>
+        <select className="amg-select" style={{ width: 170 }} value={cuando} onChange={(e) => setCuando(e.target.value)}><option value="">Todas (vencidas, hoy, futuras)</option><option value="vencida">Solo vencidas</option><option value="hoy">Solo de hoy</option><option value="futura">Solo futuras</option></select>
+        <input className="amg-input" style={{ width: 200 }} placeholder="Buscar servicio, cliente..." value={q} onChange={(e) => setQ(e.target.value)} />
+        <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={conRepro} onChange={(e) => setConRepro(e.target.checked)} /> Incluir reprogramadas</label>
+      </div>
+      {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
+      {loading && <div style={{ color: "var(--text-faint)", marginBottom: 8 }}>Cargando...</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px,1fr))", gap: 12, marginBottom: 14 }}>
+        <ui.StatCard label="Pendientes por ejecutar" value={lista.length} sub={`${porTecnico.length} técnico(s)`} accent />
+        <ui.StatCard label="Vencidas" value={<span style={{ color: total((o) => grupoFecha(o) === "vencida") ? "var(--red)" : undefined }}>{total((o) => grupoFecha(o) === "vencida")}</span>} sub="la fecha del servicio ya pasó" />
+        <ui.StatCard label="De hoy" value={total((o) => grupoFecha(o) === "hoy")} />
+        <ui.StatCard label="Futuras" value={total((o) => grupoFecha(o) === "futura")} />
+        <ui.StatCard label="Valor por recaudar" value={T.fmtCOP(lista.reduce((s, o) => s + (Number(o.valor_total) || 0), 0))} sub="valor acordado de las pendientes" />
+      </div>
+
+      <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
+        <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          Acumulado por técnico <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un técnico para ver solo sus servicios.</span>
+          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!porTecnico.length} onClick={() => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.antigua ? ui.fmtDate(g.antigua) : ""]))}><Download size={14} /> CSV</button>
+        </div>
+        <table className="amg-table" style={{ fontSize: 12.5 }}>
+          <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Más antigua</th></tr></thead>
+          <tbody>
+            {porTecnico.map((g) => (
+              <tr key={g.tecnico} style={tec === g.tecnico ? { background: "var(--panel-2)" } : undefined}>
+                <td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} onClick={() => setTec(tec === g.tecnico ? "" : g.tecnico)}>{g.tecnico}</button></td>
+                <td className="amg-mono" style={{ fontWeight: 700 }}>{g.total}</td><td className="amg-mono" style={{ color: g.vencidas ? "var(--red)" : undefined }}>{g.vencidas}</td><td className="amg-mono">{g.hoy}</td><td className="amg-mono">{g.futuras}</td>
+                <td className="amg-mono">{T.fmtCOP(g.valor)}</td><td className="amg-mono">{g.antigua ? ui.fmtDate(g.antigua) : "-"}</td>
+              </tr>
+            ))}
+            {porTecnico.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
+        <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          Por servicio ({lista.length}){tec && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} onClick={() => setTec("")}>✕ {tec}</button>}
+          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!lista.length} onClick={() => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", "Forma de pago"],
+            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", o.forma_pago || ""]))}><Download size={14} /> CSV</button>
+        </div>
+        <table className="amg-table" style={{ fontSize: 12.5 }}>
+          <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Situación</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Técnico</th><th>Oferta</th><th>Valor</th></tr></thead>
+          <tbody>
+            {lista.slice(0, 500).map((o) => (
+              <tr key={o.id}>
+                <td className="amg-mono">{o.servicio}</td>
+                <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "-"}</td>
+                <td style={{ whiteSpace: "nowrap", color: grupoFecha(o) === "vencida" ? "var(--red)" : undefined }}>{textoDias(o)}{o.ejecucion === "Reprogramada" && <div style={{ fontSize: 11, color: "var(--accent)" }}>reprogramada</div>}</td>
+                <td>{o.cliente}</td><td className="amg-mono" style={{ fontSize: 11.5 }}>{o.telefonos || "-"}</td>
+                <td>{o.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.departamento}</div></td>
+                <td>{tecnicoDe(o)}</td>
+                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /></td>
+                <td className="amg-mono">{T.fmtCOP(o.valor_total)}</td>
+              </tr>
+            ))}
+            {lista.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
+          </tbody>
+        </table>
+        {lista.length > 500 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 500; el CSV trae todas.</div>}
+      </div>
+    </div>
+  );
+}
+
 // Dashboard de Instalación de TV (grupo Resumen): contactabilidad (llamadas) y concreción / cobro, con los objetivos de Maestros y su % de avance.
 export function TVDashboard({ db, ui }) {
   const [vista, setVista] = useState("contactabilidad");
@@ -1127,9 +1261,10 @@ export function TVDashboard({ db, ui }) {
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
         <div className={`amg-tab ${vista === "contactabilidad" ? "active" : ""}`} onClick={() => setVista("contactabilidad")}>Contactabilidad</div>
         <div className={`amg-tab ${vista === "concrecion" ? "active" : ""}`} onClick={() => setVista("concrecion")}>Concreción y cobro</div>
+        <div className={`amg-tab ${vista === "pendientes" ? "active" : ""}`} onClick={() => setVista("pendientes")}>Pendientes por ejecutar</div>
       </div>
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
-      {!cfg ? <div style={{ color: "var(--text-faint)" }}>Cargando...</div> : vista === "concrecion" ? <Concrecion db={db} zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} /> : <Indicadores zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} />}
+      {!cfg ? <div style={{ color: "var(--text-faint)" }}>Cargando...</div> : vista === "pendientes" ? <PendientesEjecucion db={db} zona={zona} ui={ui} /> : vista === "concrecion" ? <Concrecion db={db} zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} /> : <Indicadores zona={zona} usuarios={usuarios} ui={ui} cfg={cfg} />}
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Los objetivos se configuran en Maestros → Instalación de TV.</div>
     </div>
   );
