@@ -39,8 +39,8 @@ export const mensajeWhatsappCarta = ({ tecnico, servicio, valor }) =>
 
 export const nombreArchivoCarta = (servicio, tecnico) => `Notificacion descuento ${servicio} ${nombreBonito(tecnico)}.pdf`.replace(/[\\/:*?"<>|]/g, "");
 
-// datos: { hoy, ciudad, tecnico, documento, cargo, servicio, cliente, fechaServicio, fechaAuditoria, valor, hallazgo, firma, monitoreo }
-export async function cartaDescuentoPdf(datos) {
+// Lo común de las cartas: encabezado, párrafos con salto de página, saludo al técnico y, al final, firma y recibido.
+async function nuevaCarta(datos) {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "letter" });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 64, AW = W - 2 * M;
@@ -59,21 +59,87 @@ export async function cartaDescuentoPdf(datos) {
   parrafo(nombreBonito(datos.tecnico).toUpperCase(), { negrita: true, despues: 0 });
   if (datos.documento) parrafo(`Documento: ${datos.documento}`, { despues: 0 });
   parrafo(datos.cargo || "Técnico", { despues: 18 });
-  parrafo(`Asunto: Notificación de descuento por auditoría del servicio ${datos.servicio}`, { negrita: true, despues: 16 });
-  parrafo("Cordial saludo.");
-  parrafo(`Por medio de la presente le informamos que, como resultado de la auditoría${datos.fechaAuditoria ? ` realizada el ${fechaLarga(datos.fechaAuditoria)}` : ""} al servicio ${datos.servicio}${datos.cliente ? ` del cliente ${datos.cliente}` : ""}${datos.fechaServicio ? `, programado para el ${fechaLarga(datos.fechaServicio)}` : ""}${datos.monitoreo ? ` (monitoreo ${datos.monitoreo})` : ""}, se aplicará un descuento por valor de ${pesos(datos.valor)} (${valorEnLetras(datos.valor)}).`);
-  parrafo("Detalle del hallazgo:", { negrita: true, despues: 4 });
-  String(datos.hallazgo || "").split(/\n+/).filter((l) => l.trim()).forEach((l) => parrafo(l.trim(), { despues: 6 }));
-  y += 6;
-  parrafo("Esta comunicación se entrega para su conocimiento. Cualquier inquietud puede comunicarla a su coordinador.");
-  parrafo("Cordialmente,", { despues: 34 });
-  salto(150);
-  doc.setDrawColor(80); doc.line(M, y, M + 220, y); y += 14;
-  parrafo(datos.firma || "", { negrita: true, despues: 0 });
-  parrafo(`${EMPRESA_CARTA.razon} (${EMPRESA_CARTA.marca})`, { despues: 30 });
-  salto(110);
-  parrafo("Recibido:", { negrita: true, despues: 26 });
-  [["Firma", 0], ["Nombre y documento", 240]].forEach(([t, x]) => { doc.line(M + x, y, M + x + 200, y); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(t, M + x, y + 12); });
-  y += 44; doc.setFontSize(11); doc.text("Fecha de recibido: ______________________", M, y);
-  return doc.output("blob");
+  const detalle = (titulo, texto) => {
+    parrafo(titulo, { negrita: true, despues: 4 });
+    String(texto || "").split(/\n+/).filter((l) => l.trim()).forEach((l) => parrafo(l.trim(), { despues: 6 }));
+    y += 6;
+  };
+  const cierre = () => {
+    parrafo("Esta comunicación se entrega para su conocimiento. Cualquier inquietud puede comunicarla a su coordinador.");
+    salto(112); // "Cordialmente" no se separa de la firma al cambiar de página
+    parrafo("Cordialmente,", { despues: 34 });
+    doc.setDrawColor(80); doc.line(M, y, M + 220, y); y += 14;
+    parrafo(datos.firma || "", { negrita: true, despues: 0 });
+    parrafo(`${EMPRESA_CARTA.razon} (${EMPRESA_CARTA.marca})`, { despues: 30 });
+    salto(110);
+    parrafo("Recibido:", { negrita: true, despues: 26 });
+    doc.setDrawColor(80);
+    [["Firma", 0], ["Nombre y documento", 240]].forEach(([t, x]) => { doc.line(M + x, y, M + x + 200, y); doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text(t, M + x, y + 12); });
+    y += 44; doc.setFontSize(11); doc.text("Fecha de recibido: ______________________", M, y);
+    return doc.output("blob");
+  };
+  // Tabla sencilla: columnas = [{ titulo, ancho, derecha }], filas = textos; total = textos de la última fila en negrita. Repite el encabezado al cambiar de página.
+  const tabla = (columnas, filas, total) => {
+    const tam = 8.5, linea = tam * 1.3, ancho = columnas.reduce((s, c) => s + c.ancho, 0);
+    const fila = (celdas, { negrita = false, fondo = null, encabezado = false } = {}) => {
+      doc.setFont("helvetica", negrita ? "bold" : "normal"); doc.setFontSize(tam);
+      const partes = celdas.map((t, i) => doc.splitTextToSize(String(t ?? ""), columnas[i].ancho - 8));
+      const alto = Math.max(1, ...partes.map((p) => p.length)) * linea + 8;
+      if (!encabezado && y + alto > H - 60) { doc.addPage(); y = 72; titulos(); doc.setFont("helvetica", negrita ? "bold" : "normal"); }
+      if (fondo) { doc.setFillColor(...fondo); doc.rect(M, y, ancho, alto, "F"); }
+      doc.setTextColor(30);
+      let x = M;
+      partes.forEach((p, i) => { const c = columnas[i]; p.forEach((t, j) => doc.text(t, c.derecha ? x + c.ancho - 4 : x + 4, y + 4 + tam + j * linea, c.derecha ? { align: "right" } : undefined)); x += c.ancho; });
+      y += alto;
+      doc.setDrawColor(200); doc.line(M, y, M + ancho, y);
+    };
+    const titulos = () => fila(columnas.map((c) => c.titulo), { negrita: true, fondo: [240, 232, 215], encabezado: true });
+    salto(60);
+    y -= 6;
+    titulos();
+    filas.forEach((f) => fila(f));
+    if (total) fila(total, { negrita: true, fondo: [248, 243, 232] });
+    y += 22;
+  };
+  return { parrafo, detalle, tabla, cierre };
+}
+
+// datos: { hoy, ciudad, tecnico, documento, cargo, servicio, cliente, fechaServicio, fechaAuditoria, valor, hallazgo, firma, monitoreo }
+export async function cartaDescuentoPdf(datos) {
+  const c = await nuevaCarta(datos);
+  c.parrafo(`Asunto: Notificación de descuento por auditoría del servicio ${datos.servicio}`, { negrita: true, despues: 16 });
+  c.parrafo("Cordial saludo.");
+  c.parrafo(`Por medio de la presente le informamos que, como resultado de la auditoría${datos.fechaAuditoria ? ` realizada el ${fechaLarga(datos.fechaAuditoria)}` : ""} al servicio ${datos.servicio}${datos.cliente ? ` del cliente ${datos.cliente}` : ""}${datos.fechaServicio ? `, programado para el ${fechaLarga(datos.fechaServicio)}` : ""}${datos.monitoreo ? ` (monitoreo ${datos.monitoreo})` : ""}, se aplicará un descuento por valor de ${pesos(datos.valor)} (${valorEnLetras(datos.valor)}).`);
+  c.detalle("Detalle del hallazgo:", datos.hallazgo);
+  return c.cierre();
+}
+
+/* ------------------- Carta por instalaciones pendientes por ejecutar (Reportes → Instalación de TV) ------------------- */
+
+export const DETALLE_PENDIENTES = "Las instalaciones relacionadas figuran programadas y a la fecha no tienen resultado registrado en la plataforma.";
+
+export const mensajeWhatsappPendientes = ({ tecnico, servicios, valor }) =>
+  `Buen día ${nombreBonito(tecnico)}. Te escribimos de ${EMPRESA_CARTA.marca} para notificarte un descuento de ${pesos(valor)} por ${servicios.length} instalación(es) de TV pendiente(s) por ejecutar (servicio${servicios.length === 1 ? "" : "s"} ${servicios.slice(0, 15).join(", ")}${servicios.length > 15 ? " y otros" : ""}). Adjunto encuentras la carta con el detalle. Por favor confirma de recibido.`;
+
+export const nombreArchivoPendientes = (tecnico, hoy) => `Notificacion descuento instalaciones pendientes ${nombreBonito(tecnico)} ${hoy}.pdf`.replace(/[\\/:*?"<>|]/g, "");
+
+const fechaCorta = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "-"; };
+
+// datos: { hoy, ciudad, tecnico, documento, cargo, porcentaje, detalle, firma,
+//          items: [{ servicio, fecha, situacion, cliente, ciudad, oferta, valor, descuento }] }
+export async function cartaPendientesPdf(datos) {
+  const items = datos.items || [];
+  const valor = items.reduce((s, x) => s + (Number(x.valor) || 0), 0), descuento = items.reduce((s, x) => s + (Number(x.descuento) || 0), 0);
+  const c = await nuevaCarta(datos);
+  c.parrafo("Asunto: Notificación de descuento por instalaciones de TV pendientes por ejecutar", { negrita: true, despues: 16 });
+  c.parrafo("Cordial saludo.");
+  c.parrafo(`Por medio de la presente le informamos que, con corte al ${fechaLarga(datos.hoy)}, registra ${items.length} ${items.length === 1 ? "instalación de televisor pendiente" : "instalaciones de televisor pendientes"} por ejecutar. Por este concepto se aplicará un descuento por valor de ${pesos(descuento)} (${valorEnLetras(descuento)}), equivalente al ${datos.porcentaje}% del valor acordado de cada instalación.`);
+  c.parrafo("Servicios y ofertas:", { negrita: true, despues: 4 });
+  c.tabla(
+    [{ titulo: "Servicio", ancho: 54 }, { titulo: "Fecha", ancho: 88 }, { titulo: "Cliente", ancho: 100 }, { titulo: "Oferta", ancho: 118 }, { titulo: "Valor", ancho: 60, derecha: true }, { titulo: `Desc. ${datos.porcentaje}%`, ancho: 64, derecha: true }],
+    items.map((x) => [x.servicio, `${fechaCorta(x.fecha)}\n${x.situacion || ""}`, [x.cliente, x.ciudad].filter(Boolean).join("\n"), x.oferta, pesos(x.valor), pesos(x.descuento)]),
+    ["Total", "", "", `${items.length} servicio(s)`, pesos(valor), pesos(descuento)],
+  );
+  if (String(datos.detalle || "").trim()) c.detalle("Detalle:", datos.detalle);
+  return c.cierre();
 }
