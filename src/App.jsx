@@ -2451,7 +2451,7 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
     bankAccount: tech.bankAccount || "", bankAccountType: tech.bankAccountType || "", extremeUser: tech.extremeUser || "",
     idType: tech.idType || "", bankCode: tech.bankCode || "", holderFirstName: tech.holderFirstName || "", holderLastName: tech.holderLastName || "",
     assignOrder: tech.assignOrder ?? "", coordinator: tech.coordinator || "", operationSite: tech.operationSite || "Disponible",
-    familyContactPhone: tech.familyContactPhone || "", birthDate: tech.birthDate || "",
+    familyContactPhone: tech.familyContactPhone || "", birthDate: tech.birthDate || "", planDatosDirecto: !!tech.planDatosDirecto,
   });
   const optSelect = (value, onChange, options) => (
     <select className="amg-select" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -2525,6 +2525,9 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
         <div><label className="amg-label">Nombre del titular de la cuenta</label><input className="amg-input" value={f.holderFirstName} onChange={(e) => setF({ ...f, holderFirstName: e.target.value })} placeholder="Si es distinto al de la persona" /></div>
         <div><label className="amg-label">Apellido del titular</label><input className="amg-input" value={f.holderLastName} onChange={(e) => setF({ ...f, holderLastName: e.target.value })} /></div>
         <div><label className="amg-label">Usuario Extreme</label><input className="amg-input" value={f.extremeUser} onChange={(e) => setF({ ...f, extremeUser: e.target.value })} /></div>
+        <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center", fontSize: 13 }} title="No aparecerá en el botón Planes de datos del módulo de Pagos">
+          <input type="checkbox" checked={f.planDatosDirecto} onChange={(e) => setF({ ...f, planDatosDirecto: e.target.checked })} /> La empresa le paga el plan de datos directamente
+        </label>
       </div>
       {f.category !== "Administrativo" && (
         <>

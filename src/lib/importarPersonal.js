@@ -35,6 +35,7 @@ export function columnasPersonal(listas) {
     { key: "extremeUser", header: "USUARIO EXTREME" },
     { key: "operationSite", header: "UBICACION OPERATIVA", nota: "Disponible, Sede o Almacén. Vacío = Disponible (para ruta)." },
     { key: "assignOrder", header: "ORDEN DE RUTAS", numero: true, nota: "1 = primero en recibir servicios." },
+    { key: "planDatosDirecto", header: "PLAN DE DATOS DIRECTO", nota: "SI si la empresa le paga el plan directamente (no sale en Planes de datos de Pagos). Vacío = NO." },
     { key: "notes", header: "COMENTARIOS" },
   ];
 }
@@ -148,6 +149,9 @@ export function validarPersonal(filas, { listas, existentes = [], hoy }) {
       if (!Number.isFinite(n) || n < 0) errores.push(`${h} «${txt(p[k])}» debe ser un número.`); else p[k] = Math.round(n);
     });
     p.plate = p.plate.toUpperCase();
+    const directo = plano(p.planDatosDirecto);
+    if (directo && !["SI", "NO"].includes(directo)) errores.push(`PLAN DE DATOS DIRECTO «${p.planDatosDirecto}» no es válido (SI o NO).`);
+    p.planDatosDirecto = directo === "SI";
 
     const d = doc(p.document), n = plano(nombre);
     let existe = "";
