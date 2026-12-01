@@ -35,5 +35,16 @@ export function esProductoTv(r, sublineas = TV_SUBLINEAS_DEFECTO) {
   return sublineas.some((s) => { const w = palabras(s).filter((x) => x !== "DE" && x !== "DEL"); return w.length > 0 && w.every((x) => nombre.some((n) => n.startsWith(x))); });
 }
 
+// Servicios que NO son un armado nuevo: desarme, empaque, recogida, garantía y cambio o instalación de pieza (el producto ya estaba armado y el TV ya instalado, o se lo llevan).
+// No hay TV que instalar: no deben entrar a la agenda de llamadas de Instalación de TV. Se mira lo que trae la base de Jamar en cada producto (asig):
+//   tipoArmado (EMPAQUE_Y_DESARME, ARMADO_GARANTIA) · tipo (OBSERVACION: DESARME, EMPAQUE, INSTALACIÓN DE PIEZA) · reporta (CLIENTE REPORTA: CAMBIO PARCIAL, INST-PIEZA, ...).
+export function sinMontajeTv(a) {
+  if (!a) return false;
+  const ta = plano(a.tipoArmado), ti = plano(a.tipo).trim(), re = plano(a.reporta);
+  if (/(EMPAQUE|DESARME|GARANTIA)/.test(ta)) return true;
+  if (/^(DESARME|EMPAQUE|INSTALACION DE PIEZA)/.test(ti)) return true;
+  return /(DESARME|EMPAQUE|RECOGIDA|GARANTIA|CAMBIO PARCIAL|INST[- .]?PIEZA|INSTALACION DE PIEZA|CAMBIO DE PIEZA|LUCES LED)/.test(re);
+}
+
 // Aceptó / Indeciso son las que suman tiempo a la ruta y llevan instalación.
 export const tvLlevaInstalacion = (o) => !!o && (o.estado === "Aceptó" || o.estado === "Indeciso");

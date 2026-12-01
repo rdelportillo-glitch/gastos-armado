@@ -89,7 +89,7 @@ import { CIERRE_HEADERS, calcularCierre, cierreAFila, cargarValoresTv, sinCierre
 import { buildHistorialPdf } from "./lib/historialPdf";
 import { construirPivot, pivotJpgBlob } from "./lib/resumenPivot";
 import { planDesdeCarga, buildRegionsPdf, buildSummaryPdf, downloadBlob, CSV_HEADERS as ASIG_CSV_HEADERS, filaCsvDeRegistro } from "./lib/asignacion/outputs";
-import { loadOffersByServicio, loadTvConfig, esProductoTv } from "./lib/tv/tvData";
+import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv } from "./lib/tv/tvData";
 import { loadChangeEmailConfig, saveChangeEmailConfig, CAMBIO_EMAIL_DEFAULT, loadMasters as loadAsignacionMasters, loadRules as loadAsignacionRules, DEFAULT_RULES as DEFAULT_ASIG_RULES } from "./lib/asignacion/data";
 import { listasGeo } from "./lib/programacion/progData";
 import { loadAuxilio, saveAuxilio, valorAuxilio, ciudadConPyP, AUXILIO_DEFAULT, CONTRATOS, plano as planoAux, cargarArmadosAlmacen } from "./lib/auxilioMovilidad";
@@ -4464,7 +4464,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
       try {
         (await loadOffersByServicio(registrosPdf.map((s) => s.servicioExterno))).forEach((o) => tvMap.set(String(o.servicio), o));
         const cfgTv = await loadTvConfig();
-        registrosPdf.forEach((s) => { const k = String(s.servicioExterno); if (!tvMap.has(k) && esProductoTv(s.asig, cfgTv)) tvMap.set(k, { estado: "Por llamar" }); });
+        registrosPdf.forEach((s) => { const k = String(s.servicioExterno); if (!tvMap.has(k) && esProductoTv(s.asig, cfgTv) && !sinMontajeTv(s.asig)) tvMap.set(k, { estado: "Por llamar" }); });
       } catch (e) { /* sin instalación de TV */ }
       const { plan, techs } = planDesdeCarga({
         records: registrosPdf, technicians: db.technicians, regionOf, tvDe: (servicio) => tvMap.get(String(servicio)) || null,
