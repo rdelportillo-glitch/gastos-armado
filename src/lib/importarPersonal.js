@@ -33,6 +33,8 @@ export function columnasPersonal(listas) {
     { key: "holderFirstName", header: "NOMBRE TITULAR", nota: "Solo si la cuenta es de otra persona." },
     { key: "holderLastName", header: "APELLIDO TITULAR" },
     { key: "extremeUser", header: "USUARIO EXTREME" },
+    { key: "usaAppBiver", header: "USA APP BIVER", nota: "SI o NO. Vacío = NO." },
+    { key: "appBiverId", header: "ID APP BIVER", nota: "Código o ID de la persona en la APP Biver.", alias: ["CODIGO APP BIVER"] },
     { key: "operationSite", header: "UBICACION OPERATIVA", nota: "Disponible, Sede o Almacén. Vacío = Disponible (para ruta)." },
     { key: "assignOrder", header: "ORDEN DE RUTAS", numero: true, nota: "1 = primero en recibir servicios." },
     { key: "planDatosDirecto", header: "PLAN DE DATOS DIRECTO", nota: "SI si la empresa le paga el plan directamente (no sale en Planes de datos de Pagos). Vacío = NO." },
@@ -45,7 +47,7 @@ export function filasEjemplo(listas, hoy) {
   const f = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
   return [
     { name: "EJEMPLO PEREZ GOMEZ JUAN", category: "Técnico de campo", type: listas.cargosCampo[0], document: "1000000001", phone: "3001234567", familyContactPhone: "3109876543", entryDate: f(hoy), birthDate: "15/03/1995",
-      department: "Atlántico", city: "Barranquilla", contractType: listas.contratos[0], transportMode: listas.transportes[0], plate: "ABC12D", picoPlacaDay: listas.dias[0], capacityMinutes: 420, residence: "", bankAccount: "12345678901", bankAccountType: listas.cuentas[0], bankCode: "007", idType: "1", extremeUser: "juan.perez", operationSite: "Disponible", assignOrder: 1, notes: "Fila de ejemplo: no se carga (el nombre empieza por EJEMPLO)." },
+      department: "Atlántico", city: "Barranquilla", contractType: listas.contratos[0], transportMode: listas.transportes[0], plate: "ABC12D", picoPlacaDay: listas.dias[0], capacityMinutes: 420, residence: "", bankAccount: "12345678901", bankAccountType: listas.cuentas[0], bankCode: "007", idType: "1", extremeUser: "juan.perez", usaAppBiver: "SI", appBiverId: "BIV-001", operationSite:"Disponible", assignOrder: 1, notes: "Fila de ejemplo: no se carga (el nombre empieza por EJEMPLO)." },
     { name: "EJEMPLO RUIZ LOPEZ MARIA", category: "Administrativo", type: listas.cargosAdmin[0], document: "1000000002", phone: "3151112233", entryDate: f(hoy), department: "Bolívar", city: "Cartagena de Indias", contractType: listas.contratos[0], notes: "Ejemplo de personal administrativo." },
   ];
 }
@@ -57,7 +59,7 @@ export function libroPlantilla(listas, hoy) {
   const hoja = XLSX.utils.aoa_to_sheet([cols.map((c) => c.header), ...ejemplos.map((e) => cols.map((c) => e[c.key] ?? ""))]);
   hoja["!cols"] = cols.map((c) => ({ wch: Math.max(14, c.header.length + 2, c.key === "name" ? 32 : 0) }));
   // Texto en las columnas con números largos o ceros a la izquierda, para que Excel no los cambie.
-  const comoTexto = ["document", "phone", "familyContactPhone", "bankAccount", "bankCode", "idType"];
+  const comoTexto = ["document", "phone", "familyContactPhone", "bankAccount", "bankCode", "idType", "appBiverId"];
   cols.forEach((c, j) => { if (comoTexto.includes(c.key)) ejemplos.forEach((_, i) => { const ref = XLSX.utils.encode_cell({ r: i + 1, c: j }); if (hoja[ref]) { hoja[ref].t = "s"; hoja[ref].z = "@"; } }); });
   XLSX.utils.book_append_sheet(wb, hoja, "Personal");
   const inst = XLSX.utils.aoa_to_sheet([
@@ -152,6 +154,9 @@ export function validarPersonal(filas, { listas, existentes = [], hoy }) {
     const directo = plano(p.planDatosDirecto);
     if (directo && !["SI", "NO"].includes(directo)) errores.push(`PLAN DE DATOS DIRECTO «${p.planDatosDirecto}» no es válido (SI o NO).`);
     p.planDatosDirecto = directo === "SI";
+    const usaApp = plano(p.usaAppBiver);
+    if (usaApp && !["SI", "NO"].includes(usaApp)) errores.push(`USA APP BIVER «${p.usaAppBiver}» no es válido (SI o NO).`);
+    p.usaAppBiver = usaApp === "SI";
 
     const d = doc(p.document), n = plano(nombre);
     let existe = "";
