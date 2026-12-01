@@ -4,6 +4,7 @@ import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { filasCsvDeHistorico } from "./lib/asignacion/csvCarga";
 import { useZonaCoord } from "./lib/useCoordinadores";
 import { mailLinks, downloadBlob } from "./lib/asignacion/outputs";
+import ExportMenu from "./ExportMenu";
 import { gestionDeCausal } from "./lib/asignacion/cierreColumnas";
 import { calcularInforme, agruparDetalle, empresaDeFilaCsv, nombreDepartamento, buildInformeJamarPdf, loadInformeEmailConfig, saveInformeEmailConfig, INFORME_EMAIL_DEFAULT, fechaCorta, fmtPct } from "./lib/informeJamar";
 
@@ -20,7 +21,7 @@ const COLOR = { armado: "#00b050", noArmado: "#ed7d31", cancelado: "#9b2c90", de
 const TABS = [["resumen", "Resumen del informe"], ["devueltos", "Devueltos"], ["pendientes", "Pendientes"], ["garantias", "Garantías"], ["primerpiso", "Primer piso"]];
 
 // Detalle producto por producto (devueltos, pendientes, garantías, primer piso): resumen por departamento, técnico, fecha y motivo + listado + CSV.
-function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, nota, vacio }) {
+function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, nota, vacio, informe }) {
   const [q, setQ] = useState("");
   const [pagina, setPagina] = useState(0);
   const PAGINA = 100;
@@ -49,7 +50,7 @@ function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, not
         </div>
         <input className="amg-input" style={{ width: 260 }} placeholder="Buscar servicio, técnico, cliente, producto..." value={q} onChange={(e) => setQ(e.target.value)} />
         <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>{filtrados.length === items.length ? `${items.length} registro(s)` : `${filtrados.length} de ${items.length}`}</span>
-        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!filtrados.length} onClick={exportar}><Download size={14} /> Exportar CSV</button>
+        <ExportMenu style={{ marginLeft: "auto" }} busy={informe.busy ? "Generando..." : ""} items={[{ label: `${titulo} (CSV)`, disabled: !filtrados.length, onClick: exportar }, { label: "Informe de cierre completo (PDF)", onClick: informe.descargar }]} />
       </div>
       {items.length === 0 ? <div className="amg-card" style={{ padding: 20, textAlign: "center", color: "var(--text-dim)" }}>{vacio}</div> : (
         <>
@@ -190,7 +191,7 @@ export function ReporteInformeJamar({ db, session, ui }) {
         <select className="amg-select" style={{ width: 190 }} value={empresa} onChange={(e) => setEmpresa(e.target.value)} title="El informe se arma solo con los productos de la empresa elegida">
           <option value="">Todas las empresas</option>{empresas.map((e) => <option key={e} value={e}>{e}</option>)}
         </select>
-        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={busy || vacio} onClick={descargar}><Download size={14} /> {busy ? "Generando..." : "Descargar PDF"}</button>
+        {(vacio || tab === "resumen") && <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={busy || vacio} onClick={descargar}><Download size={14} /> {busy ? "Generando..." : "Descargar PDF"}</button>}
         {canEnviar && <button className="amg-btn primary" disabled={busy || vacio || !activos.length} title={activos.length ? "Descarga el PDF y abre el correo con los destinatarios de Maestros → Informe de cierre" : "Agrega destinatarios en Maestros → Informe de cierre"} onClick={() => enviar("gmail")}><Mail size={14} /> Enviar por correo</button>}
       </div>
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 12 }}>
@@ -201,10 +202,10 @@ export function ReporteInformeJamar({ db, session, ui }) {
       {loading && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Leyendo el histórico...</div>}
       {!loading && vacio && <div className="amg-card" style={{ padding: 20, textAlign: "center", color: "var(--text-dim)" }}>No hay productos finalizados {unDia ? `el ${ui.fmtDate(desde)}` : `del ${ui.fmtDate(desde)} al ${ui.fmtDate(hasta)}`}{empresa ? ` de ${empresa}` : ""}. El informe sale del histórico: finaliza ese día en Carga.</div>}
 
-      {!vacio && tab === "devueltos" && <DetalleLista titulo="Devueltos" items={info.devueltosDet} totalProductos={info.total} color={COLOR.devuelto} ui={ui} csvNombre={`devueltos_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos devueltos en el período." nota="Devuelto = el producto se cerró con una causal marcada como Devuelto en Maestros → Causales (por ejemplo ALMACEN, SOBRECARGA, EMPAQUE COLCHONES). El técnico de esas filas es el motivo de la devolución." />}
-      {!vacio && tab === "pendientes" && <DetalleLista titulo="Pendientes" items={pendientes} totalProductos={info.total} color={COLOR.noArmado} ui={ui} csvNombre={`pendientes_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos pendientes: la operación quedó al día." nota="Pendiente = sigue en Carga sin causal (sin gestionar) o se cerró con una causal marcada como Pendiente en Maestros → Causales. La columna de motivo muestra de cuál de los dos casos viene." />}
-      {!vacio && tab === "garantias" && <DetalleLista titulo="Garantías" items={info.garantiasDet} totalProductos={info.total} color={COLOR.garantia} ui={ui} csvNombre={`garantias_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos con garantía en el período." nota="Garantía = el producto quedó con GARANTIA = SI en las columnas de cierre." />}
-      {!vacio && tab === "primerpiso" && <DetalleLista titulo="Primer piso" items={info.primerPisoDet} totalProductos={info.total} color={COLOR.primerPiso} ui={ui} csvNombre={`primer_piso_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos con Primer piso en el período." nota="Primer piso = PRIMER PISO = SI o un diagnóstico que indica que el producto se dejó en primer piso." />}
+      {!vacio && tab === "devueltos" && <DetalleLista informe={{ busy, descargar }} titulo="Devueltos" items={info.devueltosDet} totalProductos={info.total} color={COLOR.devuelto} ui={ui} csvNombre={`devueltos_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos devueltos en el período." nota="Devuelto = el producto se cerró con una causal marcada como Devuelto en Maestros → Causales (por ejemplo ALMACEN, SOBRECARGA, EMPAQUE COLCHONES). El técnico de esas filas es el motivo de la devolución." />}
+      {!vacio && tab === "pendientes" && <DetalleLista informe={{ busy, descargar }} titulo="Pendientes" items={pendientes} totalProductos={info.total} color={COLOR.noArmado} ui={ui} csvNombre={`pendientes_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos pendientes: la operación quedó al día." nota="Pendiente = sigue en Carga sin causal (sin gestionar) o se cerró con una causal marcada como Pendiente en Maestros → Causales. La columna de motivo muestra de cuál de los dos casos viene." />}
+      {!vacio && tab === "garantias" && <DetalleLista informe={{ busy, descargar }} titulo="Garantías" items={info.garantiasDet} totalProductos={info.total} color={COLOR.garantia} ui={ui} csvNombre={`garantias_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos con garantía en el período." nota="Garantía = el producto quedó con GARANTIA = SI en las columnas de cierre." />}
+      {!vacio && tab === "primerpiso" && <DetalleLista informe={{ busy, descargar }} titulo="Primer piso" items={info.primerPisoDet} totalProductos={info.total} color={COLOR.primerPiso} ui={ui} csvNombre={`primer_piso_${desde}${unDia ? "" : `_${hasta}`}.csv`} vacio="No hay productos con Primer piso en el período." nota="Primer piso = PRIMER PISO = SI o un diagnóstico que indica que el producto se dejó en primer piso." />}
 
       {!vacio && tab === "resumen" && (
         <>
