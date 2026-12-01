@@ -4,6 +4,7 @@ import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } fr
 import * as C from "./lib/tv/cartaDescuento";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import ExportMenu from "./ExportMenu";
+import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
@@ -1472,7 +1473,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
         </div>
         <div className="amg-card" style={{ padding: 14 }}>
           <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>Objeciones más frecuentes
-            {k.objeciones.some(([o]) => o === "Otra") && <button className="amg-btn amg-ver-otra" style={{ marginLeft: "auto", padding: "2px 10px", fontSize: 11.5 }} title="Lo que escribieron los gestores cuando eligieron la objeción «Otra»" onClick={() => setVerOtra(true)}>Ver comentarios de «Otra»</button>}
+            {k.objecionesOtras > 0 && <button className="amg-btn amg-ver-otra" style={{ marginLeft: "auto", padding: "2px 10px", fontSize: 11.5 }} title="Lo que escribieron los gestores cuando eligieron la objeción «Otra»" onClick={() => setVerOtra(true)}>Ver comentarios de «Otra» ({k.objecionesOtras})</button>}
           </div>
           {k.objeciones.length === 0 ? <div style={{ color: "var(--text-faint)", fontSize: 13 }}>Aún no hay clientes que no aceptaron en este rango.</div> : k.objeciones.map(([o, n]) => (
             <div key={o} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 12.5 }}>
@@ -1481,6 +1482,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
               <span className="amg-mono">{n}</span>
             </div>
           ))}
+          {k.objecionesClasificadas > 0 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8, lineHeight: 1.5 }}>De las {k.objecionesOtras} llamadas con «Otra», {k.objecionesClasificadas} se clasificaron solas según lo que escribió el gestor{k.objecionesOtras - k.objecionesClasificadas > 0 ? `; ${k.objecionesOtras - k.objecionesClasificadas} siguen como «Otra»` : ""}.</div>}
         </div>
       </div>
 
@@ -1504,11 +1506,11 @@ const palabrasDe = (texto) => [...new Set(sinTildes(texto).split(/[^a-zñ]+/).fi
 function ComentariosOtraModal({ calls, offers, usuarios, desde, hasta, ui, onClose }) {
   const [q, setQ] = useState("");
   const ofertaDe = useMemo(() => new Map(offers.map((o) => [o.id, o])), [offers]);
-  const filas = useMemo(() => calls.map((c) => ({ fecha: String(c.called_at || "").slice(0, 10), servicio: c.servicio, depto: (ofertaDe.get(c.offer_id) || {}).departamento || "", gestor: usuarios[c.gestor_id] || "", nota: String(c.nota || "").trim() })).sort((a, b) => b.fecha.localeCompare(a.fecha)), [calls, ofertaDe, usuarios]);
+  const filas = useMemo(() => calls.map((c) => ({ fecha: String(c.called_at || "").slice(0, 10), servicio: c.servicio, depto: (ofertaDe.get(c.offer_id) || {}).departamento || "", gestor: usuarios[c.gestor_id] || "", nota: String(c.nota || "").trim(), clase: clasificarOtra(c.nota) })).sort((a, b) => b.fecha.localeCompare(a.fecha)), [calls, ofertaDe, usuarios]);
   const conNota = filas.filter((x) => x.nota);
   const frecuentes = useMemo(() => { const m = new Map(); conNota.forEach((x) => palabrasDe(x.nota).forEach((w) => m.set(w, (m.get(w) || 0) + 1))); return [...m.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 24); }, [conNota]);
-  const visibles = useMemo(() => { const b = sinTildes(q).trim(); return b ? filas.filter((x) => sinTildes(`${x.nota} ${x.servicio} ${x.gestor} ${x.depto}`).includes(b)) : filas; }, [filas, q]);
-  const csv = () => ui.downloadCSV(`comentarios_objecion_otra_${desde}_${hasta}.csv`, ["Fecha de la llamada", "Servicio", "Departamento", "Gestor", "Comentario"], visibles.map((x) => [ui.fmtDate(x.fecha), x.servicio, x.depto, x.gestor, x.nota]));
+  const visibles = useMemo(() => { const b = sinTildes(q).trim(); return b ? filas.filter((x) => sinTildes(`${x.nota} ${x.servicio} ${x.gestor} ${x.depto} ${x.clase}`).includes(b)) : filas; }, [filas, q]);
+  const csv = () => ui.downloadCSV(`comentarios_objecion_otra_${desde}_${hasta}.csv`, ["Fecha de la llamada", "Servicio", "Departamento", "Gestor", "Comentario", "Clasificación automática"], visibles.map((x) => [ui.fmtDate(x.fecha), x.servicio, x.depto, x.gestor, x.nota, x.clase || "Otra (sin clasificar)"]));
   return (
     <ui.Modal title={`Objeción «Otra» · ${ui.fmtDate(desde)} al ${ui.fmtDate(hasta)}`} onClose={onClose} width={900}
       footer={<><button className="amg-btn" onClick={onClose}>Cerrar</button><button className="amg-btn primary amg-csv-otra" disabled={!visibles.length} onClick={csv}><Download size={14} /> Descargar comentarios (CSV)</button></>}>
@@ -1520,10 +1522,10 @@ function ComentariosOtraModal({ calls, offers, usuarios, desde, hasta, ui, onClo
       <input className="amg-input" style={{ marginBottom: 8 }} placeholder="Buscar en los comentarios..." value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ maxHeight: 360, overflow: "auto" }}>
         <table className="amg-table compact amg-comentarios-otra" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Fecha</th><th>Servicio</th><th>Gestor</th><th>Comentario</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Servicio</th><th>Gestor</th><th>Comentario</th><th>Se cuenta como</th></tr></thead>
           <tbody>
-            {visibles.slice(0, 300).map((x, i) => <tr key={i}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(x.fecha)}</td><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.gestor}</td><td style={{ whiteSpace: "normal" }}>{x.nota || <span style={{ color: "var(--text-faint)" }}>(sin comentario)</span>}</td></tr>)}
-            {visibles.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay comentarios que coincidan.</td></tr>}
+            {visibles.slice(0, 300).map((x, i) => <tr key={i}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(x.fecha)}</td><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.gestor}</td><td style={{ whiteSpace: "normal" }}>{x.nota || <span style={{ color: "var(--text-faint)" }}>(sin comentario)</span>}</td><td style={{ whiteSpace: "normal", fontSize: 11.5, color: x.clase ? "var(--text-dim)" : "var(--red)" }}>{x.clase || "Otra"}</td></tr>)}
+            {visibles.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay comentarios que coincidan.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -1544,7 +1546,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
 
   const guardar = async () => {
     setError("");
-    const limpio = { ...f, sublineas: f.sublineas.map((s) => String(s).trim()).filter(Boolean), acciones: f.acciones.map((a) => ({ ...a, nombre: String(a.nombre || "").trim() })) };
+    const limpio = { ...f, objecionesNuevasV1: true, sublineas: f.sublineas.map((s) => String(s).trim()).filter(Boolean), acciones: f.acciones.map((a) => ({ ...a, nombre: String(a.nombre || "").trim() })) };
     if (!limpio.sublineas.length) return setError("Debe haber al menos una sublínea.");
     if (limpio.acciones.some((a) => !a.nombre)) return setError("Todos los adicionales deben tener nombre (o quita el que está vacío).");
     try {
