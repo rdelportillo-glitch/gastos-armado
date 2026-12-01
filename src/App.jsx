@@ -45,6 +45,7 @@ import ReporteQuejas from "./ReporteQuejas";
 import ReporteGarantias from "./ReporteGarantias";
 import ReporteMalCerrado from "./ReporteMalCerrado";
 import ReporteCargueApp from "./ReporteCargueApp";
+import ReportesPanel, { gruposDe } from "./ReportesPanel";
 import ReporteProductividad from "./ReporteProductividad";
 import ReporteDimensionamiento from "./ReporteDimensionamiento";
 import ReporteDiferenciaTiempos from "./ReporteDiferenciaTiempos";
@@ -6983,14 +6984,12 @@ function Reportes({ db, session }) {
 
   return (
     <div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px,1fr))", gap: 10, marginBottom: 18 }}>
-        {Object.entries(reports).map(([key, r]) => (
-          <div key={key} className="amg-card" style={{ padding: 14, cursor: "pointer", borderColor: active === key ? "var(--accent)" : undefined }} onClick={() => setActive(key)}>
-            <div style={{ fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{key === "gastos" && <BarChart3 size={14} color="var(--accent)" />}{key === "vinipel" && <Gauge size={14} color="var(--accent)" />}{key === "stock" && <Boxes size={14} color="var(--accent)" />}{(key === "asignacion" || key === "avanceAuditoria" || key === "instalaciontv" || key === "picoplaca" || key === "zonasSinCoord" || key === "cierreExtreme" || key === "resumenRutas" || key === "capacidad" || key === "csat" || key === "quejas" || key === "garantias" || key === "productividad" || key === "dimensionamiento" || key === "diferenciaTiempos" || key === "dimensionamientoMin" || key === "tecnicoIntegral" || key === "malCerrado" || key === "armadosInforme" || key === "cargueApp") && <MapPin size={14} color="var(--accent)" />}{r.title}</div>
-            <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>Ver reporte →</div>
-          </div>
-        ))}
-      </div>
+      {!rep ? <ReportesPanel reports={reports} onAbrir={(key) => { setActive(key); window.scrollTo(0, 0); }} /> : (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          <button className="amg-btn amg-volver-reportes" onClick={() => { setActive(null); window.scrollTo(0, 0); }}>← Todos los reportes</button>
+          <div style={{ fontWeight: 700, fontSize: 15 }}>{(gruposDe(reports).flatMap((g) => g.items).find((i) => i.key === active) || {}).nombre || rep.title}</div>
+        </div>
+      )}
 
       {rep && active === "gastos" && <ReporteGastos db={db} />}
       {rep && active === "vinipel" && <ControlVinipel db={db} />}
@@ -7039,7 +7038,7 @@ function Reportes({ db, session }) {
           {rep.note && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>{rep.note}</div>}
         </div>
       )}
-      <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 10 }}>El histórico individual detallado de cada técnico está disponible en su perfil, dentro del módulo Técnicos.</div>
+      {!rep && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 10 }}>El histórico individual detallado de cada técnico está disponible en su perfil, dentro del módulo Personal.</div>}
     </div>
   );
 }
