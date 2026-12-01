@@ -3,6 +3,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } from "lucide-react";
 import * as C from "./lib/tv/cartaDescuento";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
+import ExportMenu from "./ExportMenu";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
@@ -1192,6 +1193,11 @@ function PendientesEjecucion({ db, zona, ui, session }) {
         <select className="amg-select" style={{ width: 170 }} value={cuando} onChange={(e) => setCuando(e.target.value)}><option value="">Todas (vencidas, hoy, futuras)</option><option value="vencida">Solo vencidas</option><option value="hoy">Solo de hoy</option><option value="futura">Solo futuras</option></select>
         <input className="amg-input" style={{ width: 200 }} placeholder="Buscar servicio, cliente..." value={q} onChange={(e) => setQ(e.target.value)} />
         <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={conRepro} onChange={(e) => setConRepro(e.target.checked)} /> Incluir reprogramadas</label>
+        <ExportMenu style={{ marginLeft: "auto" }} items={[
+          { label: "Acumulado por técnico (CSV)", disabled: !porTecnico.length, onClick: () => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.descuento, g.antigua ? ui.fmtDate(g.antigua) : ""])) },
+          { label: "Detalle por servicio (CSV)", disabled: !lista.length, onClick: () => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Forma de pago"],
+            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", descuentoPendiente(o), o.forma_pago || ""])) },
+        ]} />
       </div>
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
       {loading && <div style={{ color: "var(--text-faint)", marginBottom: 8 }}>Cargando...</div>}
@@ -1208,7 +1214,6 @@ function PendientesEjecucion({ db, zona, ui, session }) {
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Acumulado por técnico <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un técnico para ver solo sus servicios.</span>
-          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!porTecnico.length} onClick={() => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.descuento, g.antigua ? ui.fmtDate(g.antigua) : ""]))}><Download size={14} /> CSV</button>
         </div>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th><th>Más antigua</th>{puedeCarta && <th>Carta</th>}</tr></thead>
@@ -1229,8 +1234,6 @@ function PendientesEjecucion({ db, zona, ui, session }) {
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Por servicio ({lista.length}){tec && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} onClick={() => setTec("")}>✕ {tec}</button>}
-          <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!lista.length} onClick={() => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Forma de pago"],
-            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", descuentoPendiente(o), o.forma_pago || ""]))}><Download size={14} /> CSV</button>
         </div>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Situación</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Técnico</th><th>Oferta</th><th>Valor</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th></tr></thead>

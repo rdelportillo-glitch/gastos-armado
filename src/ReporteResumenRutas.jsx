@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { Download, ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import ExportMenu from "./ExportMenu";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { filasCsvDeHistorico, filasCsvCarga } from "./lib/asignacion/csvCarga";
 import { downloadBlob } from "./lib/asignacion/outputs";
@@ -112,8 +113,12 @@ export default function ReporteResumenRutas({ db, ui }) {
           {hayFiltros && <button className="amg-btn" onClick={() => setF({ region: "", depto: "", coord: "", empresa: "", tec: "", res: "" })}>✕ Quitar filtros</button>}
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginTop: 10 }}>
-          <button className="amg-btn primary" disabled={!regiones.length || !!busy} onClick={() => descargar(regiones, regiones.length === 1 ? regiones[0].nombre : "TODAS LAS REGIONES", "todas")}><Download size={14} /> {busy === "todas" ? "Generando..." : regiones.length === 1 ? "Descargar PDF" : "Descargar PDF (todas las regiones en un archivo)"}</button>
-          {regiones.length > 1 && <button className="amg-btn" disabled={!!busy} onClick={descargarCadaUna}><Download size={14} /> {busy === "cada" ? "Generando..." : `Un PDF por región (${regiones.length})`}</button>}
+          <ExportMenu primary busy={busy ? "Generando..." : ""} items={[
+            { label: regiones.length === 1 ? "PDF del resumen" : "PDF · todas las regiones en un archivo", disabled: !regiones.length, onClick: () => descargar(regiones, regiones.length === 1 ? regiones[0].nombre : "TODAS LAS REGIONES", "todas") },
+            regiones.length > 1 && { label: `Un PDF por región (${regiones.length} archivos)`, onClick: descargarCadaUna },
+            regiones.length > 1 && { header: "Solo una región" },
+            ...(regiones.length > 1 ? regiones.map((g) => ({ label: `PDF · ${g.label}`, onClick: () => descargar([g], g.nombre, g.key) })) : []),
+          ]} />
           <span style={{ fontSize: 12, color: "var(--text-faint)" }}>El PDF respeta el periodo y los filtros de arriba.</span>
         </div>
       </div>
@@ -135,7 +140,6 @@ export default function ReporteResumenRutas({ db, ui }) {
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 10 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{g.label}</div>
                 <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>{g.items.length} registros · {g.servicios} servicios · {g.resumen.length} técnicos</span>
-                <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!!busy} onClick={() => descargar([g], g.nombre, g.key)}><Download size={14} /> {busy === g.key ? "Generando..." : "Descargar PDF"}</button>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px,1fr))", gap: 8, marginBottom: 10 }}>
                 {[["Registros", g.tot.productos, ""], ["Armados", g.tot.armados, "var(--green)"], ["No armados", g.tot.noArmados, "var(--red)"], ["Cancelados", g.tot.cancelados, ""], ["Hallazgos auditoría", g.tot.hallazgos, g.tot.hallazgos ? "var(--red)" : ""]].map(([t, v, c]) => (

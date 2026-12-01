@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
-import { AlertTriangle, Download } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import ExportMenu from "./ExportMenu";
 import { nombreDepartamento } from "./lib/informeJamar";
 import * as D from "./lib/dimensionamiento";
 import * as S from "./lib/sobrecarga";
@@ -64,8 +65,7 @@ export default function SobrecargaAsignacion({ items, fecha, ui, conPlan = false
           </div>
           {hayCero && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Un departamento sin técnicos solicitados en {r.mes} se muestra sin capacidad y no genera minutos a devolver; revisa Reportes → Dimensionamiento → Técnicos solicitados.</div>}
           <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-            <button className="amg-btn" onClick={exportarResumen}><Download size={14} /> Exportar resumen</button>
-            <button className="amg-btn" disabled={t.devolver <= 0} title="Los servicios de los departamentos con sobrecarga, para decidir cuáles devolver (los de prioridad normal primero)" onClick={exportarDetalle}><Download size={14} /> Exportar detalle de servicios</button>
+            <ExportMenu items={[{ label: "Resumen por departamento (CSV)", onClick: exportarResumen }, { label: "Detalle de servicios (CSV)", title: "Los servicios de los departamentos con sobrecarga, para decidir cuáles devolver (los de prioridad normal primero)", disabled: t.devolver <= 0, onClick: exportarDetalle }]} />
           </div>
         </>
       )}

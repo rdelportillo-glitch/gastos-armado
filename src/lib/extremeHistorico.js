@@ -28,7 +28,17 @@ export async function historiaDeServicios(servicios) {
   return out;
 }
 
-const estadoDeExtreme = (t) => { const p = plano(t); return p === "REALIZADO" ? "Realizado" : p === "NO REALIZADO" ? "No realizado" : ""; };
+// ¿El registro de Carga ya trae resultado del reporte de Extreme? No cuenta lo que pone la propia plataforma: el estado por auditar una causal,
+// las devoluciones (ALMACEN, SOBRECARGA...) ni las cancelaciones, ni sus textos automáticos de diagnóstico.
+export function tieneReporteExtreme(s) {
+  const a = s.asig || {};
+  if (String(s.causalExtreme || "").trim()) return true;
+  const diag = String(s.diagnostico || "").trim();
+  if (diag && !/^(devuelto por|cancelado por jamar)/i.test(diag)) return true;
+  return !!s.estadoExtreme && !a.estadoManual && !a.devueltoFecha && !a.motivoDevolucion && !a.cancelada;
+}
+
+const estadoDeExtreme = (t) =>{ const p = plano(t); return p === "REALIZADO" ? "Realizado" : p === "NO REALIZADO" ? "No realizado" : ""; };
 
 // filas: filas del reporte de Extreme SIN coincidencia en Carga { rowNumber, servicio, codigo, estado, causal, diagnostico } · historia: registros de historiaDeServicios.
 // Devuelve [{ fila, hist, cambios: [claves que cambian], sinCambio, patch }] solo de las filas que tienen un registro en el histórico.

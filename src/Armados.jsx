@@ -6,6 +6,7 @@ import * as Meta from "./lib/armados/armadosMeta";
 import { buildSolicitudPdf } from "./lib/armados/armadosPdf";
 import { sincronizar } from "./lib/armados/armadosSync";
 import { enviarAlHistorico, corregirFechasHistorico, cambiarApoyo } from "./lib/armados/armadosHistorico";
+import ExportMenu from "./ExportMenu";
 import ProductoManual from "./ProductoManual";
 import * as D from "./lib/asignacion/data";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
@@ -606,8 +607,10 @@ function DetalleModal({ ui, session, internal, esCliente, esTecnico, tecnicos = 
     <ui.Modal title={`${r.request_no} · ${warehouse ? warehouse.name : ""}`} onClose={onClose} width={980}
       footer={<>
         <button className="amg-btn" onClick={onClose}>Cerrar</button>
-        {!esTecnico && <button className="amg-btn" disabled={pdfBusy} onClick={onPdf} title="PDF con los datos del PQR, los armados y los soportes (fotos)"><FileText size={14} /> {pdfBusy ? "Generando informe..." : "Informe PDF"}</button>}
-        {r.status === "Cerrada" && !esTecnico && <button className="amg-btn" onClick={descargarCierre}><Download size={14} /> Descargar cierre (Excel)</button>}
+        {!esTecnico && <ExportMenu busy={pdfBusy ? "Generando informe..." : ""} items={[
+          { label: "Informe en PDF", title: "PDF con los datos del PQR, los armados y los soportes (fotos)", onClick: onPdf },
+          r.status === "Cerrada" && { label: "Cierre en Excel", onClick: descargarCierre },
+        ]} />}
         {r.status === "Cerrada" && internal && <button className="amg-btn" disabled={enviando} title="Envía lo que se armó al Histórico de asignación con la fecha en que se cerró el PQR (no duplica; si ya estaba con otra fecha, lo pasa a la de cierre). Lo que no suma al armado no se envía" onClick={enviarHistorico}>{enviando ? "Enviando..." : "Enviar al histórico"}</button>}
         {session.role === "admin" && (r.status === "Cerrada" || r.status === "Cancelada") && <button className="amg-btn" onClick={() => cambiar({ status: "Abierta", closed_at: null, closed_by: null, cancel_reason: null }, `${r.request_no} reabierta.`)}><RotateCcw size={14} /> {r.status === "Cancelada" ? "Reactivar" : "Reabrir"}</button>}
         {puedeCancelar && <button className="amg-btn" onClick={() => setCancelar(true)}><Ban size={14} color="var(--red)" /> Cancelar / anular solicitud</button>}

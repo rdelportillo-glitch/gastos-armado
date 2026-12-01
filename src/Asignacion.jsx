@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { Upload, Check, AlertTriangle, Download, RotateCcw, Lock, Unlock, Save, MapPin } from "lucide-react";
+import ExportMenu from "./ExportMenu";
 import * as D from "./lib/asignacion/data";
 import { sincronizar as sincronizarArmadosAsignacion } from "./lib/armados/armadosSync";
 import * as P from "./lib/programacion/progData";
@@ -866,7 +867,15 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14, alignItems: "center" }}>
         <button className="amg-btn" disabled={!canEdit} onClick={() => run(true)}><RotateCcw size={14} /> Volver a asignar (respeta los fijados)</button>
         <button className="amg-btn" disabled={!canEdit} onClick={() => run(false)}>Reiniciar y quitar fijados</button>
-        <button className="amg-btn" onClick={exportCSV}><Download size={14} /> Exportar CSV</button>
+        <ExportMenu busy={pdfBusy !== null ? "Generando..." : ""} items={[
+          { header: "Datos" },
+          { label: "CSV de asignación", onClick: exportCSV },
+          { label: "Resumen en Excel", onClick: descargarResumen },
+          { label: "Resumen en tabla dinámica (JPG)", title: "Departamento, técnico, cuenta de productos y suma de tiempo", onClick: descargarResumenJpg },
+          { label: "Resumen en PDF", onClick: descargarResumenPdf },
+          regiones.length > 0 && { header: "Rutas por técnico (PDF por región)" },
+          ...regiones.map((g) => ({ label: `PDF · ${g.nombre} (R${g.region}) · ${g.asignados}/${g.servicios} serv.`, onClick: () => descargarPdf(g) })),
+        ]} nota="Los PDF reflejan lo que ves en pantalla, incluidos tus movimientos manuales. Si cambias algo, vuelve a descargarlos." />
         <button className="amg-btn" title="Mapa con la ruta de cada técnico según el plan actual (un color por técnico). Con clic en un punto puedes reasignar sus servicios" onClick={() => setMapaOpen(true)}><MapPin size={14} /> Mapa de rutas</button>
         <button className="amg-btn primary" disabled={!canEdit} onClick={() => setConfirm(true)}><Save size={14} /> Confirmar y enviar a Carga</button>
       </div>
@@ -887,21 +896,6 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
       {sinRegion.length > 0 && <div className="amg-alert danger" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {sinRegion.length} técnico(s) sin región, no reciben servicios: {sinRegion.map((t) => t.n).join(", ")}. Revisa su departamento en Personal.</div>}
 
       <SobrecargaAsignacion items={SB.itemsDePlan(P)} fecha={fecha} ui={ui} conPlan />
-
-      <div className="amg-card" style={{ padding: 12, marginBottom: 14 }}>
-        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Salidas: rutas por técnico (PDF por región) y resumen</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {regiones.map((g) => (
-            <button key={g.region} className="amg-btn" disabled={pdfBusy !== null} onClick={() => descargarPdf(g)}>
-              <Download size={14} /> {pdfBusy === g.region ? "Generando..." : `PDF · ${g.nombre} (R${g.region})`} <span style={{ color: "var(--text-faint)", fontSize: 11 }}>{g.asignados}/{g.servicios} serv.</span>
-            </button>
-          ))}
-          <button className="amg-btn" onClick={descargarResumen}><Download size={14} /> Resumen en Excel</button>
-          <button className="amg-btn" disabled={pdfBusy !== null} title="Imagen JPG con el resumen en formato de tabla dinámica: departamento, técnico, cuenta de productos y suma de tiempo" onClick={descargarResumenJpg}><Download size={14} /> {pdfBusy === "jpg" ? "Generando..." : "Resumen en tabla dinámica (JPG)"}</button>
-          <button className="amg-btn" disabled={pdfBusy !== null} onClick={descargarResumenPdf}><Download size={14} /> {pdfBusy === "resumen" ? "Generando..." : "Resumen en PDF"}</button>
-        </div>
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Los PDF reflejan lo que ves en pantalla, incluidos tus movimientos manuales. Si cambias algo, vuelve a descargarlos. El Cambio de técnico (Excel y correo) es uno solo para todos los coordinadores: se genera con el botón de arriba, después de enviar a Carga.</div>
-      </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Servicios asignados" value={`${fmt(asg.length)} / ${fmt(P.services.length)}`} sub={`${pct(minA, minT)}% de los minutos`} accent />
