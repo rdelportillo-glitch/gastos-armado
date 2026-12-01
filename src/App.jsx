@@ -46,6 +46,7 @@ import ReporteGarantias from "./ReporteGarantias";
 import ReporteMalCerrado from "./ReporteMalCerrado";
 import ReporteCargueApp from "./ReporteCargueApp";
 import ReportesPanel, { gruposDe } from "./ReportesPanel";
+import ExportMenu from "./ExportMenu";
 import ReporteProductividad from "./ReporteProductividad";
 import ReporteDimensionamiento from "./ReporteDimensionamiento";
 import ReporteDiferenciaTiempos from "./ReporteDiferenciaTiempos";
@@ -82,7 +83,7 @@ import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import ArmadosInforme from "./ArmadosInforme";
 import { buildSnapshot, saveSnapshot, fetchHistory, aggregateHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { empresaDeFila } from "./lib/quejas";
-import { historiaDeServicios, planHistoricoExtreme, aplicarPlanHistorico, DIAS_HISTORICO_EXTREME } from "./lib/extremeHistorico";
+import { historiaDeServicios, planHistoricoExtreme, aplicarPlanHistorico, tieneReporteExtreme, DIAS_HISTORICO_EXTREME } from "./lib/extremeHistorico";
 import { CIERRE_HEADERS, calcularCierre, cierreAFila, cargarValoresTv, sinCierreManual, patchAuditoriaManual, gestionDeCausal } from "./lib/asignacion/cierreColumnas";
 import { buildHistorialPdf } from "./lib/historialPdf";
 import { construirPivot, pivotJpgBlob } from "./lib/resumenPivot";
@@ -2021,8 +2022,7 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
           {[...new Set((db.users || []).map((u) => String(u.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")).map((n) => <option key={n} value={n}>{n}</option>)}
           {(db.expenses || []).some((e) => !L.userById[e.responsibleUserId]) && <option value="__sin">(Sin usuario)</option>}
         </select>
-        <button className="amg-btn" onClick={exportCSV}><Download size={14} /> Exportar CSV</button>
-        <button className="amg-btn" disabled={pdfBusy || rows.length === 0} title="PDF con los gastos que se ven según los filtros seleccionados" onClick={exportPDF}><FileDown size={14} /> {pdfBusy ? "Generando..." : "PDF"}</button>
+        <ExportMenu busy={pdfBusy ? "Generando..." : ""} items={[{ label: "CSV", onClick: exportCSV }, { label: "PDF", title: "PDF con los gastos que se ven según los filtros seleccionados", disabled: rows.length === 0, onClick: exportPDF }]} />
         {canImport && <button className="amg-btn" onClick={() => downloadImportTemplate(db)}><FileDown size={14} /> Plantilla</button>}
         {canImport && <button className="amg-btn primary" onClick={() => setImportOpen(true)}><Upload size={14} /> Importar gastos</button>}
       </div>
@@ -4099,6 +4099,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
   const [masivoCarga, setMasivoCarga] = useState(false); // carga masiva de servicios desde la plantilla
   const [asigCsvOpen, setAsigCsvOpen] = useState(false); // cargar a Carga la asignación descargada en CSV (cuando no se envió a Carga)
   const [estadoQ, setEstadoQ] = useState("");
+  const [extremeQ, setExtremeQ] = useState(""); // "" = todos · "con" = ya trae reporte de Extreme · "sin" = todavía no · "usar" = los que muestran el botón «Usar Extreme»
   const [auditadoQ, setAuditadoQ] = useState("");
   const [gestionQ, setGestionQ] = useState("");
   const [regionQ, setRegionQ] = useState("");
@@ -4169,6 +4170,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
     coincideBusqueda(s, servicioQ) &&
     (!causalQ || s.causalAuditada === causalQ) &&
     (!estadoQ || s.estadoExtreme === estadoQ) &&
+    (!extremeQ || (extremeQ === "usar" ? !s.causalAuditada && !!s.causalExtreme : tieneReporteExtreme(s) === (extremeQ === "con"))) &&
     (!gestionQ || (s.estadoGestion || "Realizado") === gestionQ) &&
     (!regionQ || String(regionOf(s)) === regionQ) &&
     (!empresaFQ || empresaDeReg(s) === empresaFQ) &&
@@ -4434,7 +4436,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
   const tecFiltro = techId ? db.technicians.find((t) => t.id === techId) : null;
   // Con un técnico elegido también entran los servicios donde va de apoyo (aunque el titular sea otro), para que su hoja quede completa.
   const registrosPdf = useMemo(() => registros.filter((s) => pasaFiltros(s, false) && (techId !== "__none" || !s.technicianId) && (!tecFiltro || s.technicianId === tecFiltro.id || normalize(s.tecnico3Nombre) === normalize(tecFiltro.name))),
-    [registros, techId, servicioQ, causalQ, estadoQ, gestionQ, regionQ, coordQ, zona.nombres, auditadoQ, dateFrom, dateTo, regionInfo]);
+    [registros, techId, servicioQ, causalQ, estadoQ, extremeQ, gestionQ, regionQ, coordQ, zona.nombres, auditadoQ, dateFrom, dateTo, regionInfo]);
   const regionesPdf = useMemo(() => Array.from(new Set(registrosPdf.map((s) => regionOf(s) ?? "?"))).sort((a, b) => (a === "?" ? 999 : a) - (b === "?" ? 999 : b)), [registrosPdf, regionInfo]);
   const fechaPdf = dateFrom && dateTo ? (dateFrom === dateTo ? dateFrom : `${dateFrom} a ${dateTo}`) : dateFrom ? `desde ${dateFrom}` : dateTo ? `hasta ${dateTo}` : "todas las fechas";
   // PDF de resumen de la asignación, con lo que hay hoy en Carga (según los filtros).
@@ -4483,6 +4485,9 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         <select className="amg-select" style={{ width: 220 }} value={causalQ} title="Filtra por la causal auditada" onChange={(e) => setCausalQ(e.target.value)}>
           <option value="">Todas las causales auditadas</option>{causalesDistintas.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
+        <select className="amg-select amg-filtro-extreme" style={{ width: 215 }} value={extremeQ} title="Si el servicio ya trae resultado del reporte de Extreme cargado (Cargar reporte Extreme) o todavía no" onChange={(e) => setExtremeQ(e.target.value)}>
+          <option value="">Reporte Extreme: todos</option><option value="con">Con reporte de Extreme</option><option value="sin">Sin reporte de Extreme</option><option value="usar">Pendientes de «Usar Extreme»</option>
+        </select>
         <select className="amg-select" style={{ width: 150 }} value={estadoQ} onChange={(e) => setEstadoQ(e.target.value)}>
           <option value="">Todos los estados</option><option value="Realizado">Realizado</option><option value="No realizado">No realizado</option>
         </select>
@@ -4507,14 +4512,21 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         <button className="amg-btn" title="Ver solo lo de ayer" onClick={() => { const d = new Date(`${todayISO()}T12:00:00`); d.setDate(d.getDate() - 1); const y = d.toISOString().slice(0, 10); setDateFrom(y); setDateTo(y); }}>Ayer</button>
         <button className="amg-btn" title="Ver solo lo de mañana (por ejemplo la asignación que se envía el día anterior)" onClick={() => { const d = new Date(`${todayISO()}T12:00:00`); d.setDate(d.getDate() + 1); const m = d.toISOString().slice(0, 10); setDateFrom(m); setDateTo(m); }}>Mañana</button>
         {dateFrom !== todayISO() || dateTo !== todayISO() ? <button className="amg-btn ghost" onClick={() => { setDateFrom(todayISO()); setDateTo(todayISO()); }}>Solo hoy</button> : null}
-        <button className="amg-btn" onClick={exportCSV}><Download size={14} /> Exportar CSV</button>
-        <button className="amg-btn" title="Imagen JPG con el resumen en formato de tabla dinámica (departamento, técnico, cuenta de productos y suma de tiempo) de lo que ves con los filtros de arriba" onClick={descargarResumenJpg}><Download size={14} /> Resumen (JPG)</button>
+        <ExportMenu busy={pdfBusy !== null ? "Generando..." : ""} items={[
+          { header: "Datos" },
+          { label: "CSV de Carga", title: "Los registros que ves con los filtros", onClick: exportCSV },
+          { label: "Resumen en imagen (JPG)", title: "Tabla dinámica (departamento, técnico, cuenta de productos y suma de tiempo) de lo que ves con los filtros", onClick: descargarResumenJpg },
+          canFinalizar && { label: "Cambio de técnico (Excel y correo)", title: "Solo los servicios que cambiaron de técnico durante la gestión en Carga (distinto del que entregó Asignación)", onClick: () => setCambioFecha(dateFrom && dateFrom === dateTo ? dateFrom : dateTo || todayISO()) },
+          registrosPdf.length > 0 && { header: "PDF de rutas" },
+          ...(registrosPdf.length > 0 ? regionesPdf.map((r) => ({ label: `PDF · ${r === "?" ? "Sin región" : regionLabel(r)}`, onClick: () => descargarPdfRutas([r], String(r)) })) : []),
+          registrosPdf.length > 0 && regionesPdf.length > 1 && { label: "PDF · todas las regiones", onClick: () => descargarPdfRutas(regionesPdf, "todas") },
+          registrosPdf.length > 0 && { label: "PDF · resumen", title: "Resumen por departamento y por región, igual al del paso 3 de Asignación", onClick: descargarPdfResumen },
+        ]} nota={<>Respetan los filtros de arriba. En los PDF: <b style={{ color: "#2f5fa8" }}>azul</b> = servicio compartido, <b style={{ color: "#a68500" }}>amarillo</b> = prioridad 1.{tecFiltro ? ` Con ${tecFiltro.name} elegido, el PDF trae solo su hoja.` : ""}</>} />
         <button className="amg-btn" title="Mapa con la ruta de cada técnico por región (un color por técnico), según los filtros de arriba" onClick={() => setMapaOpen(true)}><MapPin size={14} /> Mapa de rutas</button>
         {esAdmin && <button className="amg-btn" title="Solo administrador: quién modificó los registros, qué cambió y cuándo (auditoría)" onClick={() => setCambiosOpen(true)}><History size={14} /> Ver cambios</button>}
         {canFinalizar && <button className="amg-btn" title="Carga muchos servicios de una vez con una plantilla de Excel (Jamar, Tugo, particulares...)" onClick={() => setMasivoCarga(true)}><Upload size={14} /> Carga masiva</button>}
         {canFinalizar && <button className="amg-btn" title="Si la asignación no se envió a Carga pero se descargó su CSV: súbelo aquí y se asigna a los servicios que siguen Pendientes (técnico, apoyo, ruta y En gestión)" onClick={() => setAsigCsvOpen(true)}><Upload size={14} /> Asignación (CSV)</button>}
         {canFinalizar && <button className="amg-btn" title="Pega los números de servicio que Jamar canceló, cancélalos juntos y avisa al técnico por WhatsApp" onClick={() => setCancelarOpen(true)}><Ban size={14} /> Cancelar servicios</button>}
-        {canFinalizar && <button className="amg-btn" title="Excel y correo solo con los servicios que cambiaron de técnico durante la gestión en Carga (distinto del que entregó Asignación)" onClick={() => setCambioFecha(dateFrom && dateFrom === dateTo ? dateFrom : dateTo || todayISO())}><Download size={14} /> Cambio de técnico</button>}
         {canFinalizar && cierreAuto !== null && (
           <label style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5, color: "var(--text-dim)", cursor: esAdmin ? "pointer" : "default" }}
             title={`El día de Carga se finaliza solo a las 11:59 pm (lo realizado y lo cancelado pasa al histórico, lo no realizado vuelve a Pendientes). ${esAdmin ? "Puedes apagarlo aquí." : "Solo el administrador lo puede apagar."}`}>
@@ -4557,25 +4569,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
           <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>La llamada se abre con el programa de llamadas de este equipo (celular, Teams, Phone Link...). Si no hay ninguno, copia el número.</div>
         </Modal>
       )}
-      {registrosPdf.length > 0 && (
-        <div className="amg-card" style={{ padding: 12, marginBottom: 12 }}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>PDF de rutas con lo que hay hoy en Carga (según los filtros de arriba)</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {regionesPdf.map((r) => (
-              <button key={r} className="amg-btn" disabled={pdfBusy !== null} onClick={() => descargarPdfRutas([r], String(r))}>
-                <Download size={14} /> {pdfBusy === String(r) ? "Generando..." : `PDF · ${r === "?" ? "Sin región" : regionLabel(r)}`}
-              </button>
-            ))}
-            {regionesPdf.length > 1 && <button className="amg-btn primary" disabled={pdfBusy !== null} onClick={() => descargarPdfRutas(regionesPdf, "todas")}><Download size={14} /> {pdfBusy === "todas" ? "Generando..." : "PDF · todas las regiones"}</button>}
-            <button className="amg-btn" disabled={pdfBusy !== null} title="Resumen por departamento y por región, igual al del paso 3 de Asignación" onClick={descargarPdfResumen}><Download size={14} /> {pdfBusy === "resumen" ? "Generando..." : "PDF · resumen"}</button>
-          </div>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>
-            Mismo formato del PDF de Asignación, con las reasignaciones y cambios hechos en Carga. Filas en <b style={{ color: "#2f5fa8" }}>azul</b> = servicio compartido (aparece en la hoja del técnico y en la del apoyo); en <b style={{ color: "#a68500" }}>amarillo</b> = prioridad 1.
-            {tecFiltro ? ` Con el técnico ${tecFiltro.name} elegido, el PDF trae solo su hoja (incluye donde va de apoyo).` : " Sin filtrar por técnico, el resumen también lista a quienes no tienen ruta."} La capacidad que se muestra es la base de Personal.
-          </div>
-          {pdfError && <div className="amg-alert danger" style={{ marginTop: 8 }}><AlertTriangle size={14} /> {pdfError}</div>}
-        </div>
-      )}
+      {pdfError && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> {pdfError}</div>}
 
       {seleccionados.length > 0 && (
         <div className="amg-card" style={{ padding: "8px 12px", marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderLeft: "4px solid var(--accent)" }}>
