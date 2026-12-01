@@ -2,7 +2,7 @@
 // Datos: preventive_calls (cada llamada/gestión) y preventive_alert_reads (avisos leídos). Los servicios salen de Carga (db.services).
 // Cancela / Cliente arma / Reprogramado retiran el servicio de la asignación (queda cancelado en Carga con una causal PREVENTIVA) y generan un aviso para quienes asignan.
 import { supabase } from "./supabaseClient";
-import { esProductoTv, loadTvConfig, loadOffersByServicio } from "./tv/tvData";
+import { esProductoTv, sinMontajeTv, loadTvConfig, loadOffersByServicio } from "./tv/tvData";
 import { numerosDeTelefono } from "./whatsapp";
 
 export const RESULTADOS = ["Confirmado", "No contesta", "Cancela", "Cliente arma", "Reprogramado"];
@@ -38,7 +38,7 @@ export function construirLista(services, fecha, { tvCfg, servicioConOferta = new
     g.registros.push(s);
     { const ta = String(a.tipoArmado || "").trim(); if (ta && !g.tipoArmado.includes(ta)) g.tipoArmado.push(ta); } // TIPOARMADO de la base de Jamar (ARMADO_OP, EMPAQUE_Y_DESARME...)
     g.productos.push(`${s.productoExternoNombre || a.producto || ""}${Math.round(s.quantity || 1) > 1 ? ` (x${Math.round(s.quantity)})` : ""}`);
-    if (tvCfg && esProductoTv(a, tvCfg)) g.hayTv = true;
+    if (tvCfg && esProductoTv(a, tvCfg) && !sinMontajeTv(a)) g.hayTv = true; // los desarmes, empaques, recogidas y garantías no se gestionan en Instalación de TV: se llaman aquí
     if (s.technicianId && !g.tecnicoId) g.tecnicoId = s.technicianId;
     if (s.tecnico2Nombre && !g.tecnicoNombre) g.tecnicoNombre = s.tecnico2Nombre;
     if (prev && a.cancelada) g.retirado = prev;

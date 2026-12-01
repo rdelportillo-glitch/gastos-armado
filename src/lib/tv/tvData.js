@@ -1,7 +1,7 @@
 // Instalación de TV (servicio adicional): configuración, cola de llamadas, ofertas y bitácora de llamadas.
 import { supabase } from "../supabaseClient";
-import { fmtCOP, tvTexto } from "./tvText.js";
-export { fmtCOP, tvTexto };
+import { fmtCOP, tvTexto, sinMontajeTv } from "./tvText.js";
+export { fmtCOP, tvTexto, sinMontajeTv };
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 
@@ -104,11 +104,12 @@ export function esProductoTv(asig, cfg) {
 export const telefonosDe = (txt) => [...new Set(String(txt || "").match(/\d{7,}/g) || [])];
 
 // Servicios con panel/centro de TV cargados en Asignación y todavía no finalizados: una entrada por servicio (cliente).
-export function buildQueue(services, cfg) {
+// No entran los que no son un armado (desarme, empaque, recogida, garantía, cambio de pieza): no hay TV que instalar. Si el servicio ya tiene una oferta (conOferta) se sigue mostrando, para no perder esa gestión.
+export function buildQueue(services, cfg, conOferta = new Set()) {
   const m = new Map();
   (services || []).forEach((s) => {
     if (!s.servicioExterno || s.finalizedAt || !s.asig || !["Pendiente", "En gestión"].includes(s.estadoGestion)) return;
-    const tv = esProductoTv(s.asig, cfg);
+    const tv = esProductoTv(s.asig, cfg) && (!sinMontajeTv(s.asig) || conOferta.has(String(s.servicioExterno)));
     const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre || "", telefonos: telefonosDe(s.asig.telefono), telefonoTxt: s.asig.telefono || "",
       direccion: s.direccion || "", ciudad: s.ciudadExterna || "", barrio: s.asig.barrio || "", departamento: s.departamentoExterno || "", region: s.asig.region ?? null,
       fechaProg: s.date, createdAt: s.createdAt, productos: [], tipoArmado: [], registros: [], retirado: null, tecnicoId: null, tecnicoNombre: "", estadoGestion: s.estadoGestion, hayTv: false };

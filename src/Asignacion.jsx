@@ -8,7 +8,7 @@ import * as P from "./lib/programacion/progData";
 import { supabase } from "./lib/supabaseClient";
 import * as E from "./lib/asignacion/engine";
 import * as maestrosApi from "./lib/maestrosApi";
-import { loadOffersByServicio, loadTvConfig, esProductoTv } from "./lib/tv/tvData";
+import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv } from "./lib/tv/tvData";
 import { tvTexto, tvLlevaInstalacion } from "./lib/tv/tvText";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 import { regionsOfPlan, buildRegionPdf, buildSummaryWorkbook, buildSummaryPdf, buildAssignmentCsv, downloadBlob, downloadWorkbook } from "./lib/asignacion/outputs";
@@ -641,7 +641,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
       tvMap = new Map((await loadOffersByServicio(selectedPool.map((s) => s.servicioExterno))).map((o) => [String(o.servicio), o]));
       // Servicios con panel/centro de TV que nadie ha llamado: el técnico ve "sin gestionar".
       const cfgTv = await loadTvConfig();
-      selectedPool.forEach((s) => { const k = String(s.servicioExterno); if (!tvMap.has(k) && esProductoTv(s.asig, cfgTv)) tvMap.set(k, { estado: "Por llamar" }); });
+      selectedPool.forEach((s) => { const k = String(s.servicioExterno); if (!tvMap.has(k) && esProductoTv(s.asig, cfgTv) && !sinMontajeTv(s.asig)) tvMap.set(k, { estado: "Por llamar" }); });
     } catch (e) { /* sin instalación de TV */ }
     const rows = D.poolToEngineRows(selectedPool, fecha, tvMap, masters);
     try {

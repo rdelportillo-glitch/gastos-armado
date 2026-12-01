@@ -56,7 +56,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   };
   useEffect(() => { recargar(); }, []);
 
-  const queue = useMemo(() => (cfg ? T.buildQueue(db.services, cfg) : []), [db.services, cfg]);
+  const queue = useMemo(() => (cfg ? T.buildQueue(db.services, cfg, new Set(offers.map((o) => String(o.servicio)))) : []), [db.services, cfg, offers]);
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
