@@ -13,6 +13,7 @@ export const rowToTechnician = (r) => ({
   assignOrder: r.assign_order === null || r.assign_order === undefined ? null : Number(r.assign_order),
   coordinator: r.coordinator, operationSite: r.operation_site || "Disponible",
   familyContactPhone: r.family_contact_phone, birthDate: r.birth_date || null, planDatosDirecto: !!r.plan_datos_directo,
+  usaAppBiver: !!r.usa_app_biver, appBiverId: r.app_biver_id || "",
 });
 export const technicianToRow = (t) => ({
   id: t.id, code: t.code, name: t.name, document: t.document, phone: t.phone,
@@ -26,6 +27,7 @@ export const technicianToRow = (t) => ({
   assign_order: t.assignOrder === "" || t.assignOrder === null || t.assignOrder === undefined ? null : Number(t.assignOrder),
   coordinator: t.coordinator || null, operation_site: t.operationSite || "Disponible",
   family_contact_phone: t.familyContactPhone || null, birth_date: t.birthDate || null, plan_datos_directo: !!t.planDatosDirecto,
+  usa_app_biver: !!t.usaAppBiver, app_biver_id: String(t.appBiverId || "").trim() || null,
 });
 
 export const rowToCategory = (r) => ({ id: r.id, name: r.name, active: r.active });
