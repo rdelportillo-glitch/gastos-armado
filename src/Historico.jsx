@@ -9,6 +9,7 @@ import { ddmmyyyy } from "./lib/asignacion/outputs";
 import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/armados/armadosHistorico";
 import { useZonaCoord } from "./lib/useCoordinadores";
 import { cargarCierresParaHistorico, cargarCierresPorServicio, cierreMismoDia } from "./lib/cierreExtreme";
+import { empresaDeFilaCsv } from "./lib/informeJamar";
 
 /* ============================================================================
    HISTÓRICO DE ASIGNACIÓN
@@ -97,6 +98,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const [regionQ, setRegionQ] = useState("");
   const [techQ, setTechQ] = useState("");
   const [resQ, setResQ] = useState("");
+  const [empQ, setEmpQ] = useState(""); // empresa del servicio (JAMAR, TUGO, particulares...)
   const [rows, setRows] = useState([]);
   const [regionInfo, setRegionInfo] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -135,7 +137,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     fetchHistory({ from, to, incluirAnulados: true }).then((r) => { if (alive) setRows(r); }).catch((e) => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [from, to]);
-  useEffect(() => { setPage(0); }, [regionQ, techQ, resQ, from, to, tab, servicioQ, cierreQ]);
+  useEffect(() => { setPage(0); }, [regionQ, techQ, resQ, empQ, from, to, tab, servicioQ, cierreQ]);
 
   // Cierre en Extreme: solo se leen los cierres cuando se mira el detalle (la hoja cierre_extreme se llena al cargar el reporte de Extreme en Carga).
   // Primero los cierres del rango de fechas (más unos días de gracia) y después, por número de servicio, los de los servicios que no salieron ahí: un servicio de hace días que se cerró
@@ -219,9 +221,15 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const activos = useMemo(() => rows.filter((r) => !r.anulado), [rows]);
   const regiones = useMemo(() => Array.from(new Set(activos.map((r) => r.region).filter((r) => r !== null))).sort((a, b) => a - b), [activos]);
   const tecnicos = useMemo(() => Array.from(new Set(activos.map((r) => r.technician_name).filter(Boolean))).sort((a, b) => a.localeCompare(b, "es")), [activos]);
-  const pasa = (r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && (!resQ || r.resultado === resQ);
-  const f = useMemo(() => activos.filter(pasa), [activos, regionQ, techQ, resQ]);
-  const anuladosVisibles = useMemo(() => rows.filter((r) => r.anulado && pasa(r)), [rows, regionQ, techQ, resQ]);
+  // Empresa de cada registro: la misma de la columna EMPRESA del CSV (la fila guardada, el registro de Carga o la del almacén).
+  const empresaDe = useMemo(() => {
+    const filas = filasCsvDeHistorico({ rows, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: () => "", coordDe: () => "", empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
+    return new Map(rows.map((r, i) => [r.id, empresaDeFilaCsv(filas[i])]));
+  }, [rows, db.services, db.technicians, db.causales, regionInfo]);
+  const empresas = useMemo(() => Array.from(new Set(activos.map((r) => empresaDe.get(r.id)).filter(Boolean))).sort((a, b) => a.localeCompare(b, "es")), [activos, empresaDe]);
+  const pasa = (r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && (!resQ || r.resultado === resQ) && (!empQ || empresaDe.get(r.id) === empQ);
+  const f = useMemo(() => activos.filter(pasa), [activos, regionQ, techQ, resQ, empQ, empresaDe]);
+  const anuladosVisibles = useMemo(() => rows.filter((r) => r.anulado && pasa(r)), [rows, regionQ, techQ, resQ, empQ, empresaDe]);
 
   const tot = useMemo(() => {
     const prod = f.reduce((s, r) => s + (Number(r.quantity) || 1), 0);
@@ -303,6 +311,9 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
         <input type="date" className="amg-input" style={{ width: 150 }} value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
         <select className="amg-select" style={{ width: 190 }} value={regionQ} onChange={(e) => setRegionQ(e.target.value)}>
           <option value="">Todas las regiones</option>{regiones.map((r) => <option key={r} value={String(r)}>{label(r)}</option>)}
+        </select>
+        <select className="amg-select amg-filtro-empresa-historico" style={{ width: 180 }} value={empQ} title="Filtra por la empresa del servicio" onChange={(e) => setEmpQ(e.target.value)}>
+          <option value="">Todas las empresas</option>{empresas.map((e) => <option key={e} value={e}>{e}</option>)}{empQ && !empresas.includes(empQ) && <option value={empQ}>{empQ}</option>}
         </select>
         <select className="amg-select" style={{ width: 200 }} value={techQ} onChange={(e) => setTechQ(e.target.value)}>
           <option value="">Todos los técnicos</option>{tecnicos.map((t) => <option key={t}>{t}</option>)}
