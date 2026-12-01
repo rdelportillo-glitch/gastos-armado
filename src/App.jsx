@@ -5463,10 +5463,12 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
   // technicianId (opcional): el técnico que recibe lo comprado; entregaQty vacío = se le entrega toda la cantidad comprada.
   // La fecha de la compra es también la del gasto: si el pago de hoy ya se envió al banco, se propone mañana (como en Registrar gasto) para que entre en el siguiente pago.
   const { hoy: hoyCompra, ultimoEnvioHoy, fechaSugerida } = useFechaPago(db);
-  const blank = { date: fechaSugerida, itemKey: items[0]?.key || "", supplier: "", quantity: 1, unitCost: "", observation: "", technicianId: "", entregaQty: "" };
+  // sinGasto: la compra solo entra al inventario (no crea gasto ni reembolso). Por defecto la compra sí queda como gasto.
+  const blank = { date: fechaSugerida, itemKey: items[0]?.key || "", supplier: "", quantity: 1, unitCost: "", observation: "", technicianId: "", entregaQty: "", sinGasto: false };
   const [form, setForm] = useState(blank);
   const [fechaTocada, setFechaTocada] = useState(false); // si la persona cambia la fecha a mano, ya no se toca
-  useEffect(() => { if (!fechaTocada) setForm((f) => (f.date === fechaSugerida ? f : { ...f, date: fechaSugerida })); }, [fechaSugerida, fechaTocada]);
+  const fechaDefecto = form.sinGasto ? hoyCompra : fechaSugerida; // sin gasto no hay pago que esperar: la fecha es la de hoy
+  useEffect(() => { if (!fechaTocada) setForm((f) => (f.date === fechaDefecto ? f : { ...f, date: fechaDefecto })); }, [fechaDefecto, fechaTocada]);
   const [saved, setSaved] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [annulTarget, setAnnulTarget] = useState(null);
@@ -5495,7 +5497,7 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
 
   const save = () => {
     const sub = db.subcategories.find((s) => s.id === item.subcategoryId);
-    const expId = uid("e");
+    const expId = form.sinGasto ? null : uid("e");
     const mov = {
       id: uid("stk"), type: "Compra", date: form.date, subcategoryId: item.subcategoryId, productId: item.productId,
       quantity: parseFloat(form.quantity), technicianId: null, unitCost: parseFloat(form.unitCost), supplier: form.supplier,
@@ -5503,16 +5505,16 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
       status: "Activo", annulReason: "", annulUserId: "", annulDate: "", relatedExpenseId: expId,
       consecutive: nextMovementConsecutive(db.stockMovements, "Compra"),
     };
-    // La compra sí es dinero real de la compañía: también queda como gasto. Sin técnico es un gasto general; con técnico es un reembolso (el técnico la pagó y hay que reponerle el dinero):
-    // el gasto queda a su nombre y aparece en la Plantilla de pago.
-    const exp = {
+    // La compra normalmente es dinero real de la compañía: también queda como gasto. Sin técnico es un gasto general; con técnico es un reembolso (el técnico la pagó y hay que reponerle el dinero):
+    // el gasto queda a su nombre y aparece en la Plantilla de pago. Marcada "sin gasto", solo entra al inventario.
+    const exp = form.sinGasto ? null : {
       id: expId, date: form.date, technicianId: form.technicianId || null, categoryId: sub.categoryId, subcategoryId: item.subcategoryId,
       productId: item.productId, conceptManual: `Compra de stock ${mov.consecutive}${form.supplier ? " — " + form.supplier : ""}${form.technicianId ? " (reembolso)" : ""}`,
       quantity: mov.quantity, unitValue: mov.unitCost, totalValue: mov.quantity * mov.unitCost, observation: form.observation,
       responsibleUserId: session.id, status: "Activo", annulReason: "", annulUserId: "", annulDate: "", createdAt: new Date().toISOString(),
     };
-    let next = { ...db, stockMovements: [mov, ...(db.stockMovements || [])], expenses: [exp, ...db.expenses] };
-    next = addAudit(next, { userId: session.id, action: "Compra de stock", record: mov.id, oldValue: "-", newValue: `${mov.consecutive}: ${mov.quantity} × ${item.label} — ${fmtCOP(exp.totalValue)}` });
+    let next = { ...db, stockMovements: [mov, ...(db.stockMovements || [])], expenses: exp ? [exp, ...db.expenses] : db.expenses };
+    next = addAudit(next, { userId: session.id, action: exp ? "Compra de stock" : "Compra de stock sin gasto", record: mov.id, oldValue: "-", newValue: `${mov.consecutive}: ${mov.quantity} × ${item.label} — ${fmtCOP(mov.quantity * mov.unitCost)}` });
     // Con técnico: la misma compra registra también la salida (entrega) por la cantidad indicada. Sale del stock que acaba de entrar, y queda ligada a la compra.
     const tech = form.technicianId ? db.technicians.find((t) => t.id === form.technicianId) : null;
     if (tech) {
@@ -5527,7 +5529,10 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
       next = addAudit(next, { userId: session.id, action: "Entrega de insumo a técnico (con la compra)", record: ent.id, oldValue: "-", newValue: `${ent.consecutive}: ${ent.quantity} × ${item.label} → ${tech.name} (compra ${mov.consecutive})` });
     }
     persist(next);
-    setSaved(tech ? `Compra ${mov.consecutive} y entrega a ${tech.name} registradas. El gasto queda a nombre de ${tech.name} (reembolso) y aparece en la Plantilla de pago${cantEntrega === mov.quantity ? "; el stock no cambia" : "; al stock entra solo lo no entregado"}.` : "Compra registrada. El stock disponible ya se actualizó.");
+    const efectoStock = cantEntrega === mov.quantity ? "; el stock no cambia" : "; al stock entra solo lo no entregado";
+    setSaved(!exp
+      ? `Compra ${mov.consecutive} registrada SIN gasto${tech ? `, con la entrega a ${tech.name}${efectoStock}` : ". El stock disponible ya se actualizó"}.`
+      : tech ? `Compra ${mov.consecutive} y entrega a ${tech.name} registradas. El gasto queda a nombre de ${tech.name} (reembolso) y aparece en la Plantilla de pago${efectoStock}.` : "Compra registrada. El stock disponible ya se actualizó.");
     setForm({ ...blank, itemKey: form.itemKey });
   };
 
@@ -5613,8 +5618,8 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
   const historial = (db.stockMovements || []).filter((m) => m.type === "Compra").sort((a, b) => b.date.localeCompare(a.date) || (b.consecutive || "").localeCompare(a.consecutive || ""));
   const entregadoDe = (m) => (db.stockMovements || []).filter((x) => x.relatedMovementId === m.id && x.status === "Activo"); // entregas registradas junto con la compra
   const exportCSV = () => downloadCSV("compras_stock.csv",
-    ["Consecutivo", "Fecha", "Insumo", "Proveedor", "Cantidad", "Costo unitario", "Total", "Entregado a", "Responsable", "Estado"],
-    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), m.supplier, m.quantity, m.unitCost, m.quantity * m.unitCost, entregadoDe(m).map((x) => `${L.techById[x.technicianId]?.name || "-"} (${x.quantity})`).join(", "), L.userById[m.responsibleUserId]?.name, m.status])
+    ["Consecutivo", "Fecha", "Insumo", "Proveedor", "Cantidad", "Costo unitario", "Total", "En gastos", "Entregado a", "Responsable", "Estado"],
+    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), m.supplier, m.quantity, m.unitCost, m.quantity * m.unitCost, m.relatedExpenseId ? "Sí" : "No", entregadoDe(m).map((x) => `${L.techById[x.technicianId]?.name || "-"} (${x.quantity})`).join(", "), L.userById[m.responsibleUserId]?.name, m.status])
   );
 
   const modalCrear = crearInsumo && <ProductoModal data={{}} categories={db.categories} subcategories={db.subcategories} fila={null} ventaListo={ventaListo} forzarInventario onSave={guardarNuevoInsumo} onClose={() => setCrearInsumo(false)} />;
@@ -5635,8 +5640,8 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
           {saved && <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)", marginBottom: 12 }}><Check size={15} /> {typeof saved === "string" ? saved : "Compra registrada. El stock disponible ya se actualizó."}</div>}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
             <div><label className="amg-label">Fecha</label><input type="date" className="amg-input" value={form.date} onChange={(e) => { setFechaTocada(true); setForm({ ...form, date: e.target.value }); }} />
-              {ultimoEnvioHoy && form.date === fechaSugerida && <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3 }}>El pago de hoy ya se envió al banco ({textoEnvioBanco(ultimoEnvioHoy)}): la fecha propuesta es mañana para que el gasto de la compra entre en el siguiente pago. Puedes cambiarla.</div>}
-              {ultimoEnvioHoy && form.date === hoyCompra && <div style={{ fontSize: 11, color: "var(--red)", marginTop: 3 }}>El pago de hoy ya se envió al banco: un gasto con fecha de hoy queda sin pagar hasta que se vuelva a enviar.</div>}</div>
+              {!form.sinGasto && ultimoEnvioHoy && form.date === fechaSugerida && <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3 }}>El pago de hoy ya se envió al banco ({textoEnvioBanco(ultimoEnvioHoy)}): la fecha propuesta es mañana para que el gasto de la compra entre en el siguiente pago. Puedes cambiarla.</div>}
+              {!form.sinGasto && ultimoEnvioHoy && form.date === hoyCompra && <div style={{ fontSize: 11, color: "var(--red)", marginTop: 3 }}>El pago de hoy ya se envió al banco: un gasto con fecha de hoy queda sin pagar hasta que se vuelva a enviar.</div>}</div>
             <div><label className="amg-label">Insumo</label><SearchSelect options={itemOptions} value={form.itemKey} onChange={(v) => setForm({ ...form, itemKey: v })} placeholder="Buscar insumo..." />
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Aquí solo insumos. Las herramientas y activos se registran en Activos y herramientas → Registrar compra de herramienta.</div>
               {isAdmin && <button type="button" className="amg-btn ghost" style={{ padding: "2px 6px", fontSize: 12, marginTop: 4 }} title="Si el insumo todavía no existe en el catálogo, créalo aquí sin salir de la compra" onClick={() => { setSaved(false); setCrearInsumo(true); }}><Plus size={12} /> Crear insumo nuevo</button>}</div>
@@ -5663,7 +5668,13 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
               </div>
             )}
           </div>
-          {form.technicianId && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>El técnico compró esto y hay que reponerle el dinero: el <b>gasto</b> queda a su nombre y aparece en la <b>Plantilla de pago</b> (reembolso). Además se registra la <b>entrega</b> al técnico, que descuenta lo que entró con la compra: el stock queda igual.</div>}
+          {form.technicianId && !form.sinGasto && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>El técnico compró esto y hay que reponerle el dinero: el <b>gasto</b> queda a su nombre y aparece en la <b>Plantilla de pago</b> (reembolso). Además se registra la <b>entrega</b> al técnico, que descuenta lo que entró con la compra: el stock queda igual.</div>}
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, marginBottom: 14, cursor: "pointer" }}>
+            <input type="checkbox" style={{ marginTop: 3 }} checked={form.sinGasto} onChange={(e) => { setSaved(false); setForm({ ...form, sinGasto: e.target.checked }); }} />
+            <span><b>No registrar como gasto</b> (solo entra al inventario)
+              {form.sinGasto && <span style={{ display: "block", fontSize: 11.5, color: "var(--text-dim)" }}>No aparecerá en Historial de gastos ni en Pagos.{form.technicianId ? " Al técnico solo se le registra la entrega: no hay reembolso." : ""}</span>}
+            </span>
+          </label>
           <div style={{ marginBottom: 14 }}><label className="amg-label">Observación</label><textarea className="amg-textarea" rows={2} value={form.observation} onChange={(e) => setForm({ ...form, observation: e.target.value })} /></div>
           <div style={{ display: "flex", justifyContent: "flex-end", borderTop: "1px solid var(--border)", paddingTop: 14 }}>
             <button className="amg-btn primary" disabled={!canSave} onClick={save}><PackagePlus size={14} /> {form.technicianId ? "Registrar compra y entrega" : "Registrar compra"}</button>
@@ -5683,7 +5694,7 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
               <tr key={m.id} style={m.status === "Anulado" ? { opacity: 0.6 } : undefined}>
                 <td className="amg-mono">{m.consecutive || "-"}</td><td className="amg-mono">{fmtDate(m.date)}</td><td>{movementItemLabel(db, m)}</td><td>{m.supplier || "-"}</td>
                 <td className="amg-mono">{m.quantity}</td><td className="amg-mono">{fmtCOP(m.unitCost)}</td>
-                <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(m.quantity * m.unitCost)}</td>
+                <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(m.quantity * m.unitCost)}{!m.relatedExpenseId && <div><Badge text="Sin gasto" color="gray" /></div>}</td>
                 <td style={{ fontSize: 12 }}>{entregadoDe(m).map((x) => <div key={x.id}>{L.techById[x.technicianId]?.name || "-"} <span className="amg-mono">({x.quantity})</span> <span style={{ color: "var(--text-faint)" }}>{x.consecutive}</span></div>)}</td>
                 <td>{L.userById[m.responsibleUserId]?.name}</td>
                 <td><Badge text={m.status} color={statusColor(m.status)} />{m.status === "Anulado" && <div style={{ fontSize: 10, color: "var(--text-faint)" }}>{m.annulReason}</div>}</td>
@@ -5771,7 +5782,8 @@ function EditarCompraModal({ db, target, onSave, onClose }) {
           </div>
         )}
       </div>
-      {(form.technicianId || (gastoLigado && gastoLigado.technicianId)) && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>Con técnico, el gasto de la compra queda a su nombre (reembolso, aparece en la Plantilla de pago) y se registra la entrega. {gastoLigado && gastoLigado.bankSentAt ? <b style={{ color: "var(--red)" }}>Este gasto ya se marcó como enviado al banco: cambiar el técnico o el valor no corrige un pago ya hecho.</b> : ""}</div>}
+      {!target.relatedExpenseId && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>Esta compra <b>no tiene gasto</b>: al editarla no se crea ninguno.{form.technicianId ? " Al técnico solo se le registra la entrega." : ""}</div>}
+      {target.relatedExpenseId && (form.technicianId || (gastoLigado && gastoLigado.technicianId)) && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>Con técnico,el gasto de la compra queda a su nombre (reembolso, aparece en la Plantilla de pago) y se registra la entrega. {gastoLigado && gastoLigado.bankSentAt ? <b style={{ color: "var(--red)" }}>Este gasto ya se marcó como enviado al banco: cambiar el técnico o el valor no corrige un pago ya hecho.</b> : ""}</div>}
       <div><label className="amg-label">Observación</label><textarea className="amg-textarea" rows={2} value={form.observation} onChange={(e) => setForm({ ...form, observation: e.target.value })} /></div>
     </Modal>
   );
