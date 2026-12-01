@@ -44,6 +44,7 @@ import ReporteCsat from "./ReporteCsat";
 import ReporteQuejas from "./ReporteQuejas";
 import ReporteGarantias from "./ReporteGarantias";
 import ReporteMalCerrado from "./ReporteMalCerrado";
+import ReporteCargueApp from "./ReporteCargueApp";
 import ReporteProductividad from "./ReporteProductividad";
 import ReporteDimensionamiento from "./ReporteDimensionamiento";
 import ReporteDiferenciaTiempos from "./ReporteDiferenciaTiempos";
@@ -6973,6 +6974,7 @@ function Reportes({ db, session }) {
     informeJamar: { title: "Informe de cierre (todas las empresas: resumen, devueltos, pendientes, garantías y primer piso)", custom: true },
     instalaciontv: { title: "Instalación de TV (contactabilidad y concreción)", custom: true },
     armadosInforme: { title: "Informe de armados en almacén", custom: true },
+    cargueApp: { title: "Cargue a APP de Biver (archivo de los servicios del día para la aplicación)", custom: true },
   };
 
   const rep = active ? reports[active] : null;
@@ -6984,7 +6986,7 @@ function Reportes({ db, session }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px,1fr))", gap: 10, marginBottom: 18 }}>
         {Object.entries(reports).map(([key, r]) => (
           <div key={key} className="amg-card" style={{ padding: 14, cursor: "pointer", borderColor: active === key ? "var(--accent)" : undefined }} onClick={() => setActive(key)}>
-            <div style={{ fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{key === "gastos" && <BarChart3 size={14} color="var(--accent)" />}{key === "vinipel" && <Gauge size={14} color="var(--accent)" />}{key === "stock" && <Boxes size={14} color="var(--accent)" />}{(key === "asignacion" || key === "avanceAuditoria" || key === "instalaciontv" || key === "picoplaca" || key === "zonasSinCoord" || key === "cierreExtreme" || key === "resumenRutas" || key === "capacidad" || key === "csat" || key === "quejas" || key === "garantias" || key === "productividad" || key === "dimensionamiento" || key === "diferenciaTiempos" || key === "dimensionamientoMin" || key === "tecnicoIntegral" || key === "malCerrado" || key === "armadosInforme") && <MapPin size={14} color="var(--accent)" />}{r.title}</div>
+            <div style={{ fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>{key === "gastos" && <BarChart3 size={14} color="var(--accent)" />}{key === "vinipel" && <Gauge size={14} color="var(--accent)" />}{key === "stock" && <Boxes size={14} color="var(--accent)" />}{(key === "asignacion" || key === "avanceAuditoria" || key === "instalaciontv" || key === "picoplaca" || key === "zonasSinCoord" || key === "cierreExtreme" || key === "resumenRutas" || key === "capacidad" || key === "csat" || key === "quejas" || key === "garantias" || key === "productividad" || key === "dimensionamiento" || key === "diferenciaTiempos" || key === "dimensionamientoMin" || key === "tecnicoIntegral" || key === "malCerrado" || key === "armadosInforme" || key === "cargueApp") && <MapPin size={14} color="var(--accent)" />}{r.title}</div>
             <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>Ver reporte →</div>
           </div>
         ))}
@@ -7012,6 +7014,7 @@ function Reportes({ db, session }) {
       {rep && active === "informeJamar" && <ReporteInformeJamar db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} session={session} />}
       {rep && active === "armadosInforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
+      {rep && active === "cargueApp" && <ReporteCargueApp db={db} ui={ASIGNACION_UI} />}
 
       {rep && !rep.custom && (
         <div className="amg-card" style={{ padding: 14 }}>
