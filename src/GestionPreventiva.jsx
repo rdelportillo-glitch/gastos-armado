@@ -96,7 +96,7 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
   const exportar = () => ui.downloadCSV(`gestion_preventiva_${fecha}.csv`, P.CSV_ENCABEZADOS, P.csvFilas(filas.map((x) => ({ ...x.g, tecnicoNombre: x.tec })), porServicio));
 
   const BtnR = ({ g, r, label, color }) => (
-    <button className="amg-btn" disabled={!!busy} style={{ padding: "3px 8px", fontSize: 12, ...(color ? { color, borderColor: color } : {}) }} onClick={() => (r === "Confirmado" || r === "No contesta") ? registrar(g, r) : setModal({ g, resultado: r })}>{label}</button>
+    <button className="amg-btn" disabled={!!busy} style={{ padding: "3px 8px", fontSize: 12, ...(color ? { color, borderColor: color } : {}) }} onClick={() => (r === "No contesta") ? registrar(g, r) : setModal({ g, resultado: r })}>{label}</button>
   );
 
   return (
@@ -175,24 +175,26 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
       </div>
       <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-faint)" }}>{filas.length} servicio(s). Cancela y Cliente arma sacan el servicio de la asignación (queda cancelado en Carga con la causal PREVENTIVA) y avisan a quienes asignan. Se actualiza solo cada 30 segundos.</div>
 
-      {modal && <ResultadoModal ui={ui} hoy={hoy} fecha={fecha} g={modal.g} resultado={modal.resultado} tec={nombreTec(modal.g)} busy={!!busy} onClose={() => setModal(null)} onConfirm={(datos) => registrar(modal.g, modal.resultado, datos)} />}
+      {modal && <ResultadoModal ui={ui} hoy={hoy} fecha={fecha} g={modal.g} resultado={modal.resultado} tec={nombreTec(modal.g)} busy={!!busy} notaInicial={modal.resultado === "Confirmado" ? ((P.estadoDe(porServicio.get(modal.g.servicio)).estado === "Confirmado" && (P.estadoDe(porServicio.get(modal.g.servicio)).ultima || {}).nota) || "") : ""} onClose={() => setModal(null)} onConfirm={(datos) => registrar(modal.g, modal.resultado, datos)} />}
     </div>
   );
 }
 
-function ResultadoModal({ ui, hoy, fecha, g, resultado, tec, busy, onClose, onConfirm }) {
-  const [nota, setNota] = useState("");
+function ResultadoModal({ ui, hoy, fecha, g, resultado, tec, busy, notaInicial = "", onClose, onConfirm }) {
+  const [nota, setNota] = useState(notaInicial);
   const [nuevaFecha, setNuevaFecha] = useState("");
   const repro = resultado === "Reprogramado";
+  const confirma = resultado === "Confirmado";
   const valido = !repro || (nuevaFecha && nuevaFecha > hoy);
   return (
     <ui.Modal title={`${P.TEXTO_RESULTADO[resultado]}: servicio ${g.servicio}`} onClose={onClose}
-      footer={<><button className="amg-btn" onClick={onClose}>Volver</button><button className="amg-btn primary" disabled={!valido || busy} onClick={() => onConfirm({ nota, nuevaFecha })}>{busy ? "Guardando..." : "Confirmar"}</button></>}>
+      footer={<><button className="amg-btn" onClick={onClose}>Volver</button><button className="amg-btn primary" disabled={!valido || busy} onClick={() => onConfirm({ nota, nuevaFecha })}>{busy ? "Guardando..." : confirma ? "Guardar confirmación" : "Confirmar"}</button></>}>
       <div style={{ fontSize: 13, marginBottom: 10 }}><b>{g.cliente}</b> · {g.productos.join(", ")}{tec ? ` · técnico ${tec}` : ""}</div>
-      <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> Al confirmar, el servicio sale de la asignación del {ui.fmtDate(fecha)} (queda cancelado en Carga con la causal <b>{P.CAUSAL_PREVENTIVA[resultado]}</b>) y se avisa a quienes asignan.</div>
+      {!confirma && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> Al confirmar, el servicio sale de la asignación del {ui.fmtDate(fecha)} (queda cancelado en Carga con la causal <b>{P.CAUSAL_PREVENTIVA[resultado]}</b>) y se avisa a quienes asignan.</div>}
       {repro && <div style={{ marginBottom: 10 }}><label className="amg-label">Nueva fecha acordada con el cliente *</label><input type="date" className="amg-input" min={P.sumarDias(hoy, 1)} value={nuevaFecha} onChange={(e) => setNuevaFecha(e.target.value)} /></div>}
-      <label className="amg-label">Nota (opcional)</label>
-      <textarea className="amg-textarea" rows={3} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={repro ? "Motivo de la reprogramación..." : "Qué dijo el cliente..."} />
+      <label className="amg-label">{confirma ? "Comentario de la confirmación (opcional)" : "Nota (opcional)"}</label>
+      <textarea className="amg-textarea amg-comentario-confirmacion" rows={3} value={nota} autoFocus={confirma} onChange={(e) => setNota(e.target.value)} placeholder={repro ? "Motivo de la reprogramación..." : confirma ? "Ej.: llamar 1 hora antes, solo en la tarde, dejar con la portería..." : "Qué dijo el cliente..."} />
+      {confirma && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 4 }}>Este comentario sale en los PDF de rutas de Asignación y de Carga, junto al servicio.</div>}
     </ui.Modal>
   );
 }
