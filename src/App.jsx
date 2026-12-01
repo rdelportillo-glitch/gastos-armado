@@ -28,6 +28,8 @@ import GestionPreventivaModule from "./GestionPreventiva";
 import CierreAutomaticoCarga from "./CierreAutomaticoCarga";
 import { finalizarDiaCarga, cargarCierreAuto, guardarCierreAuto, hoyLocal } from "./lib/finalizarDia";
 import { useAvisosPreventiva, CampanaAvisos, EmergenteAviso, FranjaAvisos } from "./AlertasPreventiva";
+import AuditoriasCancelacion from "./AuditoriasCancelacion";
+import { useAlertasAuditoria, CampanaAuditoria, EmergenteAuditoria, FranjaAuditoria } from "./AlertasAuditoria";
 const MapaRutasModal = lazy(() => import("./MapaRutas")); // el mapa (Leaflet) se descarga solo al abrirlo
 import { CSV_CARGA_HEADERS, filasCsvCarga, ordenarComoAsignacion as ordenarCsvCarga } from "./lib/asignacion/csvCarga";
 import ProductoManual from "./ProductoManual";
@@ -988,6 +990,7 @@ const NAV_ITEMS = [
   { key: "monitoreopresencial", label: "Monitoreo presencial", icon: MapPin, roles: ["admin", "operador", "consulta"] },
   { key: "monitoreocronograma", label: "Cronograma de monitoreos", icon: ListChecks, roles: ["admin", "operador", "consulta"] },
   { key: "monitoreosdash", label: "Dashboard de monitoreos", icon: BarChart3, roles: ["admin", "operador", "consulta"] },
+  { key: "auditoriacancel", label: "Auditorías", icon: Phone, roles: ["admin", "operador", "consulta"] },
   { key: "maestros", label: "Maestros", icon: Database, roles: ["admin"] },
   { key: "reportes", label: "Reportes", icon: BarChart3, roles: ["admin", "operador", "consulta"] },
   { key: "configuracion", label: "Configuración", icon: Settings, roles: ["admin"] },
@@ -997,7 +1000,7 @@ const NAV_ITEMS = [
 // aquí, aparece al final bajo "Otros" para que nunca quede fuera del menú.
 const NAV_GROUPS = [
   { label: "Resumen", keys: ["reportes", "armadosinforme", "monitoreosdash"] },
-  { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma"] },
+  { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma", "auditoriacancel"] },
   { label: "Armados en almacén", keys: ["armados"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
@@ -1035,6 +1038,8 @@ export default function App() {
   useEffect(() => { if (session && session.role === "tecnico") tecnicoVeProductos().then(setTecnicoProduccion).catch(() => setTecnicoProduccion(false)); else setTecnicoProduccion(false); }, [session && session.id]);
   // Avisos de la gestión preventiva (cancela / cliente arma / reprograma) para quienes asignan: campana, emergente y franja en Asignación y Carga.
   const avisosPrev = useAvisosPreventiva(session, hoyLocal(), db && db.services);
+  // Alertas de las auditorías de cancelación (fue el técnico, no el cliente): van aparte de las de la gestión preventiva.
+  const alertasAud = useAlertasAuditoria(session);
   const itemsPermitidos = session ? NAV_ITEMS.filter((n) => tieneAcceso(permisos, session.role, n) && !(n.key === "ventas" && session.role === "tecnico" && !tecnicoVende) && !(n.key === "productosarmado" && session.role === "tecnico" && !tecnicoProduccion)) : [];
   // Los roles externos solo tienen sus módulos, sin importar a qué pantalla intenten ir:
   // cliente → Programación, Armados en almacén e informe; técnico → Armados en almacén e Instalación de TV (los que el administrador les deje).
@@ -1294,6 +1299,7 @@ export default function App() {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <CampanaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
+            <CampanaAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} />
             <button className="amg-btn ghost" style={{ padding: "2px 8px", fontSize: 11.5, color: "var(--text-faint)" }} title="Los datos se actualizan solos cada minuto. Pulsa para actualizar ahora." onClick={() => refrescar({ manual: true })}>
               <RotateCcw size={12} /> {actualizadoEn ? `Actualizado ${actualizadoEn.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true })}` : "Actualizar"}
             </button>
@@ -1302,9 +1308,12 @@ export default function App() {
         </div>
 
         <EmergenteAviso av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
+        <EmergenteAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} />
         <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={async () => { await refrescar({ manual: true }); return dbRef.current; }} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
-        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash"].includes(view) ? "wide" : ""}`}>
+        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel"].includes(view) ? "wide" : ""}`}>
           {["asignacion", "carga", "preventiva"].includes(view) && <FranjaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />}
+          {["asignacion", "carga", "auditoriacancel"].includes(view) && <FranjaAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} enModulo={view === "auditoriacancel"} />}
+          {view === "auditoriacancel" && <AuditoriasCancelacion db={db} session={session} ui={ASIGNACION_UI} onGuardado={alertasAud.recargar} />}
           {view === "registrar" && <RegistrarGasto db={db} persist={persist} addAudit={addAudit} session={session} onGoInventario={() => setView("inventario")} />}
           {view === "pagos" && <PagosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "proveedores" && <ProveedoresModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
