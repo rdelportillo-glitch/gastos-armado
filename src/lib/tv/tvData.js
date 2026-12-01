@@ -1,6 +1,7 @@
 // Instalación de TV (servicio adicional): configuración, cola de llamadas, ofertas y bitácora de llamadas.
 import { supabase } from "../supabaseClient";
 import { fmtCOP, tvTexto } from "./tvText.js";
+import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
 export { fmtCOP, tvTexto };
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -47,7 +48,10 @@ export async function loadTvConfig() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", "tv_config").maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {};
-  return { ...TV_CONFIG_DEFAULT, ...v, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion: { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) }, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones: v.objeciones && v.objeciones.length ? v.objeciones : TV_CONFIG_DEFAULT.objeciones };
+  // Objeciones nuevas (salen de leer los comentarios de «Otra»): se suman a la lista una sola vez; cuando el administrador guarda la configuración queda marcada y ya puede quitar o cambiar las que quiera.
+  const base = v.objeciones && v.objeciones.length ? v.objeciones : TV_CONFIG_DEFAULT.objeciones;
+  const objeciones = v.objecionesNuevasV1 ? base : [...base, ...NUEVAS_OBJECIONES.filter((n) => !base.some((b) => plain(b.objecion) === plain(n.objecion)))];
+  return { ...TV_CONFIG_DEFAULT, ...v, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion: { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) }, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
 }
 
 export async function saveTvConfig(cfg, userId) {
@@ -465,8 +469,14 @@ export function calcIndicadores(calls, offers, usuarios = {}) {
   // tiempo hasta la primera llamada (minutos), solo ofertas cuya primera llamada cae en el rango
   const tiempos = lista.map((g) => offerById.get(g.offerId)).filter((o) => o && o.primera_llamada_at && o.created_at)
     .map((o) => (new Date(o.primera_llamada_at) - new Date(o.created_at)) / 60000).filter((m) => m >= 0);
+  // La objeción «Otra» se clasifica por lo que escribió el gestor (ver objeciones.js); lo que no se reconoce sigue como «Otra».
   const objeciones = {};
-  calls.filter((c) => c.decision === "No aceptó" && c.objecion).forEach((c) => { objeciones[c.objecion] = (objeciones[c.objecion] || 0) + 1; });
+  let otras = 0, clasificadas = 0;
+  calls.filter((c) => c.decision === "No aceptó" && c.objecion).forEach((c) => {
+    let nombre = c.objecion;
+    if (nombre === "Otra") { otras++; const sugerida = clasificarOtra(c.nota); if (sugerida) { nombre = sugerida; clasificadas++; } }
+    objeciones[nombre] = (objeciones[nombre] || 0) + 1;
+  });
 
   const agrupar = (keyFn) => {
     const m = new Map();
@@ -491,7 +501,7 @@ export function calcIndicadores(calls, offers, usuarios = {}) {
     intentosPromedio: llamados ? calls.length / llamados : 0,
     tiempoPromedioMin: tiempos.length ? tiempos.reduce((a, b) => a + b, 0) / tiempos.length : null,
     pctPrimeraHora: tiempos.length ? (tiempos.filter((m) => m <= 60).length / tiempos.length) * 100 : null,
-    objeciones: Object.entries(objeciones).sort((a, b) => b[1] - a[1]),
+    objeciones: Object.entries(objeciones).sort((a, b) => b[1] - a[1]), objecionesOtras: otras, objecionesClasificadas: clasificadas,
     porGestor: agrupar((g) => [...g.gestores].map((id) => usuarios[id] || "—").join(" / ")).sort((a, b) => b.llamados - a.llamados),
     porDepartamento: agrupar((g, o) => o.departamento || "Sin departamento").sort((a, b) => b.llamados - a.llamados),
     porDia: Object.values(porDia).sort((a, b) => a.dia.localeCompare(b.dia)),
