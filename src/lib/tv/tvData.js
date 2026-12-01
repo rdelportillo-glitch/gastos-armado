@@ -449,6 +449,35 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
   };
 }
 
+// Tendencia de la concreción del técnico (realizadas ÷ programadas) por día o por mes de la fecha del servicio.
+//   por "dia": los últimos `dias` días hasta hoy · por "mes": los últimos `meses` meses (el actual incluido). Los días futuros no se cuentan: todavía no tienen resultado.
+// Devuelve [{ clave, etiqueta, programadas, realizadas, concrecion }] (concrecion es null cuando no hubo instalaciones programadas ese día o mes).
+const MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+export function tendenciaConcrecion(offers, { por = "dia", hoy, dias = 30, meses = 6 } = {}) {
+  const fin = hoy || new Date().toISOString().slice(0, 10);
+  const claves = [];
+  if (por === "mes") {
+    const [y, m] = fin.split("-").map(Number);
+    for (let i = meses - 1; i >= 0; i--) { const d = new Date(y, m - 1 - i, 1); claves.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); }
+  } else {
+    for (let i = dias - 1; i >= 0; i--) { const d = new Date(`${fin}T12:00:00`); d.setDate(d.getDate() - i); claves.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`); }
+  }
+  const acum = new Map(claves.map((k) => [k, { programadas: 0, realizadas: 0 }]));
+  (offers || []).forEach((o) => {
+    if (o.estado !== "Aceptó" && o.estado !== "Indeciso") return;
+    const dia = String(o.fecha_prog || "").slice(0, 10);
+    if (!dia || dia > fin) return;
+    const a = acum.get(por === "mes" ? dia.slice(0, 7) : dia);
+    if (!a) return;
+    a.programadas++; if (o.ejecucion === "Realizada") a.realizadas++;
+  });
+  return claves.map((k) => {
+    const a = acum.get(k);
+    const etiqueta = por === "mes" ? `${MESES_CORTOS[Number(k.slice(5, 7)) - 1]} ${k.slice(2, 4)}` : `${k.slice(8, 10)}/${k.slice(5, 7)}`;
+    return { clave: k, etiqueta, programadas: a.programadas, realizadas: a.realizadas, concrecion: a.programadas ? (a.realizadas / a.programadas) * 100 : null };
+  });
+}
+
 /* ------------------------------- Indicadores ------------------------------- */
 
 // Indicadores a partir de las llamadas y ofertas de un rango. Una oferta cuenta una vez, con su última decisión del rango.

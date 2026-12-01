@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import { BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } from "lucide-react";
 import * as C from "./lib/tv/cartaDescuento";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
@@ -1030,6 +1030,41 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
   const ofertas = useMemo(() => offers.filter((o) => zona.pasa(o.departamento, depto, coord)).map((o) => (o.tecnico_id || o.sin_tecnico ? o : { ...o, tecnico_id: tecDeServicio[String(o.servicio)] || tecHist[String(o.servicio)] || null })), [offers, tecDeServicio, tecHist, depto, coord, zona.nombres]);
   const c = useMemo(() => T.calcConcrecion(ofertas, { usuarios, tecnicos }), [ofertas, usuarios, tecnicos]);
   const t = c.total;
+  // Ranking de técnicos: ordenado por concreción y cobrado (o por lo que se elija en la tabla). Solo se numeran los que tienen un mínimo de instalaciones programadas.
+  const [orden, setOrden] = useState({ campo: "concrecion", dir: "desc" });
+  const [minimo, setMinimo] = useState(3);
+  const ranking = useMemo(() => {
+    const min = Math.max(1, Number(minimo) || 1);
+    const valor = (g, campo) => (campo === "cobrado" ? g.cobrado : campo === "programadas" ? g.programadas : g.concrecionTecnico);
+    const otro = (campo) => (campo === "cobrado" ? "concrecion" : "cobrado");
+    const sg = orden.dir === "asc" ? 1 : -1;
+    const comparar = (a, b) => sg * (valor(a, orden.campo) - valor(b, orden.campo)) || -(valor(a, otro(orden.campo)) - valor(b, otro(orden.campo))) || b.programadas - a.programadas || a.clave.localeCompare(b.clave, "es");
+    const reales = c.porTecnico.filter((g) => g.clave !== "Sin técnico");
+    const califican = reales.filter((g) => g.programadas >= min).sort(comparar).map((g, i) => ({ ...g, puesto: i + 1 }));
+    const pocas = reales.filter((g) => g.programadas < min).sort(comparar).map((g) => ({ ...g, puesto: null }));
+    const sinTecnico = c.porTecnico.filter((g) => g.clave === "Sin técnico").map((g) => ({ ...g, puesto: null }));
+    return { califican, filas: [...califican, ...pocas, ...sinTecnico], min };
+  }, [c, orden, minimo]);
+  // Mejores y peores 10 por concreción (y cobrado como desempate), sin importar cómo se ordene la tabla; los peores no repiten a los mejores.
+  const mejoresPeores = useMemo(() => {
+    const mejor = [...ranking.califican].sort((a, b) => b.concrecionTecnico - a.concrecionTecnico || b.cobrado - a.cobrado || b.programadas - a.programadas || a.clave.localeCompare(b.clave, "es")).map((g, i) => ({ ...g, puestoConcrecion: i + 1 }));
+    const mejores = mejor.slice(0, 10);
+    const peores = mejor.slice(mejores.length).reverse().slice(0, 10);
+    return { mejores, peores };
+  }, [ranking]);
+
+  // Tendencia de la concreción: por día (30 días) o por mes (6 meses), con los mismos filtros de departamento y coordinador. No depende del rango de fechas de arriba.
+  const [vistaTendencia, setVistaTendencia] = useState("dia");
+  const [ofertasTendencia, setOfertasTendencia] = useState([]);
+  const [errorTendencia, setErrorTendencia] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const desde = new Date(`${hoy}T12:00:00`); desde.setMonth(desde.getMonth() - 5); desde.setDate(1);
+    const iso = `${desde.getFullYear()}-${String(desde.getMonth() + 1).padStart(2, "0")}-01`;
+    T.loadOffersRange({ from: iso, to: hoy }).then((o) => { if (alive) { setOfertasTendencia(o); setErrorTendencia(""); } }).catch((e) => { if (alive) setErrorTendencia(e.message); });
+    return () => { alive = false; };
+  }, [hoy]);
+  const tendencia = useMemo(() => T.tendenciaConcrecion(ofertasTendencia.filter((o) => zona.pasa(o.departamento, depto, coord)), { por: vistaTendencia, hoy }), [ofertasTendencia, vistaTendencia, depto, coord, zona.nombres, hoy]);
   const meta = (ok) => ({ color: ok ? "var(--green)" : "var(--red)" });
 
   const Tabla = ({ titulo, filas, col, tecnico }) => (
@@ -1056,7 +1091,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
 
   const exportar = () => ui.downloadCSV("concrecion_instalacion_tv.csv",
     ["Técnico", "Programadas", "Realizadas", "No realizadas", "Reprogramadas", "Sin resultado", "% concreción", "% cumplimiento", "Indecisos", "Indecisos convertidos", "Cobrado", "Valor enviado a Biver", "Efectivo por entregar", "Comprobantes pendientes", "Reclamos"],
-    c.porTecnico.map((g) => [g.clave, g.programadas, g.realizadas, g.noRealizadas, g.reprogramadas, g.pendientes, pct1(g.concrecionTecnico), pct1(g.cumplimiento), g.indecisos, g.convertidos, g.cobrado, g.facturado, g.efectivoPorEntregar, g.comprobantesPendientes, g.reclamos]));
+    ranking.filas.map((g) => [g.clave, g.programadas, g.realizadas, g.noRealizadas, g.reprogramadas, g.pendientes, pct1(g.concrecionTecnico), pct1(g.cumplimiento), g.indecisos, g.convertidos, g.cobrado, g.facturado, g.efectivoPorEntregar, g.comprobantesPendientes, g.reclamos]));
 
   return (
     <div>
@@ -1109,8 +1144,74 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
         <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Efectivo sin entregar por más de un día, transferencias sin comprobante verificado, cobros que difieren más de 5 % de lo acordado y realizadas sin valor cobrado.</div>
       </div>
 
+      <div className="amg-card amg-tendencia-tv" style={{ padding: 14, marginBottom: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          <div style={{ fontWeight: 600, fontSize: 13 }}>Tendencia de la concreción del técnico (realizadas ÷ programadas)</div>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+            <button className={`amg-btn amg-tendencia-dia ${vistaTendencia === "dia" ? "primary" : ""}`} onClick={() => setVistaTendencia("dia")}>Por día · últimos 30</button>
+            <button className={`amg-btn amg-tendencia-mes ${vistaTendencia === "mes" ? "primary" : ""}`} onClick={() => setVistaTendencia("mes")}>Por mes · últimos 6</button>
+          </div>
+        </div>
+        {errorTendencia && <div className="amg-alert danger"><AlertTriangle size={14} /> {errorTendencia}</div>}
+        <ResponsiveContainer width="100%" height={260}>
+          <ComposedChart data={tendencia.map((x) => ({ ...x, concrecion: x.concrecion === null ? null : Math.round(x.concrecion * 10) / 10 }))}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#E3D8C4" /><XAxis dataKey="etiqueta" tick={{ fill: "#6B5D4D", fontSize: 10 }} interval={vistaTendencia === "dia" ? 2 : 0} />
+            <YAxis yAxisId="n" tick={{ fill: "#6B5D4D", fontSize: 10 }} allowDecimals={false} /><YAxis yAxisId="p" orientation="right" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fill: "#6B5D4D", fontSize: 10 }} />
+            <Tooltip formatter={(v, nombre) => (nombre === "Concreción" ? (v === null ? "-" : `${v}%`) : v)} /><Legend />
+            <Bar yAxisId="n" dataKey="programadas" name="Programadas" fill="#E7C28A" /><Bar yAxisId="n" dataKey="realizadas" name="Realizadas" fill="#3F9D6E" />
+            <Line yAxisId="p" type="monotone" dataKey="concrecion" name="Concreción" stroke="#4C7EC9" strokeWidth={2.5} dot={{ r: 3 }} connectNulls />
+          </ComposedChart>
+        </ResponsiveContainer>
+        {(() => {
+          const con = tendencia.filter((x) => x.concrecion !== null);
+          if (vistaTendencia !== "mes" || con.length < 2) return <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>{vistaTendencia === "dia" ? "Los días recientes pueden verse bajos: la concreción cuenta las instalaciones sin resultado todavía." : ""}</div>;
+          const a = con[con.length - 1], b = con[con.length - 2], dif = a.concrecion - b.concrecion;
+          return <div className="amg-comparacion-mes" style={{ fontSize: 12.5, marginTop: 6 }}>{a.etiqueta}: <b>{pct1(a.concrecion)}</b> ({a.realizadas} de {a.programadas}) frente a {b.etiqueta}: <b>{pct1(b.concrecion)}</b> ({b.realizadas} de {b.programadas}) · <b style={{ color: dif >= 0 ? "var(--green)" : "var(--red)" }}>{dif >= 0 ? "+" : ""}{dif.toFixed(1)} puntos</b></div>;
+        })()}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px,1fr))", gap: 14, marginBottom: 14 }}>
+        {[["Mejores 10 técnicos", mejoresPeores.mejores, "var(--green)", "amg-mejores-tv"], ["Peores 10 técnicos", mejoresPeores.peores, "var(--red)", "amg-peores-tv"]].map(([titulo, lista, color, clase]) => (
+          <div key={titulo} className={`amg-card ${clase}`} style={{ overflowX: "auto" }}>
+            <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, color }}>{titulo} <span style={{ fontWeight: 400, fontSize: 11.5, color: "var(--text-faint)" }}>por concreción y, en empate, por cobrado</span></div>
+            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+              <thead><tr><th>#</th><th>Técnico</th><th>Programadas</th><th>Realizadas</th><th>Concreción</th><th>Cobrado</th></tr></thead>
+              <tbody>
+                {lista.map((g, i) => <tr key={g.clave}><td className="amg-mono">{g.puestoConcrecion}</td><td>{g.clave}</td><td className="amg-mono">{g.programadas}</td><td className="amg-mono">{g.realizadas}</td><td className="amg-mono" style={{ fontWeight: 700, color }}>{pct1(g.concrecionTecnico)}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td></tr>)}
+                {lista.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>{ranking.califican.length ? "No hay más técnicos para esta lista." : `Ningún técnico tiene ${ranking.min} o más instalaciones programadas en este rango.`}</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+
       <Tabla titulo="Por gestor (concreción = aceptaron + indecisos ÷ total de gestiones)" filas={c.porGestor} col="Gestor" />
-      <Tabla titulo="Por técnico (concreción = realizadas ÷ instalaciones programadas con él)" filas={c.porTecnico} col="Técnico" tecnico />
+      <div className="amg-card amg-ranking-tecnicos" style={{ overflowX: "auto", marginBottom: 14 }}>
+        <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          Ranking por técnico (concreción = realizadas ÷ instalaciones programadas con él)
+          <label style={{ marginLeft: "auto", fontSize: 12, fontWeight: 400, display: "flex", alignItems: "center", gap: 6 }} title="Los técnicos con menos instalaciones programadas aparecen al final sin puesto y no entran en mejores y peores">Mínimo de programadas para el ranking <input type="number" min="1" className="amg-input amg-minimo-ranking" style={{ width: 64 }} value={minimo} onChange={(e) => setMinimo(e.target.value)} /></label>
+        </div>
+        <table className="amg-table" style={{ fontSize: 12.5 }}>
+          <thead><tr><th>#</th><th>Técnico</th>
+            {[["programadas", "Programadas"]].map(([k, n]) => <th key={k} style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: k, dir: orden.campo === k && orden.dir === "desc" ? "asc" : "desc" })}>{n}{orden.campo === k ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>)}
+            <th>Realizadas</th><th>No realiz.</th><th>Repro.</th><th>Sin resultado</th>
+            <th className="amg-orden-concrecion" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "concrecion", dir: orden.campo === "concrecion" && orden.dir === "desc" ? "asc" : "desc" })}>Concreción{orden.campo === "concrecion" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
+            <th>Cumplimiento</th><th>Indecisos convertidos</th>
+            <th className="amg-orden-cobrado" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "cobrado", dir: orden.campo === "cobrado" && orden.dir === "desc" ? "asc" : "desc" })}>Cobrado{orden.campo === "cobrado" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
+            <th>Efectivo por entregar</th></tr></thead>
+          <tbody>
+            {ranking.filas.map((g) => (
+              <tr key={g.clave} style={g.puesto === null ? { opacity: 0.6 } : undefined} title={g.puesto === null && g.clave !== "Sin técnico" ? `Menos de ${ranking.min} instalaciones programadas: no entra al ranking` : undefined}>
+                <td className="amg-mono" style={{ fontWeight: 700 }}>{g.puesto ?? "-"}</td><td>{g.clave}</td><td className="amg-mono">{g.programadas}</td>
+                <td className="amg-mono" style={{ color: "var(--green)" }}>{g.realizadas}</td><td className="amg-mono">{g.noRealizadas}</td><td className="amg-mono">{g.reprogramadas}</td><td className="amg-mono">{g.pendientes}</td>
+                <td className="amg-mono" style={{ fontWeight: 600 }}>{pct1(g.concrecionTecnico)}</td><td className="amg-mono" style={meta(g.cumplimiento >= 95 || g.realizadas + g.noRealizadas + g.reprogramadas === 0)}>{g.realizadas + g.noRealizadas + g.reprogramadas ? pct1(g.cumplimiento) : "-"}</td>
+                <td className="amg-mono">{g.indecisos ? `${g.convertidos} de ${g.indecisos} (${pct1(g.conversionCasa)})` : "-"}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td>
+                <td className="amg-mono" style={{ color: g.efectivoPorEntregar ? "var(--red)" : undefined }}>{T.fmtCOP(g.efectivoPorEntregar)}</td></tr>
+            ))}
+            {ranking.filas.length === 0 && <tr><td colSpan={12} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
+          </tbody>
+        </table>
+      </div>
       <Tabla titulo="Por departamento" filas={c.porDepartamento} col="Departamento" />
     </div>
   );
