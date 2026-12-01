@@ -1386,6 +1386,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
   const [coord, setCoord] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [verOtra, setVerOtra] = useState(false); // ventana con los comentarios de las objeciones «Otra"
 
   useEffect(() => {
     let alive = true;
@@ -1470,7 +1471,9 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
           </ResponsiveContainer>
         </div>
         <div className="amg-card" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Objeciones más frecuentes</div>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>Objeciones más frecuentes
+            {k.objeciones.some(([o]) => o === "Otra") && <button className="amg-btn amg-ver-otra" style={{ marginLeft: "auto", padding: "2px 10px", fontSize: 11.5 }} title="Lo que escribieron los gestores cuando eligieron la objeción «Otra»" onClick={() => setVerOtra(true)}>Ver comentarios de «Otra»</button>}
+          </div>
           {k.objeciones.length === 0 ? <div style={{ color: "var(--text-faint)", fontSize: 13 }}>Aún no hay clientes que no aceptaron en este rango.</div> : k.objeciones.map(([o, n]) => (
             <div key={o} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 12.5 }}>
               <div style={{ width: 190 }}>{o}</div>
@@ -1481,6 +1484,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
         </div>
       </div>
 
+      {verOtra && <ComentariosOtraModal calls={filtrado.calls.filter((c) => c.decision === "No aceptó" && c.objecion === "Otra")} offers={filtrado.offers} usuarios={usuarios} desde={from} hasta={to} ui={ui} onClose={() => setVerOtra(false)} />}
       <Tabla titulo="Por gestor" filas={k.porGestor} col="Gestor" />
       <Tabla titulo="Por departamento" filas={k.porDepartamento} col="Departamento" />
       <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>
@@ -1488,6 +1492,43 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
         La concreción (instalaciones realizadas) y el cobro están en la otra pestaña de este dashboard, "Concreción y cobro".
       </div>
     </div>
+  );
+}
+
+// Comentarios que escribieron los gestores cuando el cliente no aceptó y eligieron la objeción «Otra»: sirve para ver qué razones se repiten y convertirlas en objeciones propias (Maestros → Instalación de TV).
+// Las palabras más repetidas ayudan a agrupar; tocar una filtra la lista.
+const PALABRAS_VACIAS = new Set("para pero porque como cuando donde desde hasta entre sobre ahora todavia aun tambien solo mas muy menos esta este esto estan estos estas esta ese eso esos esas aquel tiene tienen tengo tenia tener hace hacer hizo dice dijo dicen quiere quieren quiso puede pueden poder podria seria fuera fue ser son hay habia estar estaba cliente clientes senor senora llamar llamada llamado llamo contesto contesta nota servicio instalacion instalar instala instalan instalado instalada televisor tele los las del por con sin que una uno unos unas sus mis tus nos les lo le me se su mi tu al el la en de y o a un no si ya va ve ven vez veces dia dias hoy manana".split(" "));
+const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const palabrasDe = (texto) => [...new Set(sinTildes(texto).split(/[^a-zñ]+/).filter((w) => w.length >= 4 && !PALABRAS_VACIAS.has(w)))];
+
+function ComentariosOtraModal({ calls, offers, usuarios, desde, hasta, ui, onClose }) {
+  const [q, setQ] = useState("");
+  const ofertaDe = useMemo(() => new Map(offers.map((o) => [o.id, o])), [offers]);
+  const filas = useMemo(() => calls.map((c) => ({ fecha: String(c.called_at || "").slice(0, 10), servicio: c.servicio, depto: (ofertaDe.get(c.offer_id) || {}).departamento || "", gestor: usuarios[c.gestor_id] || "", nota: String(c.nota || "").trim() })).sort((a, b) => b.fecha.localeCompare(a.fecha)), [calls, ofertaDe, usuarios]);
+  const conNota = filas.filter((x) => x.nota);
+  const frecuentes = useMemo(() => { const m = new Map(); conNota.forEach((x) => palabrasDe(x.nota).forEach((w) => m.set(w, (m.get(w) || 0) + 1))); return [...m.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 24); }, [conNota]);
+  const visibles = useMemo(() => { const b = sinTildes(q).trim(); return b ? filas.filter((x) => sinTildes(`${x.nota} ${x.servicio} ${x.gestor} ${x.depto}`).includes(b)) : filas; }, [filas, q]);
+  const csv = () => ui.downloadCSV(`comentarios_objecion_otra_${desde}_${hasta}.csv`, ["Fecha de la llamada", "Servicio", "Departamento", "Gestor", "Comentario"], visibles.map((x) => [ui.fmtDate(x.fecha), x.servicio, x.depto, x.gestor, x.nota]));
+  return (
+    <ui.Modal title={`Objeción «Otra» · ${ui.fmtDate(desde)} al ${ui.fmtDate(hasta)}`} onClose={onClose} width={900}
+      footer={<><button className="amg-btn" onClick={onClose}>Cerrar</button><button className="amg-btn primary amg-csv-otra" disabled={!visibles.length} onClick={csv}><Download size={14} /> Descargar comentarios (CSV)</button></>}>
+      <div style={{ fontSize: 13, marginBottom: 8 }}><b>{filas.length}</b> llamadas con la objeción «Otra» · <b>{conNota.length}</b> con comentario · <span style={{ color: filas.length - conNota.length ? "var(--red)" : undefined }}>{filas.length - conNota.length} sin comentario</span></div>
+      {frecuentes.length > 0 && <div style={{ marginBottom: 10 }}>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 4 }}>Palabras que más se repiten en los comentarios (toca una para filtrar)</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{frecuentes.map(([w, n]) => <button key={w} className={`amg-btn amg-palabra-otra ${sinTildes(q).trim() === w ? "primary" : ""}`} style={{ padding: "1px 8px", fontSize: 11.5 }} onClick={() => setQ(sinTildes(q).trim() === w ? "" : w)}>{w} <span className="amg-mono" style={{ opacity: 0.7 }}>{n}</span></button>)}</div>
+      </div>}
+      <input className="amg-input" style={{ marginBottom: 8 }} placeholder="Buscar en los comentarios..." value={q} onChange={(e) => setQ(e.target.value)} />
+      <div style={{ maxHeight: 360, overflow: "auto" }}>
+        <table className="amg-table compact amg-comentarios-otra" style={{ fontSize: 12.5 }}>
+          <thead><tr><th>Fecha</th><th>Servicio</th><th>Gestor</th><th>Comentario</th></tr></thead>
+          <tbody>
+            {visibles.slice(0, 300).map((x, i) => <tr key={i}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(x.fecha)}</td><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.gestor}</td><td style={{ whiteSpace: "normal" }}>{x.nota || <span style={{ color: "var(--text-faint)" }}>(sin comentario)</span>}</td></tr>)}
+            {visibles.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay comentarios que coincidan.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {visibles.length > 300 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Se muestran 300; el CSV trae todos.</div>}
+    </ui.Modal>
   );
 }
 
