@@ -47,6 +47,7 @@ import ReporteMalCerrado from "./ReporteMalCerrado";
 import ReporteCargueApp from "./ReporteCargueApp";
 import ReportesPanel, { gruposDe } from "./ReportesPanel";
 import ExportMenu from "./ExportMenu";
+import { cargarComentariosConfirmacion, comentarioConfirmacion } from "./lib/preventiva";
 import ReporteProductividad from "./ReporteProductividad";
 import ReporteDimensionamiento from "./ReporteDimensionamiento";
 import ReporteDiferenciaTiempos from "./ReporteDiferenciaTiempos";
@@ -4470,7 +4471,10 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         regionDeDepto: (d) => (regionInfo.plain ? (regionInfo.byDept[regionInfo.plain(d)] ?? null) : null),
         sinRuta: !tecFiltro, soloTecnicos: tecFiltro ? [tecFiltro.name] : null,
       });
-      const blob = await buildRegionsPdf({ plan, techs, regions: regiones, regionName: regionInfo.nameOf, fecha: fechaPdf, resaltarCompartidos: true, origen: "ACTUALIZADO DESDE CARGA" });
+      // Comentario de la confirmación de la gestión preventiva de cada servicio (columna del PDF; si no hay ninguno, el PDF sale como siempre).
+      const fechasPdf = registrosPdf.map((s) => s.date).filter(Boolean).sort();
+      const coment = await cargarComentariosConfirmacion(registrosPdf.map((s) => s.servicioExterno), { desde: fechasPdf[0], hasta: fechasPdf[fechasPdf.length - 1] });
+      const blob = await buildRegionsPdf({ plan, techs, regions: regiones, regionName: regionInfo.nameOf, fecha: fechaPdf, resaltarCompartidos: true, origen: "ACTUALIZADO DESDE CARGA", comentarioDe: (s) => comentarioConfirmacion(coment, s.servicio, s.fecha) });
       const sufijo = regiones.length === 1 ? `Region_${regiones[0]}` : "todas_las_regiones";
       downloadBlob(blob, `Carga_Plan_de_Rutas_${sufijo}_${fechaPdf.replace(/[^\w-]+/g, "_")}.pdf`);
     } catch (e) { setPdfError(`No se pudo generar el PDF: ${e.message}`); }

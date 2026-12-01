@@ -84,6 +84,44 @@ export async function registrarLlamada(fila) {
   if (error) throw new Error(error.message);
   return data;
 }
+// Comentario de la confirmación de cada servicio, para los PDF de rutas (Asignación y Carga): lo que se escribió al pulsar «Confirmó» en la gestión preventiva.
+// Devuelve Map(servicio → [{ fecha, nota }]) con las confirmaciones vigentes (la última gestión de cada servicio y fecha decide; si después canceló o se revirtió, no cuenta).
+// Si no se puede leer (por ejemplo, sin la tabla), devuelve vacío y el PDF sale sin esa columna.
+export async function cargarComentariosConfirmacion(servicios, { desde, hasta } = {}) {
+  const lista = [...new Set((servicios || []).map((s) => String(s)).filter(Boolean))];
+  const porClave = new Map();
+  try {
+    for (let i = 0; i < lista.length; i += 150) {
+      for (let from = 0; ; from += 1000) {
+        let q = supabase.from("preventive_calls").select("servicio,fecha_servicio,resultado,nota,created_at").in("servicio", lista.slice(i, i + 150)).order("created_at").order("id");
+        if (desde) q = q.gte("fecha_servicio", sumarDias(desde, -14)); // el servicio pudo gestionarse para una fecha anterior y reprogramarse después
+        if (hasta) q = q.lte("fecha_servicio", hasta);
+        const { data, error } = await q.range(from, from + 999);
+        if (error) throw new Error(error.message);
+        (data || []).forEach((c) => { const k = `${c.servicio}|${c.fecha_servicio}`; porClave.set(k, [...(porClave.get(k) || []), c]); });
+        if (!data || data.length < 1000) break;
+      }
+    }
+  } catch (e) { return new Map(); }
+  const out = new Map();
+  porClave.forEach((llamadas, k) => {
+    const e = estadoDe(llamadas);
+    const nota = e.estado === "Confirmado" && e.ultima ? String(e.ultima.nota || "").trim() : "";
+    if (!nota) return;
+    const [servicio, fecha] = k.split("|");
+    out.set(servicio, [...(out.get(servicio) || []), { fecha, nota }]);
+  });
+  out.forEach((v) => v.sort((a, b) => b.fecha.localeCompare(a.fecha)));
+  return out;
+}
+// Comentario que corresponde a un servicio en una fecha: el de esa fecha o, si no hay, el de la gestión más reciente de hasta 14 días antes.
+export function comentarioConfirmacion(mapa, servicio, fecha) {
+  const lista = mapa && mapa.get(String(servicio));
+  if (!lista) return "";
+  const e = lista.find((x) => x.fecha <= fecha && x.fecha >= sumarDias(fecha, -14));
+  return e ? e.nota : "";
+}
+
 // Avisos para quienes asignan: llamadas que retiran (o devuelven) servicios de la asignación, de servicios con fecha de hoy en adelante, sin leer por este usuario.
 export async function cargarAvisos({ hoy, userId }) {
   const [calls, reads] = await Promise.all([

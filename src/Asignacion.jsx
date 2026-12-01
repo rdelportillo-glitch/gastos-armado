@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { Upload, Check, AlertTriangle, Download, RotateCcw, Lock, Unlock, Save, MapPin } from "lucide-react";
 import ExportMenu from "./ExportMenu";
+import { cargarComentariosConfirmacion, comentarioConfirmacion } from "./lib/preventiva";
 import * as D from "./lib/asignacion/data";
 import { sincronizar as sincronizarArmadosAsignacion } from "./lib/armados/armadosSync";
 import * as P from "./lib/programacion/progData";
@@ -770,7 +771,9 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const descargarPdf = async (g) => {
     setError(""); setPdfBusy(g.region);
     try {
-      const blob = await buildRegionPdf({ plan: P, techs, region: g.region, regionName, fecha });
+      // Comentario de la confirmación de la gestión preventiva de cada servicio (columna del PDF; si no hay ninguno, el PDF sale como siempre).
+      const coment = await cargarComentariosConfirmacion(P.services.map((s) => s.servicio), { desde: fecha, hasta: fecha });
+      const blob = await buildRegionPdf({ plan: P, techs, region: g.region, regionName, fecha, comentarioDe: (s) => comentarioConfirmacion(coment, s.servicio, fecha) });
       downloadBlob(blob, `Region_${g.region}_${String(g.nombre).replace(/\s+/g, "_")}_Plan_de_Rutas_${fecha}.pdf`);
     } catch (e) { setError(`No se pudo generar el PDF: ${e.message}`); }
     setPdfBusy(null);

@@ -21,21 +21,23 @@ export function regionsOfPlan(plan, regionName) {
 }
 
 // PDF de una región: hoja de resumen + una página por técnico (horizontal, con las rutas en orden).
-export async function buildRegionPdf({ plan, techs, region, regionName, fecha }) {
-  return buildRegionsPdf({ plan, techs, regions: [region], regionName, fecha });
+export async function buildRegionPdf({ plan, techs, region, regionName, fecha, comentarioDe = null }) {
+  return buildRegionsPdf({ plan, techs, regions: [region], regionName, fecha, comentarioDe });
 }
 
 // Igual que el PDF por región, pero con varias regiones en un solo archivo y opciones para el PDF que sale de Carga:
 //  - resaltarCompartidos (por defecto sí): los servicios compartidos (con apoyo) van con toda la fila en azul, tanto en la hoja del técnico como en la del apoyo,
 //    y la columna "Titular / Apoyo" dice quién es el titular y quién el apoyo de cada servicio. Si además son prioridad 1, la celda "Prior." queda en amarillo.
 //  - origen: texto que se agrega al título (ej. "ACTUALIZADO DESDE CARGA").
-export async function buildRegionsPdf({ plan, techs, regions, regionName, fecha, resaltarCompartidos = true, origen = "" }) {
+//  - comentarioDe(servicio del plan) → comentario de la confirmación de la gestión preventiva: si algún servicio lo tiene, el PDF agrega la columna "Comentario preventiva".
+export async function buildRegionsPdf({ plan, techs, regions, regionName, fecha, resaltarCompartidos = true, origen = "", comentarioDe = null }) {
   const { jsPDF } = await import("jspdf");
   const at = await import("jspdf-autotable");
   const autoTable = [at.default, at.default && at.default.default, at.autoTable].find((f) => typeof f === "function");
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth();
   const byId = new Map(plan.services.map((s) => [s.id, s]));
+  const hayComentarios = !!comentarioDe && plan.services.some((s) => comentarioDe(s));
   const inicioRegion = []; // [{ region, pagina }] para el pie de página
 
   // Instalación de TV (servicio adicional): se indica en la fila del panel de TV (o centro de entretenimiento / mesa flotante) del servicio, para que no parezca del producto de arriba;
@@ -100,15 +102,18 @@ export async function buildRegionsPdf({ plan, techs, regions, regionName, fecha,
       doc.text(`Ciudades: ${ciudadesDe(sv)} | Distancia aprox. de la ruta: ${n1(kmVia(p.km))} km`, 30, 48);
       const body = [], compartida = []; // compartida[i]: la fila i es de un servicio compartido (con apoyo)
       // Columna "Titular / Apoyo": en los servicios compartidos dice quién es el titular (técnico primario) y quién el apoyo.
-      const fila = (s, r, i, rol, comp) => { body.push([r.prioridad === "Prioridad 1" || reporteIndicaIncumplimiento(r.reporta) || reporteIndicaIncumplimiento(r.tipoSolicitud) ? "P1" : "", s.orden ?? "", s.servicio, rol, s.cliente, sinCelulares(r.direccion), r.zona || "", r.tipoArmado || "", r.producto, tiempoDe(r, s), i === filaTv(s) ? tvDe(s) : "", sinCelulares(r.reporta)]); compartida.push(!!comp && resaltarCompartidos); };
+      const fila = (s, r, i, rol, comp) => { body.push([r.prioridad === "Prioridad 1" || reporteIndicaIncumplimiento(r.reporta) || reporteIndicaIncumplimiento(r.tipoSolicitud) ? "P1" : "", s.orden ?? "", s.servicio, rol, s.cliente, sinCelulares(r.direccion), r.zona || "", r.tipoArmado || "", r.producto, tiempoDe(r, s), i === filaTv(s) ? tvDe(s) : "", sinCelulares(r.reporta), ...(hayComentarios ? [i === 0 ? sinCelulares(comentarioDe(s)) : ""] : [])]); compartida.push(!!comp && resaltarCompartidos); };
       const rolTitular = (s) => ((s.helpers || []).length ? `TITULAR\nApoyo: ${s.helpers.join(", ")}` : "Titular");
       sv.forEach((s) => s.rows.forEach((r, i) => fila(s, r, i, rolTitular(s), (s.helpers || []).length > 0)));
       p.help.forEach((h) => { const s = byId.get(h.id); if (s) s.rows.forEach((r, i) => fila(s, r, i, `APOYO\nTitular: ${s.tech}`, true)); });
       autoTable(doc, {
         startY: 58, margin: { left: 14, right: 14 },
-        head: [["Prior.", "Orden", "Servicio", "Titular / Apoyo", "Nombre cliente", "Dirección", "Zona equivalente", "Tipo armado", "Producto", "Tiempo", "Instalación TV", "Cliente reporta"]],
+        head: [["Prior.", "Orden", "Servicio", "Titular / Apoyo", "Nombre cliente", "Dirección", "Zona equivalente", "Tipo armado", "Producto", "Tiempo", "Instalación TV", "Cliente reporta", ...(hayComentarios ? ["Comentario preventiva"] : [])]],
         body, styles: { fontSize: 7, cellPadding: 2, overflow: "linebreak" }, headStyles: { fillColor: [79, 24, 7], textColor: 255 },
-        columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 26, halign: "center" }, 2: { cellWidth: 44 }, 3: { cellWidth: 64 }, 4: { cellWidth: 72 }, 5: { cellWidth: 92 }, 6: { cellWidth: 64 }, 7: { cellWidth: 46 }, 9: { cellWidth: 34, halign: "right" }, 10: { cellWidth: 86 }, 11: { cellWidth: 76 } },
+        // Con la columna del comentario se estrechan un poco Dirección, Instalación TV y Cliente reporta para que el producto no quede muy angosto.
+        columnStyles: hayComentarios
+          ? { 0: { cellWidth: 24 }, 1: { cellWidth: 26, halign: "center" }, 2: { cellWidth: 44 }, 3: { cellWidth: 64 }, 4: { cellWidth: 72 }, 5: { cellWidth: 84 }, 6: { cellWidth: 62 }, 7: { cellWidth: 44 }, 9: { cellWidth: 34, halign: "right" }, 10: { cellWidth: 68 }, 11: { cellWidth: 68 }, 12: { cellWidth: 84 } }
+          : { 0: { cellWidth: 24 }, 1: { cellWidth: 26, halign: "center" }, 2: { cellWidth: 44 }, 3: { cellWidth: 64 }, 4: { cellWidth: 72 }, 5: { cellWidth: 92 }, 6: { cellWidth: 64 }, 7: { cellWidth: 46 }, 9: { cellWidth: 34, halign: "right" }, 10: { cellWidth: 86 }, 11: { cellWidth: 76 } },
         didParseCell: (d) => {
           if (d.section !== "body") return;
           const p1 = d.row.raw[0] === "P1";
@@ -122,6 +127,7 @@ export async function buildRegionsPdf({ plan, techs, regions, regionName, fecha,
             else if (r.startsWith("TITULAR")) { d.cell.styles.fontStyle = "bold"; d.cell.styles.textColor = [20, 50, 130]; }
             else d.cell.styles.textColor = [110, 110, 110];
           }
+          if (hayComentarios && d.column.index === 12 && d.row.raw[12]) { d.cell.styles.fontStyle = "bold"; d.cell.styles.textColor = [20, 90, 60]; }
           if (d.column.index === 10 && d.row.raw[10]) { d.cell.styles.fontStyle = "bold"; const t = d.row.raw[10]; d.cell.styles.textColor = t.startsWith("INSTALAR") ? [20, 110, 60] : t.startsWith("TV INDECISO") ? [160, 90, 0] : [110, 110, 110]; }
         },
       });
@@ -175,7 +181,7 @@ export function planDesdeCarga({ records, technicians, regionOf, tvDe = () => nu
     const a = s.asig || {};
     let g = grupos.get(key);
     if (!g) {
-      g = { id: key, servicio: s.servicioExterno, cliente: s.clienteNombre || "", direccion: s.direccion || "", ciudad: s.ciudadExterna || "", depto: s.departamentoExterno || "", region: regionOf(s) ?? "?", zona: a.zona || "",
+      g = { id: key, servicio: s.servicioExterno, fecha: s.date || "", cliente: s.clienteNombre || "", direccion: s.direccion || "", ciudad: s.ciudadExterna || "", depto: s.departamentoExterno || "", region: regionOf(s) ?? "?", zona: a.zona || "",
         orden: null, tech: tecnico || null, helpers: apoyo ? [apoyo] : [], rows: [], min: 0, prio: 0, lat: null, lng: null, reason: "" };
       grupos.set(key, g);
     }
