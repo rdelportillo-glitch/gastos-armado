@@ -1,0 +1,71 @@
+// Cargue a la APP de Biver: arma el archivo de servicios de un día con el formato que recibe la aplicación (template_servicios):
+// 21 columnas separadas por punto y coma, una fila por producto, en la codificación de Excel en Windows (la Ñ y las tildes salen bien).
+import { numerosDeTelefono } from "./whatsapp";
+
+export const COLUMNAS_APP = ["FECHA SERVICIO", "SERVICIO", "NOMBRE CLIENTE", "DIRECCION", "TELEFONO CLIENTE", "COMENTARIO DIRECCION", "DEPARTAMENTO", "CIUDAD", "BARRIO", "NOMBRE PRODUCTO", "CODIGO PRODUCTO",
+  "TIEMPO ARMADO (MINS)", "WHATSAPP CLIENTE", "TECNICO SUGERIDO", "IMAGEN PRODUCTO", "APELLIDO CLIENTE", "DESCRIPCION PRODUCTO", "CEDULA CLIENTE", "LONGITUD", "LATITUD", "PAIS"];
+export const WHATSAPP_APP = "3013095978"; // va igual en todas las filas
+
+// 2026-12-01 → 1/12/2026
+export const fechaApp = (iso) => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${Number(m[3])}/${m[2]}/${m[1]}` : ""; };
+// El punto y coma, las comillas y los saltos de línea romperían el archivo.
+const limpio = (v) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/;/g, ",").replace(/"/g, "'").trim();
+
+const telefonos = (texto) => numerosDeTelefono(texto).join("-") || String(texto || "").trim();
+const unidadesDe = (s) => Math.max(1, Math.round(Number(s.quantity) || 1));
+const minutosDe = (s) => { const t = Number(s.tiempoMin) || 0; if (t > 0) return Math.round(t / unidadesDe(s)); const a = Number(s.asig && s.asig.tiempo) || 0; return a > 0 ? Math.round(a) : ""; };
+
+// Servicios de la fecha que van a la APP: asignados (en gestión o realizados, ni cancelados ni anulados) a técnicos marcados "Usa la APP Biver" y con su ID.
+// pasa(departamento) filtra por departamento / coordinador. Devuelve { items, fuera: { sinApp, sinId, sinTecnico, cancelados } }.
+export function serviciosParaApp({ services, technicians, fecha, pasa = () => true }) {
+  const tecnico = new Map((technicians || []).map((t) => [t.id, t]));
+  const items = [];
+  const sinApp = new Map(), sinId = new Map();
+  let sinTecnico = 0, cancelados = 0;
+  const contar = (m, nombre) => m.set(nombre, (m.get(nombre) || 0) + 1);
+  (services || []).forEach((s) => {
+    if (!s.servicioExterno || s.date !== fecha) return;
+    const a = s.asig || {};
+    if (a.anulada) return;
+    const depto = a.depto || s.departamentoExterno || "";
+    if (!pasa(depto)) return;
+    if (a.cancelada) { cancelados++; return; }
+    const t = s.technicianId ? tecnico.get(s.technicianId) : null;
+    if (!t || (s.estadoGestion || "Realizado") === "Pendiente") { sinTecnico++; return; }
+    if (!t.usaAppBiver) { contar(sinApp, t.name); return; }
+    if (!String(t.appBiverId || "").trim()) { contar(sinId, t.name); return; }
+    items.push({
+      s, tecnico: t, depto,
+      ciudad: a.ciudad || s.ciudadExterna || "", barrio: a.barrio || "", cliente: s.clienteNombre || a.cliente || "", direccion: s.direccion || a.direccion || "",
+      telefono: telefonos(a.telefono), senas: a.senas || "", producto: s.productoExternoNombre || a.producto || "", codigo: s.productoExternoCodigo || a.codigo || "", minutos: minutosDe(s),
+    });
+  });
+  // Por técnico (orden de rutas y nombre) y, dentro de cada uno, en el orden de su ruta.
+  const orden = (t) => (t.assignOrder === null || t.assignOrder === undefined || t.assignOrder === "" ? 9999 : Number(t.assignOrder));
+  items.sort((x, y) => orden(x.tecnico) - orden(y.tecnico) || x.tecnico.name.localeCompare(y.tecnico.name, "es") || (x.s.rutaOrden ?? 9999) - (y.s.rutaOrden ?? 9999) || String(x.s.servicioExterno).localeCompare(String(y.s.servicioExterno)));
+  const lista = (m) => [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], "es")).map(([nombre, n]) => ({ nombre, n }));
+  return { items, fuera: { sinApp: lista(sinApp), sinId: lista(sinId), sinTecnico, cancelados } };
+}
+
+// Una fila por producto (un registro que agrupa varias unidades sale una vez por unidad).
+export function filasApp(items, fecha) {
+  return items.flatMap((x) => {
+    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", "", "", "", ""].map(limpio);
+    return Array.from({ length: unidadesDe(x.s) }, () => fila);
+  });
+}
+
+export const textoCsv = (filas) => [COLUMNAS_APP, ...filas].map((f) => f.join(";")).join("\r\n") + "\r\n";
+
+// Texto → bytes Windows-1252 (como guarda Excel un CSV en Windows).
+const ESPECIALES = { "€": 0x80, "‚": 0x82, "ƒ": 0x83, "„": 0x84, "…": 0x85, "†": 0x86, "‡": 0x87, "ˆ": 0x88, "‰": 0x89, "Š": 0x8a, "‹": 0x8b, "Œ": 0x8c, "Ž": 0x8e, "‘": 0x91, "’": 0x92, "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "˜": 0x98, "™": 0x99, "š": 0x9a, "›": 0x9b, "œ": 0x9c, "ž": 0x9e, "Ÿ": 0x9f };
+export function bytesWindows1252(texto) {
+  const out = [];
+  for (const c of String(texto).normalize("NFC")) {
+    const n = c.codePointAt(0);
+    if (n < 0x80 || (n >= 0xa0 && n <= 0xff)) out.push(n);
+    else if (ESPECIALES[c] !== undefined) out.push(ESPECIALES[c]);
+    else { const base = c.normalize("NFD").replace(/[̀-ͯ]/g, ""); out.push(base.length === 1 && base.charCodeAt(0) < 0x80 ? base.charCodeAt(0) : 0x3f); }
+  }
+  return new Uint8Array(out);
+}
