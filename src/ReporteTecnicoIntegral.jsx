@@ -12,6 +12,7 @@ import { cargarCsat, claveNombre } from "./lib/csat";
 import * as G from "./lib/garantias";
 import * as TI from "./lib/tecnicoIntegral";
 import * as P from "./lib/productividad";
+import { cargarTvEfectivas } from "./lib/tv/tvHistorico";
 import * as M from "./lib/monitoreos/monData";
 import { construirPublicacion, publicarDesempeno, ultimaPublicacion } from "./lib/desempeno";
 
@@ -77,7 +78,7 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
     setDatos(null);
     (async () => {
       const avisos = [];
-      const [rows, cierres, ofertas, quejas, csat, pctx, mons] = await Promise.all([
+      const [rows, cierres, ofertas, quejas, csat, pctx, mons, tvEfectivas] = await Promise.all([
         seguro(fetchHistory({ from, to }), "Histórico de asignación", avisos, []),
         seguro(cargarCierres({ from, to }), "Cierre en línea", avisos, []),
         seguro(loadOffersRange({ from, to }), "Instalación de TV", avisos, []),
@@ -85,10 +86,11 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
         seguro(cargarCsat(), "CSAT", avisos, { tecnicos: [] }),
         seguro(P.cargarContexto(), "Productividad", avisos, null),
         seguro(M.listRecords({ desde: from, hasta: to }), "Monitoreos", avisos, []),
+        seguro(cargarTvEfectivas({ from, to, technicians: db.technicians }), "Minutos de instalación de TV", avisos, []),
       ]);
       const quejasRango = quejas.filter((q) => q.fecha >= from && q.fecha <= to);
       const ctx = quejasRango.length ? await seguro(Q.cargarContexto(quejasRango), "Cruce de quejas", avisos, { extreme: new Map(), historia: new Map() }) : { extreme: new Map(), historia: new Map() };
-      if (alive) setDatos({ rows, cierres, ofertas, quejas: quejasRango, ctx, csat: csat.tecnicos || [], pctx, mons, avisos });
+      if (alive) setDatos({ rows, cierres, ofertas, quejas: quejasRango, ctx, csat: csat.tecnicos || [], pctx, mons, tvEfectivas, avisos });
     })();
     return () => { alive = false; };
   }, [from, to]);
@@ -143,7 +145,7 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
     // Productividad: minutos productivos de cada técnico por día frente a la meta (mismo cálculo del reporte de Productividad; no se separa por empresa). Los apoyos que no están en Personal no cuentan.
     if (datos.pctx) {
       const esComplejo = P.crearEsComplejo({ productos: datos.pctx.productos, complejidad: datos.pctx.complejidad, services: db.services });
-      const { items } = P.calcularItems({ rows: datos.rows, technicians: db.technicians, cfg: datos.pctx.cfg, esPueblo: datos.pctx.esPueblo, esComplejo });
+      const { items } = P.calcularItems({ rows: [...datos.rows, ...datos.tvEfectivas], technicians: db.technicians, cfg: datos.pctx.cfg, esPueblo: datos.pctx.esPueblo, esComplejo });
       const metaMin = datos.pctx.cfg.config.meta || P.CONFIG_DEFAULT.meta;
       P.porTecnicoDia(items, metaMin).forEach((d) => { if (tecById.has(d.key)) dato(d.key).prod.push({ day: d.day, minutos: d.minutos, meta: metaMin }); });
     }

@@ -24,6 +24,7 @@ export const etiquetasRegla = (c = CONFIG_DEFAULT) => ({
   visita: `Cliente no estaba / no quiso (${c.visita} min)`,
   llamada: "Solo llamada (0 min)",
   ninguna: "Sin regla (no suma)",
+  tv: "Instalación de TV efectiva",
 });
 export const ORDEN_REGLAS = ["completo", "noArmado", "diagnostico", "visita", "llamada", "ninguna"];
 
@@ -124,11 +125,14 @@ export function calcularItems({ rows, technicians, cfg, esPueblo = () => false, 
     const titular = { key: t.id, nombre: t.name };
     const personas = apoyo && apoyo.key !== titular.key ? 2 : 1;
     const causal = String(r.causal_auditada || r.causal_extreme || "").trim();
-    const regla = reglaDeCausal(causal, reglas);
+    // Instalación de TV efectiva (lib/tv/tvHistorico.js): suma sus propios minutos; no depende de la causal, ni lleva el extra de pueblo (ya va en el producto armado).
+    const regla = r.esTv ? "tv" : reglaDeCausal(causal, reglas);
     const complejo = regla === "noArmado" ? !!esComplejo(r) : false;
-    const pueblo = !!esPueblo(r);
+    const pueblo = !r.esTv && !!esPueblo(r);
     let base = 0, nota = "", extraPueblo = 0;
-    if (regla === "completo") {
+    if (regla === "tv") {
+      base = Number(r.tiempo_min) || 0;
+    } else if (regla === "completo") {
       base = Number(r.tiempo_min) || 0;
       if (!r.tiempo_min) nota = "El producto no tiene tiempo";
       if (pueblo) extraPueblo = c.pueblo;
@@ -153,7 +157,7 @@ export function porTecnicoDia(items, meta) {
   items.forEach((x) => {
     const k = `${x.key}|${x.day}`;
     const g = m.get(k) || { key: x.key, nombre: x.nombre, day: x.day, minutos: 0, servicios: new Set(), productos: 0, pueblos: 0, items: [] };
-    g.minutos += x.minutos; g.servicios.add(x.servicio); g.productos += 1; if (x.pueblo) g.pueblos += 1; g.items.push(x);
+    g.minutos += x.minutos; g.servicios.add(x.servicio); if (x.regla !== "tv") g.productos += 1; if (x.pueblo) g.pueblos += 1; g.items.push(x);
     m.set(k, g);
   });
   return [...m.values()].map((g) => ({ ...g, minutos: redondear(g.minutos), servicios: g.servicios.size, pct: meta > 0 ? (g.minutos / meta) * 100 : 0 }));

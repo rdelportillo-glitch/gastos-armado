@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
+import { cargarTvEfectivas } from "./lib/tv/tvHistorico";
 import { fetchAll } from "./lib/maestrosApi";
 import { loadMunicipiosViatico } from "./lib/viaticos";
 import { nombreDepartamento } from "./lib/informeJamar";
@@ -72,7 +73,13 @@ export default function ReporteProductividad({ db, session, ui }) {
   useEffect(() => {
     let alive = true;
     setError(""); setRows(null);
-    fetchHistory({ from: from || undefined, to: to || undefined }).then((r) => { if (alive) setRows(r); }).catch((e) => { if (alive) { setRows([]); setError(e.message); } });
+    (async () => {
+      const [r, tv] = await Promise.all([
+        fetchHistory({ from: from || undefined, to: to || undefined }),
+        cargarTvEfectivas({ from: from || undefined, to: to || undefined, technicians: db.technicians }).catch((e) => { if (alive) setError(`No se pudieron sumar las instalaciones de TV: ${e.message}`); return []; }),
+      ]);
+      if (alive) setRows([...r, ...tv]);
+    })().catch((e) => { if (alive) { setRows([]); setError(e.message); } });
     return () => { alive = false; };
   }, [from, to]);
 
@@ -284,6 +291,7 @@ export default function ReporteProductividad({ db, session, ui }) {
                 <div><b>Meta:</b> {fmtInt(cfg.config.meta)} min por técnico y día = 100 % de productividad ({fmtInt(cfg.config.jornada)} min = jornada laboral completa, solo de referencia).</div>
                 <div><b>Armado OK:</b> el tiempo completo del producto. <b>No armado:</b> {cfg.config.noArmado} min por producto ({cfg.config.noArmadoComplejo} si es complejo: complejidad Alta o empotrable).</div>
                 <div><b>Diagnóstico:</b> {cfg.config.diagnostico} min, una vez por servicio. <b>Cliente no estaba / no quiso:</b> {cfg.config.visita} min, una vez por servicio. <b>Solo llamada (cliente canceló):</b> 0 min.</div>
+                <div><b>Instalación de TV efectiva:</b> las marcadas «Realizada» en Instalación de TV suman sus minutos (30 más los adicionales) al técnico que la hizo, en el día del servicio; no cuentan como producto.</div>
                 <div><b>Pueblo:</b> +{cfg.config.pueblo} min por producto (una vez por servicio en diagnóstico y visitas) si el municipio o barrio está en Maestros → Viáticos por municipio ({fmtInt(ctx.municipios)} activos).</div>
                 <div><b>En pareja:</b> el tiempo base se divide entre el técnico y su apoyo; cada uno recibe completo el +{cfg.config.pueblo} del pueblo.</div>
                 <div>La regla de cada causal se elige en <b>Maestros → Causales</b> (columna Productividad). Lo que no tiene técnico o causal, o es pendiente, no suma. El promedio diario cuenta solo los días en que el técnico tuvo servicios en el histórico.</div>
