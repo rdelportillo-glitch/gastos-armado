@@ -36,8 +36,8 @@ export const categoryToRow = (c) => ({ id: c.id, name: c.name, active: c.active 
 export const rowToSubcategory = (r) => ({ id: r.id, categoryId: r.category_id, name: r.name, tipo: r.tipo, active: r.active, trackStock: r.track_stock === true });
 export const subcategoryToRow = (s) => ({ id: s.id, category_id: s.categoryId, name: s.name, tipo: s.tipo, active: s.active, track_stock: s.trackStock === true });
 
-export const rowToProduct = (r) => ({ id: r.id, subcategoryId: r.subcategory_id, name: r.name, active: r.active, trackStock: r.track_stock === true });
-export const productToRow = (p) => ({ id: p.id, subcategory_id: p.subcategoryId, name: p.name, active: p.active, track_stock: p.trackStock === true });
+export const rowToProduct = (r) => ({ id: r.id, subcategoryId: r.subcategory_id, name: r.name, active: r.active, trackStock: r.track_stock === true, inCatalog: r.in_catalog === true, photoPath: r.photo_path || null });
+export const productToRow = (p) => ({ id: p.id, subcategory_id: p.subcategoryId, name: p.name, active: p.active, track_stock: p.trackStock === true, in_catalog: p.inCatalog === true, photo_path: p.photoPath || null });
 
 export const rowToExpense = (r) => ({
   id: r.id, date: r.date, technicianId: r.technician_id, supplierId: r.supplier_id || null, categoryId: r.category_id,
