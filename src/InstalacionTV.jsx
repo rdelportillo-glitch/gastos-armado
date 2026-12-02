@@ -5,6 +5,8 @@ import * as C from "./lib/tv/cartaDescuento";
 import * as G from "./lib/tv/guionAuditoria";
 import GuionLlamada from "./GuionLlamada";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
+import { mensajeCliente } from "./lib/tv/mensajeWsp";
+import { subirCatalogo, urlCatalogo } from "./lib/tv/catalogoPdf";
 import ExportMenu from "./ExportMenu";
 import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
@@ -362,6 +364,10 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
     } catch (e) { setError(e.message); setBusy(false); }
   };
 
+  // WhatsApp al cliente: según lo que respondió en esta llamada o, si se vuelve a abrir, según como quedó la oferta.
+  const respuestaWsp = f.resultado ? (contacto ? f.decision : "") : (offer && ["Aceptó", "Indeciso", "No aceptó"].includes(offer.estado) ? offer.estado : "");
+  const valorCliente = f.resultado ? (Number(valor) > 0 ? valorACobrar({ valor_total: valor, descuento_cliente: f.descuento }) : 0) : (offer && Number(offer.valor_total) > 0 ? valorACobrar(offer) : 0);
+
   return (
     <ui.Modal title={`Gestión de llamada · Servicio ${cand.servicio}`} onClose={busy ? () => {} : onClose} width={980}
       footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cerrar</button>
@@ -489,6 +495,11 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
               </div>
             )}
 
+            {respuestaWsp && (
+              <WhatsappCliente key={respuestaWsp} respuesta={respuestaWsp} cfg={cfg} ui={ui} cliente={cand.cliente} telefono={f.telefono || cand.telefonos[0]}
+                valor={valorCliente ? T.fmtCOP(valorCliente) : ""} fecha={cand.fechaProg ? ui.fmtDate(cand.fechaProg) : ""} />
+            )}
+
             <div style={{ marginTop: 10 }}><label className="amg-label">Observación</label>
               <textarea className="amg-textarea" rows={2} value={f.nota} onChange={(e) => set({ nota: e.target.value })} /></div>
             {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
@@ -496,6 +507,33 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
         </div>
       </div>
     </ui.Modal>
+  );
+}
+
+// Mensaje de WhatsApp al cliente con el catálogo. WhatsApp no permite adjuntar archivos por enlace: va el enlace en el texto y un botón para descargar el PDF y adjuntarlo a mano.
+function WhatsappCliente({ respuesta, cfg, cliente, telefono, valor, fecha }) {
+  const catalogo = urlCatalogo(cfg.catalogo);
+  const sugerido = mensajeCliente((cfg.mensajesWsp || {})[respuesta], { cliente, valor, fecha, catalogo });
+  const [editado, setEditado] = useState(null); // lo que la persona ajustó antes de enviar
+  const texto = editado === null ? sugerido : editado;
+  const numero = telefonoWsp(telefono);
+  return (
+    <div className="amg-wsp-cliente" style={{ marginTop: 12, border: "1px solid rgba(63,157,110,0.4)", background: "rgba(63,157,110,0.08)", borderRadius: 8, padding: 10 }}>
+      <div style={{ fontWeight: 600, marginBottom: 6 }}>Mensaje por WhatsApp al cliente</div>
+      <textarea className="amg-textarea" rows={8} style={{ width: "100%", fontSize: 12.5, lineHeight: 1.5 }} value={texto} onChange={(e) => setEditado(e.target.value)} />
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+        {numero
+          ? <a className="amg-btn primary amg-wsp-enviar" style={{ textDecoration: "none" }} href={urlWsp(numero, texto)} target="_blank" rel="noreferrer"><Send size={13} /> Escribir por WhatsApp</a>
+          : <button type="button" className="amg-btn amg-wsp-enviar" disabled><Send size={13} /> Escribir por WhatsApp</button>}
+        {catalogo && <a className="amg-btn amg-wsp-descargar" style={{ textDecoration: "none" }} href={urlCatalogo(cfg.catalogo, true)} target="_blank" rel="noreferrer"><Download size={13} /> Descargar catálogo</a>}
+        {editado !== null && <button type="button" className="amg-btn ghost" onClick={() => setEditado(null)}>Restablecer mensaje</button>}
+      </div>
+      <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>
+        {!numero && <div style={{ color: "var(--red)" }}>El teléfono {telefono || ""} no es un celular: no se puede escribir por WhatsApp.</div>}
+        {catalogo ? "El mensaje lleva el enlace del catálogo. Si quiere mandarlo como archivo, descárguelo y adjúntelo en el chat." : "Todavía no hay catálogo cargado (Maestros → Instalación de TV): el mensaje va sin él."}
+        {" "}Envíelo antes de guardar la llamada, o vuelva a abrirla después.
+      </div>
+    </div>
   );
 }
 
@@ -1726,6 +1764,17 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
   const [dirty, setDirty] = useState(false);
   const upd = (patch) => { setF((x) => ({ ...x, ...patch })); setDirty(true); setMsg(""); };
   const num = (k) => (e) => upd({ [k]: e.target.value === "" ? "" : Number(e.target.value) });
+  const [subiendo, setSubiendo] = useState(false);
+  const cargarCatalogo = async (file) => {
+    if (!file) return;
+    setError(""); setSubiendo(true);
+    try {
+      const catalogo = await subirCatalogo(file);
+      upd({ catalogo });
+      setMsg("Catálogo subido. Pulse «Guardar configuración» para que el equipo lo use.");
+    } catch (e) { setError(e.message); }
+    setSubiendo(false);
+  };
 
   const guardar = async () => {
     setError("");
@@ -1812,6 +1861,25 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
         <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valorMenor}"}</code>, <code>{"{valorMayor}"}</code> y <code>{"{umbral}"}</code>.</div>
       </div>
 
+      <div className="amg-card amg-cfg-wsp" style={{ padding: 14, marginBottom: 14 }}>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>WhatsApp al cliente y catálogo</div>
+        <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 10 }}>El catálogo se envía como enlace: cualquier persona que lo tenga puede verlo, así que no incluya datos internos.</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+          {f.catalogo
+            ? <><span style={{ fontSize: 13 }}>Catálogo actual: <b>{f.catalogo.nombre}</b></span>
+                <a className="amg-btn" style={{ textDecoration: "none" }} href={urlCatalogo(f.catalogo)} target="_blank" rel="noreferrer">Ver</a></>
+            : <span style={{ fontSize: 13, color: "var(--text-faint)" }}>Sin catálogo cargado.</span>}
+          {isAdmin && <label className="amg-btn" style={{ cursor: "pointer" }}><Paperclip size={14} /> {subiendo ? "Subiendo..." : f.catalogo ? "Cambiar PDF" : "Cargar catálogo (PDF)"}
+            <input className="amg-input-catalogo" type="file" accept="application/pdf" style={{ display: "none" }} disabled={subiendo} onChange={(e) => { const file = e.target.files[0]; e.target.value = ""; cargarCatalogo(file); }} /></label>}
+          {isAdmin && f.catalogo && <button type="button" className="amg-btn ghost" onClick={() => upd({ catalogo: null })}>Quitar</button>}
+        </div>
+        {["Aceptó", "Indeciso", "No aceptó"].map((k) => (
+          <div key={k} style={{ marginBottom: 10 }}><label className="amg-label">Mensaje si el cliente respondió «{k}»</label>
+            <textarea className="amg-textarea" rows={7} disabled={!isAdmin} value={(f.mensajesWsp || {})[k] || ""} onChange={(e) => upd({ mensajesWsp: { ...(f.mensajesWsp || {}), [k]: e.target.value } })} /></div>
+        ))}
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code> y <code>{"{catalogo}"}</code>. Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
+      </div>
+
       <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>
         <div style={{ fontWeight: 600, marginBottom: 10 }}>Objeciones y respuestas sugeridas</div>
         {f.objeciones.map((o, i) => (
@@ -1825,7 +1893,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
 
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <button className="amg-btn primary" disabled={!isAdmin || !dirty} onClick={guardar}><Save size={14} /> Guardar configuración</button>
-        <button className="amg-btn" disabled={!isAdmin} onClick={() => { setF(T.TV_CONFIG_DEFAULT); setDirty(true); }}>Restablecer los valores de la propuesta</button>
+        <button className="amg-btn" disabled={!isAdmin} onClick={() => { setF({ ...T.TV_CONFIG_DEFAULT, catalogo: f.catalogo }); setDirty(true); }}>Restablecer los valores de la propuesta</button>
         {dirty && <span style={{ fontSize: 12, color: "var(--accent)" }}>Hay cambios sin guardar.</span>}
       </div>
     </div>

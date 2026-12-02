@@ -2,6 +2,7 @@
 import { supabase } from "../supabaseClient";
 import { fmtCOP, tvTexto, sinMontajeTv } from "./tvText.js";
 import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
+import { MENSAJES_WSP_DEFAULT } from "./mensajeWsp.js";
 import { valorACobrar } from "./tvCobro.js";
 export { fmtCOP, tvTexto, sinMontajeTv };
 
@@ -29,6 +30,9 @@ export const TV_CONFIG_DEFAULT = {
   // Panel de TV, centros de entretenimiento y mesa flotante entran a la agenda; "Mesa De Tv" no.
   linea: "ENTRETENIMIENTO", sublineas: ["PANEL DE TV", "CENTRO ENTRETEN", "MESA FLOTANTE"],
   cuenta: "Transferencia Davivienda @DAVIASCINSTSERV (ASC Instalaciones y Servicios SAS)",
+  // WhatsApp al cliente desde la gestión de llamada: mensaje según la respuesta y catálogo en PDF (se sube en Maestros → Instalación de TV).
+  mensajesWsp: MENSAJES_WSP_DEFAULT,
+  catalogo: null,
   // Datos para que el técnico los copie y los comparta con el cliente que paga por transferencia (los edita el administrador en Configuración).
   datosPago: { banco: "Davivienda", cuenta: "108900083289", llave: "@DAVIASCINSTSERV", titular: "ASC Instalaciones y Servicios SAS" },
   guion: {
@@ -52,7 +56,7 @@ export async function loadTvConfig() {
   // Objeciones nuevas (salen de leer los comentarios de «Otra»): se suman a la lista una sola vez; cuando el administrador guarda la configuración queda marcada y ya puede quitar o cambiar las que quiera.
   const base = v.objeciones && v.objeciones.length ? v.objeciones : TV_CONFIG_DEFAULT.objeciones;
   const objeciones = v.objecionesNuevasV1 ? base : [...base, ...NUEVAS_OBJECIONES.filter((n) => !base.some((b) => plain(b.objecion) === plain(n.objecion)))];
-  return { ...TV_CONFIG_DEFAULT, ...v, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion: { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) }, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
+  return { ...TV_CONFIG_DEFAULT, ...v, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion: { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) }, mensajesWsp: { ...TV_CONFIG_DEFAULT.mensajesWsp, ...(v.mensajesWsp || {}) }, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
 }
 
 export async function saveTvConfig(cfg, userId) {
