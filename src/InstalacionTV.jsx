@@ -8,6 +8,7 @@ import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
+import { valorACobrar, valorBiver, DESCUENTO_CLIENTE, DESCUENTO_BIVER } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 
@@ -202,7 +203,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Por llamar" value={n((r) => !r.o && !r.c.retirado)} accent />
         <ui.StatCard label="Rellamar" value={n((r) => r.o && r.o.estado === "Rellamar")} sub={`${n(vencida)} ya vencidas`} />
-        <ui.StatCard label="Aceptaron" value={aceptados.length} sub={T.fmtCOP(aceptados.reduce((s, r) => s + (Number(r.o.valor_total) || 0), 0))} />
+        <ui.StatCard label="Aceptaron" value={aceptados.length} sub={T.fmtCOP(aceptados.reduce((s, r) => s + valorACobrar(r.o), 0))} />
         <ui.StatCard label="Indecisos" value={n((r) => r.o && r.o.estado === "Indeciso")} sub="los conversa el técnico" />
         <ui.StatCard label="No aceptaron" value={n((r) => r.o && r.o.estado === "No aceptó")} />
         <ui.StatCard label="No contactados" value={n((r) => r.o && r.o.estado === "No contactado")} />
@@ -239,7 +240,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
                 <td><ui.Badge text={estadoDe(r)} color={ESTADO_COLOR[estadoDe(r)]} />{vencida(r) && <div style={{ fontSize: 10.5, color: "var(--red)" }}>rellamada vencida</div>}{r.c.retirado && <div style={{ fontSize: 10.5, color: "var(--red)" }}>{P.TEXTO_RESULTADO[r.c.retirado.resultado] || r.c.retirado.resultado} · fuera de la asignación</div>}</td>
                 <td className="amg-mono">{r.o ? r.o.intentos : 0}</td>
                 <td className="amg-mono" style={{ fontSize: 11.5 }}>{r.o && r.o.proxima_llamada ? fmtHora(r.o.proxima_llamada) : "-"}</td>
-                <td className="amg-mono">{r.o && r.o.valor_total ? T.fmtCOP(r.o.valor_total) : sinValor(r) ? <span style={{ color: "var(--red)" }}>Falta valor</span> : "-"}</td>
+                <td className="amg-mono">{r.o && r.o.valor_total ? <>{T.fmtCOP(valorACobrar(r.o))}{r.o.descuento_cliente ? <div style={{ fontSize: 10.5, color: "var(--accent)" }}>con descuento</div> : null}</> : sinValor(r) ? <span style={{ color: "var(--red)" }}>Falta valor</span> : "-"}</td>
                 <td style={{ whiteSpace: "nowrap" }}>{r.c.retirado
                   ? (canEdit ? <button className="amg-btn" style={{ padding: "3px 10px" }} disabled={busyDeshacer === r.c.servicio} title="Devuelve el servicio a la asignación del día" onClick={() => deshacer(r.c)}>{busyDeshacer === r.c.servicio ? "Devolviendo..." : "Deshacer"}</button> : null)
                   : <button className="amg-btn primary" style={{ padding: "3px 10px" }} onClick={() => onOpen(r.c)}><Phone size={12} /> {r.o ? "Gestionar" : "Llamar"}</button>}
@@ -296,7 +297,7 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
 function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", pulgadas: offer && offer.pulgadas ? String(offer.pulgadas) : "",
     acciones: T.accionesDeOferta(offer),
-    valorEditado: null, formaPago: (offer && offer.forma_pago) || "", objecion: "", nota: "", proxima: "" };
+    valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "" };
   const [f, setF] = useState(vacio);
   const [paso, setPaso] = useState(0);
   const [historial, setHistorial] = useState([]);
@@ -353,7 +354,7 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
       await T.registrarLlamada({
         cand, offer, cfg, session,
         llamada: { telefono: f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null },
-        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { pulgadas: f.pulgadas, acciones: f.acciones, valorTotal: valor, formaPago: f.formaPago } : null,
+        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { pulgadas: f.pulgadas, acciones: f.acciones, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento } : null,
       });
       onSaved(`Llamada registrada: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -449,6 +450,10 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
                     <div><label className="amg-label">Valor a cobrar *</label>
                       <input type="number" min="0" className="amg-input amg-mono" value={valor || ""} onChange={(e) => set({ valorEditado: e.target.value === "" ? "" : Number(e.target.value) })} />
                       <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Calculado: {T.fmtCOP(precio.total)}{f.valorEditado !== null && f.valorEditado !== precio.total ? <span style={{ color: "var(--accent)", cursor: "pointer", marginLeft: 6 }} onClick={() => set({ valorEditado: null })}>restablecer</span> : null}</div></div>
+                    <label className="amg-descuento-llamada" style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}>
+                      <input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(DESCUENTO_CLIENTE)})
+                      {f.descuento && Number(valor) > 0 ? <b>· el cliente paga {T.fmtCOP(valorACobrar({ valor_total: valor, descuento_cliente: true }))}</b> : null}
+                    </label>
                     <div style={{ gridColumn: "1 / -1" }}>
                       <label className="amg-label">Acciones adicionales</label>
                       <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
@@ -561,6 +566,16 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
     try { await T.subirSoporte(o, file, session); onMsg(`Soporte de pago adjuntado: servicio ${o.servicio}.`); await onReload(); } catch (e) { setError(e.message); }
   };
 
+  // Descuento al cliente: operador y administrador lo marcan mientras no esté realizada (después, desde "Editar"). El técnico solo lo ve.
+  const descuentoDe = (o) => {
+    if (canEdit && o.ejecucion !== "Realizada") return (
+      <label className="amg-descuento-fila" style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11, marginTop: 3, whiteSpace: "nowrap" }}>
+        <input type="checkbox" checked={!!o.descuento_cliente} onChange={(e) => toggle(o, { descuento_cliente: e.target.checked })} /> Aplica descuento
+      </label>
+    );
+    return o.descuento_cliente ? <div style={{ fontSize: 10.5, color: "var(--accent)" }}>con descuento</div> : null;
+  };
+
   // Control del cobro de una instalación: efectivo entregado / comprobante verificado / soporte de pago. Lo usan la tabla y las tarjetas del técnico.
   const controlCobro = (o) => (
     <>
@@ -594,7 +609,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}. Si es la primera vez, falta correr el SQL de la fase 2 (sql/20) en Supabase.</div>}
       {cfg && !esTecnico && (() => {
         // Objetivo de cobro: lo cobrado ÷ lo programado (valor acordado de todas las instalaciones del rango).
-        const programado = enRango.reduce((s, o) => s + (Number(o.valor_total) || 0), 0);
+        const programado = enRango.reduce((s, o) => s + valorACobrar(o), 0);
         const cobrado = realizadas.reduce((s, o) => s + (Number(o.valor_cobrado) || 0), 0);
         const pctCobro = programado ? (cobrado / programado) * 100 : 0;
         const objCobro = (cfg.objetivos || {}).cobro;
@@ -654,7 +669,8 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
               <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 6 }}>{[o.ciudad, o.direccion].filter(Boolean).join(" · ")}</div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }}>
                 <ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} />
-                <span className="amg-mono">{o.pulgadas ? `${o.pulgadas}" · ` : ""}{T.fmtCOP(o.valor_total)}</span>
+                <span className="amg-mono" style={{ fontWeight: 600 }}>{o.pulgadas ? `${o.pulgadas}" · ` : ""}Cobrar {T.fmtCOP(valorACobrar(o))}</span>
+                {o.descuento_cliente && <ui.Badge text="Con descuento" color="amber" />}
                 <span>Pago: {o.forma_pago || "-"}</span>
               </div>
               {o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
@@ -682,7 +698,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td>{o.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.ciudad}</div></td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(o.fecha_prog)}</td>
                 <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}</td>
-                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{o.pulgadas ? `${o.pulgadas}" · ` : ""}{T.fmtCOP(o.valor_total)}</div></td>
+                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{o.pulgadas ? `${o.pulgadas}" · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
                 <td>{o.forma_pago || "-"}</td>
                 <td><ui.Badge text={ejecDe(o)} color={EJEC_COLOR[ejecDe(o)]} />{o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
                   {o.reclamo && <div style={{ fontSize: 10.5, color: "var(--red)" }}>reclamo</div>}</td>
@@ -894,7 +910,10 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
   const detalleIni = offer.ejecucion === "Realizada" ? notaIni : (motivoIni && (objs.includes(parteMotivo) || parteMotivo === "Otra") ? (sep >= 0 ? notaIni.slice(sep + 3) : "") : notaIni);
   const [f, setF] = useState({
     ejecucion: offer.ejecucion || "", tecnicoId: esTecnico ? (session.technicianId || "") : offer.sin_tecnico ? SIN_TECNICO_TV : (offer.tecnico_id || tecDefault || ""), motivo: motivoIni,
-    valorCobrado: offer.valor_cobrado ?? offer.valor_total ?? "", valorFacturado: offer.valor_facturado ?? "", metodo: offer.cobro_metodo || offer.forma_pago || "",
+    descuento: !!offer.descuento_cliente,
+    // Valor cobrado y valor a Biver salen de las reglas fijas (lib/tv/tvCobro); si ya está realizada se muestra lo guardado.
+    valorCobrado: offer.ejecucion === "Realizada" && offer.valor_cobrado !== null && offer.valor_cobrado !== undefined ? offer.valor_cobrado : valorACobrar(offer) || "",
+    valorFacturado: offer.ejecucion === "Realizada" ? offer.valor_facturado ?? "" : valorBiver(offer) ?? "", metodo: offer.cobro_metodo || offer.forma_pago || "",
     comprobanteOk: !!offer.comprobante_ok, comprobanteRef: offer.comprobante_ref || "", efectivoEntregado: !!offer.efectivo_entregado,
     reclamo: offer.reclamo || "", nota: detalleIni,
   });
@@ -903,12 +922,15 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
   const [archivo, setArchivo] = useState(null);
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const realizada = f.ejecucion === "Realizada";
+  const esAdmin = session.role === "admin"; // solo el administrador cambia el valor cobrado
+  const conDescuento = { ...offer, descuento_cliente: f.descuento };
+  const ponerDescuento = (v) => { const o = { ...offer, descuento_cliente: v }; set({ descuento: v, valorCobrado: valorACobrar(o) || "", valorFacturado: valorBiver(o) ?? "" }); };
 
   const guardar = async () => {
     setError("");
     if (!f.ejecucion) return setError("Elige qué pasó con la instalación.");
     if (!f.tecnicoId) return setError("Elige el técnico que hizo (o debía hacer) la instalación, o \"Sin técnico\".");
-    if (realizada && (f.valorCobrado === "" || f.valorCobrado === null)) return setError("Escribe el valor cobrado.");
+    if (realizada && (f.valorCobrado === "" || f.valorCobrado === null) && (esAdmin || Number(offer.valor_total) > 0)) return setError("Escribe el valor cobrado.");
     if (realizada && !f.metodo) return setError("Elige cómo se pagó (efectivo o transferencia).");
     if (!realizada && !f.motivo) return setError("Elige la objeción principal (por qué no se realizó o se reprogramó).");
     if (!realizada && f.motivo === "Otra" && !f.nota.trim()) return setError("Escribe cuál fue el motivo.");
@@ -916,7 +938,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     try {
       await T.registrarEjecucion({ offer, session, soloTecnico: esTecnico, datos: {
         ejecucion: f.ejecucion, tecnicoId: f.tecnicoId === SIN_TECNICO_TV ? null : f.tecnicoId, sinTecnico: f.tecnicoId === SIN_TECNICO_TV, valorCobrado: f.valorCobrado, valorFacturado: f.valorFacturado, cobroMetodo: f.metodo, comprobanteOk: f.comprobanteOk, comprobanteRef: f.comprobanteRef.trim(),
-        efectivoEntregado: f.efectivoEntregado, reclamo: f.reclamo.trim(), nota: realizada ? f.nota.trim() : (f.motivo + (f.nota.trim() ? " — " + f.nota.trim() : "")),
+        efectivoEntregado: f.efectivoEntregado, descuentoCliente: f.descuento, reclamo: f.reclamo.trim(), nota: realizada ? f.nota.trim() : (f.motivo + (f.nota.trim() ? " — " + f.nota.trim() : "")),
         convertidoEnCasa: indeciso ? (realizada ? true : f.ejecucion === "No realizada" && f.motivo ? false : null) : null,
       } });
     } catch (e) { setError(`${e.message}. Si es la primera vez, falta correr el SQL de la fase 2 (sql/20), el del valor facturado (sql/30) y el de "Sin técnico" (sql/82) en Supabase.`); setBusy(false); return; }
@@ -934,8 +956,15 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
         <div className="amg-card" style={{ padding: 10, marginBottom: 12 }}>
           <b>{offer.cliente}</b> · {offer.direccion}, {offer.ciudad}<br />
           Oferta: <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /> {offer.pulgadas ? `${offer.pulgadas}" · ` : ""}<b>{T.fmtCOP(offer.valor_total)}</b> · pago acordado: {offer.forma_pago || "-"}
+          <div className="amg-a-cobrar" style={{ marginTop: 4 }}>Cobrar al cliente: <b>{T.fmtCOP(valorACobrar(conDescuento))}</b>{f.descuento ? <span style={{ color: "var(--accent)" }}> (con descuento de {T.fmtCOP(DESCUENTO_CLIENTE)})</span> : null}</div>
           {indeciso && <div style={{ color: "var(--accent)", marginTop: 4 }}>Cliente indeciso: el técnico lo conversa en casa. Si acepta allá y se instala, marca Realizada.</div>}
         </div>
+
+        {!esTecnico && (
+          <label className="amg-descuento-resultado" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+            <input type="checkbox" checked={f.descuento} onChange={(e) => ponerDescuento(e.target.checked)} /> Aplica descuento al cliente ({T.fmtCOP(DESCUENTO_CLIENTE)}; a Biver se envían {T.fmtCOP(DESCUENTO_BIVER)} menos)
+          </label>
+        )}
 
         <label className="amg-label">¿Qué pasó?</label>
         <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
@@ -950,10 +979,11 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
 
         {realizada && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 12 }}>
-            <div><label className="amg-label">Valor cobrado *</label><input type="number" min="0" className="amg-input amg-mono" disabled={esTecnico} title={esTecnico ? "Es el valor acordado: solo el operador lo puede cambiar" : undefined} value={f.valorCobrado} onChange={(e) => set({ valorCobrado: e.target.value === "" ? "" : Number(e.target.value) })} />
-              {Number(f.valorCobrado) !== Number(offer.valor_total) && offer.valor_total ? <div style={{ fontSize: 11, color: "var(--accent)" }}>Acordado: {T.fmtCOP(offer.valor_total)}</div> : null}</div>
-            <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono" value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Es distinto del valor cobrado al cliente.</div></div>
+            <div><label className="amg-label">Valor cobrado *</label><input type="number" min="0" className="amg-input amg-mono amg-valor-cobrado" disabled={!esAdmin} title={esAdmin ? undefined : "Valor fijo: solo el administrador lo puede cambiar"} value={f.valorCobrado} onChange={(e) => set({ valorCobrado: e.target.value === "" ? "" : Number(e.target.value) })} />
+              {Number(f.valorCobrado) !== valorACobrar(conDescuento) && offer.valor_total ? <div style={{ fontSize: 11, color: "var(--accent)" }}>Acordado: {T.fmtCOP(valorACobrar(conDescuento))}</div> : null}
+              {!esAdmin && !(Number(offer.valor_total) > 0) ? <div style={{ fontSize: 11, color: "var(--red)" }}>Sin valor acordado: lo completa el administrador.</div> : null}</div>
+            <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono amg-valor-biver" disabled={esTecnico} title={esTecnico ? "Valor fijo" : undefined} value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
+              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
             <div><label className="amg-label">Cómo se pagó *</label><select className="amg-select" value={f.metodo} onChange={(e) => set({ metodo: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select></div>
             {f.metodo === "Efectivo" && !esTecnico && <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.efectivoEntregado} onChange={(e) => set({ efectivoEntregado: e.target.checked })} /> El técnico ya entregó el efectivo al jefe de operaciones (con foto del recibo firmado)</label>}
             {f.metodo === "Transferencia" && (
@@ -1222,7 +1252,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
 // Instalaciones programadas (el cliente aceptó o quedó indeciso) que todavía no tienen resultado: por servicio y acumulado por técnico.
 // Valor a descontar = 40% del valor acordado de cada instalación pendiente (el acumulado suma los valores ya redondeados por servicio).
 const PCT_DESCUENTO_PENDIENTE = 40;
-const descuentoPendiente = (o) => Math.round(((Number(o.valor_total) || 0) * PCT_DESCUENTO_PENDIENTE) / 100);
+const descuentoPendiente = (o) => Math.round((valorACobrar(o) * PCT_DESCUENTO_PENDIENTE) / 100);
 function PendientesEjecucion({ db, zona, ui, session }) {
   const puedeCarta = !!session && (session.role === "admin" || session.role === "operador");
   const [cartaDe, setCartaDe] = useState(null); // nombre del técnico al que se le genera la carta
@@ -1272,7 +1302,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
       const k = tecnicoDe(o);
       const g = m.get(k) || { tecnico: k, total: 0, vencidas: 0, hoy: 0, futuras: 0, valor: 0, descuento: 0, antigua: "" };
       g.total++; const gf = grupoFecha(o); if (gf === "vencida") g.vencidas++; else if (gf === "hoy") g.hoy++; else if (gf === "futura") g.futuras++;
-      g.valor += Number(o.valor_total) || 0;
+      g.valor += valorACobrar(o);
       g.descuento += descuentoPendiente(o);
       if (o.fecha_prog &&(!g.antigua || o.fecha_prog < g.antigua)) g.antigua = o.fecha_prog;
       m.set(k, g);
@@ -1298,7 +1328,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
         <ExportMenu style={{ marginLeft: "auto" }} items={[
           { label: "Acumulado por técnico (CSV)", disabled: !porTecnico.length, onClick: () => ui.downloadCSV("tv_pendientes_por_tecnico.csv", ["Técnico", "Pendientes", "Vencidas", "De hoy", "Futuras", "Valor por recaudar", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Fecha más antigua"], porTecnico.map((g) => [g.tecnico, g.total, g.vencidas, g.hoy, g.futuras, g.valor, g.descuento, g.antigua ? ui.fmtDate(g.antigua) : ""])) },
           { label: "Detalle por servicio (CSV)", disabled: !lista.length, onClick: () => ui.downloadCSV("tv_pendientes_por_servicio.csv", ["Servicio", "Fecha servicio", "Situación", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Técnico", "Oferta", "Ejecución", "Valor acordado", `Valor a descontar (${PCT_DESCUENTO_PENDIENTE}%)`, "Forma de pago"],
-            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ?? "", descuentoPendiente(o), o.forma_pago || ""])) },
+            lista.map((o) => [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", textoDias(o), o.cliente || "", o.telefonos || "", o.direccion || "", o.ciudad || "", o.departamento || "", tecnicoDe(o), o.estado, o.ejecucion || "Pendiente", o.valor_total ? valorACobrar(o) : "", descuentoPendiente(o), o.forma_pago || ""])) },
         ]} />
       </div>
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
@@ -1309,7 +1339,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
         <ui.StatCard label="Vencidas" value={<span style={{ color: total((o) => grupoFecha(o) === "vencida") ? "var(--red)" : undefined }}>{total((o) => grupoFecha(o) === "vencida")}</span>} sub="la fecha del servicio ya pasó" />
         <ui.StatCard label="De hoy" value={total((o) => grupoFecha(o) === "hoy")} />
         <ui.StatCard label="Futuras" value={total((o) => grupoFecha(o) === "futura")} />
-        <ui.StatCard label="Valor por recaudar" value={T.fmtCOP(lista.reduce((s, o) => s + (Number(o.valor_total) || 0), 0))} sub="valor acordado de las pendientes" />
+        <ui.StatCard label="Valor por recaudar" value={T.fmtCOP(lista.reduce((s, o) => s + valorACobrar(o), 0))} sub="valor acordado de las pendientes" />
         <ui.StatCard label="Valor a descontar" value={T.fmtCOP(lista.reduce((s, o) => s + descuentoPendiente(o), 0))} sub={`${PCT_DESCUENTO_PENDIENTE}% del valor acordado`} />
       </div>
 
@@ -1349,7 +1379,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
                 <td>{o.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.departamento}</div></td>
                 <td>{tecnicoDe(o)}</td>
                 <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /></td>
-                <td className="amg-mono">{T.fmtCOP(o.valor_total)}</td>
+                <td className="amg-mono">{T.fmtCOP(valorACobrar(o))}</td>
                 <td className="amg-mono" style={{ color: "var(--red)" }}>{T.fmtCOP(descuentoPendiente(o))}</td>
               </tr>
             ))}
@@ -1362,7 +1392,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
         filtros={[`desde ${from ? ui.fmtDate(from) : "el inicio"}${to ? ` hasta ${ui.fmtDate(to)}` : " en adelante"}`, depto && `departamento ${depto}`, coord && "coordinador elegido", cuando && { vencida: "solo vencidas", hoy: "solo de hoy", futura: "solo futuras" }[cuando], q.trim() && `búsqueda «${q.trim()}»`, conRepro && "con reprogramadas"].filter(Boolean).join(" · ")}
         items={base.filter((o) => tecnicoDe(o) === cartaDe).sort((a, b) => String(a.fecha_prog || "9999").localeCompare(String(b.fecha_prog || "9999")) || String(a.servicio).localeCompare(String(b.servicio))).map((o) => ({
           id: o.id, servicio: String(o.servicio), fecha: o.fecha_prog || "", grupo: grupoFecha(o), situacion: `${textoDias(o)}${o.ejecucion === "Reprogramada" ? " (reprogramada)" : ""}`,
-          cliente: o.cliente || "", ciudad: o.ciudad || "", oferta: textoOferta(o), valor: Number(o.valor_total) || 0, descuento: descuentoPendiente(o),
+          cliente: o.cliente || "", ciudad: o.ciudad || "", oferta: textoOferta(o), valor: valorACobrar(o), descuento: descuentoPendiente(o),
         }))} />}
     </div>
   );

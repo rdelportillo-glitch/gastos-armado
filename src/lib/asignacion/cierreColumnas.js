@@ -2,6 +2,7 @@
 // AUDITORIA, PRIMER PISO y VALOR INSTALACION DE TV. Se calculan a partir de la causal y el diagnóstico del registro (los mismos de Extreme que se
 // auditan en Carga); NOTAS, SOLUCION y PRIMER PISO los escribe la persona al editar el registro (se guardan en asig).
 import { loadOffersByServicio, loadTvConfig, esProductoTv } from "../tv/tvData";
+import { valorACobrar } from "../tv/tvCobro";
 
 export const CIERRE_HEADERS = ["ARMADO?", "CAUSALES", "SUBCAUSALES", "NOTAS", "GARANTIA", "SOLUCION", "AUDITORIA", "PRIMER PISO", "VALOR INSTALACION DE TV"];
 
@@ -141,7 +142,7 @@ export async function cargarValoresTv(services) {
     const [cfg, offers] = await Promise.all([loadTvConfig(), loadOffersByServicio(servicios)]);
     const valorDe = new Map();
     offers.filter((o) => o.ejecucion === "Realizada").forEach((o) => {
-      const v = [o.valor_facturado, o.valor_cobrado, o.valor_total].map(Number).find((x) => x > 0);
+      const v = [o.valor_facturado, o.valor_cobrado, valorACobrar(o)].map(Number).find((x) => x > 0);
       if (v) valorDe.set(String(o.servicio), v);
     });
     const usados = new Set();

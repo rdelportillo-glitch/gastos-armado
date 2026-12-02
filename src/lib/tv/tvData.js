@@ -2,6 +2,7 @@
 import { supabase } from "../supabaseClient";
 import { fmtCOP, tvTexto, sinMontajeTv } from "./tvText.js";
 import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
+import { valorACobrar } from "./tvCobro.js";
 export { fmtCOP, tvTexto, sinMontajeTv };
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
@@ -10,7 +11,7 @@ const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").re
 
 // Valores de la "Propuesta Instalación TV Biver". El administrador los ajusta en la pestaña Configuración.
 export const TV_CONFIG_DEFAULT = {
-  umbralPulgadas: 55, valorMenor: 100000, valorMayor: 120000,
+  umbralPulgadas: 55, valorMenor: 100000, valorMayor: 140000,
   minutosBase: 30, sumarIndeciso: true,
   // Adicionales que el gestor puede ofrecer; el administrador agrega más en Configuración.
   acciones: [
@@ -216,6 +217,7 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
       valor_adicionales: precio.adicionales,
       valor_total: datos.valorTotal === "" || datos.valorTotal === null || datos.valorTotal === undefined ? precio.total : Number(datos.valorTotal),
       forma_pago: datos.formaPago || null,
+      ...(datos.descuentoCliente === undefined ? {} : { descuento_cliente: !!datos.descuentoCliente }),
       tiempo_min: estado === "Aceptó" ? precio.minutos : (cfg.sumarIndeciso ? Number(cfg.minutosBase) || 0 : 0),
     });
   }
@@ -315,6 +317,8 @@ export async function registrarEjecucion({ offer, datos, session, soloTecnico = 
     efectivo_entregado_at: realizada && datos.cobroMetodo === "Efectivo" && datos.efectivoEntregado ? ((offer.efectivo_entregado && offer.efectivo_entregado_at) || now) : null,
     reclamo: datos.reclamo ? datos.reclamo : null, ejecucion_nota: datos.nota ? datos.nota : null,
   };
+  // Descuento al cliente (sql/86): lo marca el operador o el administrador.
+  if (!soloTecnico && datos.descuentoCliente !== undefined) patch.descuento_cliente = !!datos.descuentoCliente;
   // "Sin técnico" (solo administrador y operador): queda marcado para no atribuir la instalación al técnico del servicio (sql/82).
   if (!soloTecnico) patch.sin_tecnico = !!datos.sinTecnico;
   if (datos.sinTecnico) patch.tecnico_id = null;
@@ -402,9 +406,9 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
     const convertidos = indecisos.filter((o) => o.convertido_en_casa === true);
     const efectivo = realizadas.filter((o) => o.cobro_metodo === "Efectivo");
     const transf = realizadas.filter((o) => o.cobro_metodo === "Transferencia");
-    const cobrado = sum(realizadas, (o) => o.valor_cobrado), esperado = sum(realizadas, (o) => o.valor_total);
+    const cobrado = sum(realizadas, (o) => o.valor_cobrado), esperado = sum(realizadas, valorACobrar); // con el descuento ya restado
     const facturado = sum(realizadas, (o) => o.valor_facturado), sinFacturar = realizadas.filter((o) => !(Number(o.valor_facturado) > 0)).length;
-    const valorProgramado = sum(programadas, (o) => o.valor_total);
+    const valorProgramado = sum(programadas, valorACobrar);
     const aceptaron = lista.filter((o) => o.estado === "Aceptó").length;
     return {
       gestiones: lista.length, facturado, sinFacturar, valorProgramado, cobroSobreProgramado: pctDe(cobrado, valorProgramado),
@@ -430,8 +434,8 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
     .forEach((o) => alertas.push({ tipo: "Efectivo sin entregar", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: `Realizado el ${String(o.ejecucion_at).slice(0, 10)}` }));
   offers.filter((o) => o.ejecucion === "Realizada" && o.cobro_metodo === "Transferencia" && !o.comprobante_ok)
     .forEach((o) => alertas.push({ tipo: "Comprobante sin verificar", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: "Transferencia sin comprobante confirmado" }));
-  offers.filter((o) => o.ejecucion === "Realizada" && o.valor_cobrado !== null && o.valor_total && Math.abs(o.valor_cobrado - o.valor_total) / o.valor_total > 0.05)
-    .forEach((o) => alertas.push({ tipo: "Diferencia de cobro > 5 %", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: `Acordado ${fmtCOP(o.valor_total)} · cobrado ${fmtCOP(o.valor_cobrado)}` }));
+  offers.filter((o) => o.ejecucion === "Realizada" && o.valor_cobrado !== null && valorACobrar(o) && Math.abs(o.valor_cobrado - valorACobrar(o)) / valorACobrar(o) > 0.05)
+    .forEach((o) => alertas.push({ tipo: "Diferencia de cobro > 5 %", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: `Acordado ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""} · cobrado ${fmtCOP(o.valor_cobrado)}` }));
   offers.filter((o) => o.ejecucion === "Realizada" && o.cobro_metodo && !o.soporte_pago_path)
     .forEach((o) => alertas.push({ tipo: "Sin soporte de pago", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: o.cobro_metodo === "Transferencia" ? "Falta el comprobante de la transferencia" : "Falta la foto del recibo firmado" }));
   offers.filter((o) => (o.estado === "Aceptó" || o.estado === "Indeciso") && !(Number(o.valor_total) > 0))
@@ -495,7 +499,7 @@ export function calcIndicadores(calls, offers, usuarios = {}) {
   const llamados = lista.length, contactados = cuenta((g) => g.contactado);
   const aceptados = cuenta((g) => g.decision === "Aceptó"), indecisos = cuenta((g) => g.decision === "Indeciso"), noAcepto = cuenta((g) => g.decision === "No aceptó");
   const pct = (a, b) => (b ? (a / b) * 100 : 0);
-  const valorAceptado = lista.filter((g) => g.decision === "Aceptó").reduce((s, g) => s + (Number((offerById.get(g.offerId) || {}).valor_total) || 0), 0);
+  const valorAceptado = lista.filter((g) => g.decision === "Aceptó").reduce((s, g) => s + valorACobrar(offerById.get(g.offerId)), 0);
   // tiempo hasta la primera llamada (minutos), solo ofertas cuya primera llamada cae en el rango
   const tiempos = lista.map((g) => offerById.get(g.offerId)).filter((o) => o && o.primera_llamada_at && o.created_at)
     .map((o) => (new Date(o.primera_llamada_at) - new Date(o.created_at)) / 60000).filter((m) => m >= 0);
@@ -515,7 +519,7 @@ export function calcIndicadores(calls, offers, usuarios = {}) {
       const k = keyFn(g, o);
       const x = m.get(k) || { clave: k, llamados: 0, llamadas: 0, contactados: 0, aceptados: 0, indecisos: 0, noAcepto: 0, valor: 0 };
       x.llamados++; x.llamadas += g.llamadas; if (g.contactado) x.contactados++;
-      if (g.decision === "Aceptó") { x.aceptados++; x.valor += Number(o.valor_total) || 0; }
+      if (g.decision === "Aceptó") { x.aceptados++; x.valor += valorACobrar(o); }
       if (g.decision === "Indeciso") x.indecisos++;
       if (g.decision === "No aceptó") x.noAcepto++;
       m.set(k, x);
