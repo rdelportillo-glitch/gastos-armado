@@ -100,6 +100,7 @@ import { plantillaZonasBarrios, plantillaDistancias, plantillaProductos, plantil
 import { supabase } from "./lib/supabaseClient";
 import * as api from "./lib/api";
 import { subirFotoInsumo, urlsFotos, FOTO_ACCEPT } from "./lib/catalogoFotos";
+import { contarTrabajosVinipel } from "./lib/vinipel";
 import * as maestrosApi from "./lib/maestrosApi";
 import { readWorkbook as readMaestroWorkbook, parseZonasBarrios, parseProductos } from "./lib/maestrosParsers";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
@@ -2479,9 +2480,9 @@ function TecnicoPerfil({ db, techId, onBack }) {
   const auxilios = expenses.filter((e) => L.catById[e.categoryId]?.name === "Transporte y movilidad" || L.catById[e.categoryId]?.name === "Comunicaciones");
 
   const vinipelSub = db.subcategories.find((s) => normalize(s.name) === "vinipel");
-  const rollosVinipel = vinipelSub ? (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.technicianId === techId && m.subcategoryId === vinipelSub.id).reduce((s, m) => s + m.quantity, 0) : 0;
-  const trabajosRealizados = (db.services || []).filter((s) => s.technicianId === techId && trabajoCuenta(s)).reduce((s, r) => s + r.quantity, 0);
-  const tasaVinipel = trabajosRealizados > 0 ? rollosVinipel / trabajosRealizados : null;
+  const rollosVinipel = vinipelSub ? (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.status !== "Anulado" && m.technicianId === techId && m.subcategoryId === vinipelSub.id).reduce((s, m) => s + m.quantity, 0) : 0;
+  const trabajosVinipel = contarTrabajosVinipel((db.services || []).filter((s) => s.technicianId === techId), trabajoCuenta);
+  const tasaVinipel = trabajosVinipel.total > 0 ? rollosVinipel / trabajosVinipel.total : null;
 
   return (
     <div>
@@ -2499,8 +2500,8 @@ function TecnicoPerfil({ db, techId, onBack }) {
         <StatCard label="Gasto del mes" value={fmtCOP(gastoMes)} />
         <StatCard label="Gasto del año" value={fmtCOP(gastoAnio)} />
         <StatCard label="Último gasto registrado" value={expenses[0] ? fmtDate(expenses[0].date) : "-"} sub={expenses[0] ? fmtCOP(expenses[0].totalValue) : ""} />
-        {vinipelSub && (rollosVinipel > 0 || trabajosRealizados > 0) && (
-          <StatCard label="Tasa de uso de vinipel" value={tasaVinipel === null ? "—" : `${tasaVinipel.toFixed(2)} rollos/trabajo`} sub={`${rollosVinipel} rollos · ${trabajosRealizados} trabajos`} />
+        {vinipelSub && (rollosVinipel > 0 || trabajosVinipel.total > 0) && (
+          <StatCard label="Tasa de uso de vinipel" value={tasaVinipel === null ? "—" : `${tasaVinipel.toFixed(2)} rollos/trabajo`} sub={`${rollosVinipel} rollos · ${trabajosVinipel.total} desarmes, empaques y garantías`} />
         )}
       </div>
 
@@ -7754,22 +7755,20 @@ function ControlVinipel({ db }) {
     if (!vinipelSub) return [];
     return db.technicians.map((t) => {
       const rollos = (db.stockMovements || [])
-        .filter((m) => m.type === "Entrega" && m.technicianId === t.id && m.subcategoryId === vinipelSub.id && inRange(m.date))
+        .filter((m) => m.type === "Entrega" && m.status !== "Anulado" && m.technicianId === t.id && m.subcategoryId === vinipelSub.id && inRange(m.date))
         .reduce((s, m) => s + m.quantity, 0);
-      const trabajosRealizados = services
-        .filter((s) => s.technicianId === t.id && inRange(s.date) && trabajoCuenta(s))
-        .reduce((s, r) => s + r.quantity, 0);
-      const tasa = trabajosRealizados > 0 ? rollos / trabajosRealizados : (rollos > 0 ? null : 0);
-      return { tech: t, rollos, trabajosRealizados, tasa };
-    }).filter((r) => r.rollos > 0 || r.trabajosRealizados > 0);
+      const trabajos = contarTrabajosVinipel(services.filter((s) => s.technicianId === t.id && inRange(s.date)), trabajoCuenta);
+      const tasa = trabajos.total > 0 ? rollos / trabajos.total : (rollos > 0 ? null : 0);
+      return { tech: t, rollos, ...trabajos, tasa };
+    }).filter((r) => r.rollos > 0 || r.total > 0);
   }, [db, dateFrom, dateTo, vinipelSub, services]);
 
   const tasasValidas = rows.filter((r) => r.tasa !== null).map((r) => r.tasa);
   const promedioTasa = tasasValidas.length ? tasasValidas.reduce((a, b) => a + b, 0) / tasasValidas.length : 0;
 
   const exportCSV = () => downloadCSV("control_vinipel.csv",
-    ["Técnico", "Rollos de vinipel entregados", "Trabajos realizados", "Tasa (rollos por trabajo)"],
-    rows.map((r) => [r.tech.name, r.rollos, r.trabajosRealizados, r.tasa === null ? "Sin trabajos registrados" : r.tasa.toFixed(2)])
+    ["Técnico", "Rollos de vinipel entregados", "Desarmes", "Empaques", "Garantías", "Total trabajos", "Tasa (rollos por trabajo)"],
+    rows.map((r) => [r.tech.name, r.rollos, r.desarmes, r.empaques, r.garantias, r.total, r.tasa === null ? "Sin desarmes, empaques ni garantías" : r.tasa.toFixed(2)])
   );
 
   const chartData = rows.filter((r) => r.tasa !== null).sort((a, b) => b.tasa - a.tasa).slice(0, 10)
@@ -7790,7 +7789,7 @@ function ControlVinipel({ db }) {
       </div>
 
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 14, lineHeight: 1.6 }}>
-        Tasa de uso = rollos de vinipel <b>entregados</b> (registrados en Inventario → Entregas) ÷ trabajos realizados por el técnico en el periodo (Desarme/Empaque cuentan solo si quedaron armados; N.A.N cuenta siempre). Las compras de stock no afectan este cálculo, solo lo que efectivamente se entregó a cada técnico. Una tasa muy por encima del promedio ({promedioTasa.toFixed(2)} rollos/trabajo) puede indicar sobreconsumo, desperdicio o pérdida de material.
+        Tasa de uso = rollos de vinipel <b>entregados</b> (registrados en Inventario → Entregas, sin las anuladas) ÷ <b>desarmes, empaques y garantías</b> del técnico en el periodo; los armados normales no cuentan. Desarmes y empaques cuentan si se realizaron. Garantías son las visitas de garantía realizadas y los productos cerrados como NO ARMADO POR NOVEDAD o ARMADO CON NOVEDAD. Cada producto cuenta una sola vez. Las compras de stock no afectan este cálculo, solo lo que efectivamente se entregó a cada técnico. Una tasa muy por encima del promedio ({promedioTasa.toFixed(2)} rollos/trabajo) puede indicar sobreconsumo, desperdicio o pérdida de material.
       </div>
 
       {chartData.length > 0 && (
@@ -7811,7 +7810,7 @@ function ControlVinipel({ db }) {
 
       <div className="amg-card" style={{ marginTop: 14, overflowX: "auto" }}>
         <table className="amg-table">
-          <thead><tr><th>Técnico</th><th>Rollos entregados</th><th>Trabajos realizados</th><th>Tasa (rollos/trabajo)</th><th></th></tr></thead>
+          <thead><tr><th>Técnico</th><th>Rollos entregados</th><th>Desarmes</th><th>Empaques</th><th>Garantías</th><th>Total trabajos</th><th>Tasa (rollos/trabajo)</th><th></th></tr></thead>
           <tbody>
             {rows.sort((a, b) => (b.tasa ?? -1) - (a.tasa ?? -1)).map((r) => {
               const alerta = r.tasa !== null && r.tasa > promedioTasa * 1.3 && promedioTasa > 0;
@@ -7819,13 +7818,16 @@ function ControlVinipel({ db }) {
                 <tr key={r.tech.id}>
                   <td>{r.tech.name}</td>
                   <td className="amg-mono">{r.rollos}</td>
-                  <td className="amg-mono">{r.trabajosRealizados}</td>
+                  <td className="amg-mono">{r.desarmes}</td>
+                  <td className="amg-mono">{r.empaques}</td>
+                  <td className="amg-mono">{r.garantias}</td>
+                  <td className="amg-mono">{r.total}</td>
                   <td className="amg-mono">{r.tasa === null ? "—" : r.tasa.toFixed(2)}</td>
-                  <td>{alerta && <Badge text="Por encima del promedio" color="red" />}{r.tasa === null && r.rollos > 0 && <Badge text="Sin trabajos registrados" color="amber" />}</td>
+                  <td>{alerta && <Badge text="Por encima del promedio" color="red" />}{r.tasa === null && r.rollos > 0 && <Badge text="Sin desarmes, empaques ni garantías" color="amber" />}</td>
                 </tr>
               );
             })}
-            {rows.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin datos de vinipel o trabajos en este periodo.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin datos de vinipel, desarmes, empaques o garantías en este periodo.</td></tr>}
           </tbody>
         </table>
       </div>
