@@ -2479,7 +2479,7 @@ function TecnicoPerfil({ db, techId, onBack }) {
   const auxilios = expenses.filter((e) => L.catById[e.categoryId]?.name === "Transporte y movilidad" || L.catById[e.categoryId]?.name === "Comunicaciones");
 
   const vinipelSub = db.subcategories.find((s) => normalize(s.name) === "vinipel");
-  const rollosVinipel = vinipelSub ? (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.technicianId === techId && m.subcategoryId === vinipelSub.id).reduce((s, m) => s + m.quantity, 0) : 0;
+  const rollosVinipel = vinipelSub ? (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.status !== "Anulado" && m.technicianId === techId && m.subcategoryId === vinipelSub.id).reduce((s, m) => s + m.quantity, 0) : 0;
   const trabajosRealizados = (db.services || []).filter((s) => s.technicianId === techId && trabajoCuenta(s)).reduce((s, r) => s + r.quantity, 0);
   const tasaVinipel = trabajosRealizados > 0 ? rollosVinipel / trabajosRealizados : null;
 
@@ -7754,7 +7754,7 @@ function ControlVinipel({ db }) {
     if (!vinipelSub) return [];
     return db.technicians.map((t) => {
       const rollos = (db.stockMovements || [])
-        .filter((m) => m.type === "Entrega" && m.technicianId === t.id && m.subcategoryId === vinipelSub.id && inRange(m.date))
+        .filter((m) => m.type === "Entrega" && m.status !== "Anulado" && m.technicianId === t.id && m.subcategoryId === vinipelSub.id && inRange(m.date))
         .reduce((s, m) => s + m.quantity, 0);
       const trabajosRealizados = services
         .filter((s) => s.technicianId === t.id && inRange(s.date) && trabajoCuenta(s))
@@ -7790,7 +7790,7 @@ function ControlVinipel({ db }) {
       </div>
 
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 14, lineHeight: 1.6 }}>
-        Tasa de uso = rollos de vinipel <b>entregados</b> (registrados en Inventario → Entregas) ÷ trabajos realizados por el técnico en el periodo (Desarme/Empaque cuentan solo si quedaron armados; N.A.N cuenta siempre). Las compras de stock no afectan este cálculo, solo lo que efectivamente se entregó a cada técnico. Una tasa muy por encima del promedio ({promedioTasa.toFixed(2)} rollos/trabajo) puede indicar sobreconsumo, desperdicio o pérdida de material.
+        Tasa de uso = rollos de vinipel <b>entregados</b> (registrados en Inventario → Entregas, sin las anuladas) ÷ trabajos realizados por el técnico en el periodo (Desarme/Empaque cuentan solo si quedaron armados; N.A.N cuenta siempre). Las compras de stock no afectan este cálculo, solo lo que efectivamente se entregó a cada técnico. Una tasa muy por encima del promedio ({promedioTasa.toFixed(2)} rollos/trabajo) puede indicar sobreconsumo, desperdicio o pérdida de material.
       </div>
 
       {chartData.length > 0 && (
