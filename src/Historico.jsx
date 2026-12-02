@@ -10,6 +10,7 @@ import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/arma
 import { useZonaCoord } from "./lib/useCoordinadores";
 import { cargarCierresParaHistorico, cargarCierresPorServicio, cierreMismoDia } from "./lib/cierreExtreme";
 import { empresaDeFilaCsv } from "./lib/informeJamar";
+import { cargarTvEfectivas } from "./lib/tv/tvHistorico";
 
 /* ============================================================================
    HISTÓRICO DE ASIGNACIÓN
@@ -100,6 +101,8 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const [resQ, setResQ] = useState("");
   const [empQ, setEmpQ] = useState(""); // empresa del servicio (JAMAR, TUGO, particulares...)
   const [rows, setRows] = useState([]);
+  const [tvRows, setTvRows] = useState([]); // instalaciones de TV efectivas (se leen de Instalación de TV; suman en productividad)
+  const [errorTv, setErrorTv] = useState("");
   const [regionInfo, setRegionInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -137,6 +140,12 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     fetchHistory({ from, to, incluirAnulados: true }).then((r) => { if (alive) setRows(r); }).catch((e) => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [from, to]);
+  useEffect(() => {
+    let alive = true;
+    setTvRows([]); setErrorTv("");
+    cargarTvEfectivas({ from, to, technicians: db.technicians }).then((r) => { if (alive) setTvRows(r); }).catch((e) => { if (alive) setErrorTv(e.message); });
+    return () => { alive = false; };
+  }, [from, to]);
   useEffect(() => { setPage(0); }, [regionQ, techQ, resQ, empQ, from, to, tab, servicioQ, cierreQ]);
 
   // Cierre en Extreme: solo se leen los cierres cuando se mira el detalle (la hoja cierre_extreme se llena al cargar el reporte de Extreme en Carga).
@@ -159,7 +168,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const validacion = useMemo(() => (cierres ? cierreMismoDia(rows, cierres) : null), [rows, cierres]);
   // Estado de cada registro: lo que dice Extreme, o lo marcado a mano ("Cumplió" / "No cumplió") cuando el servicio no está en Extreme.
   const cierreDe = (r) => {
-    if (!validacion) return null;
+    if (!validacion || r.esTv) return null;
     const v = validacion.get(r.id) || { estado: "sin" };
     if (v.estado !== "sin") return { ...v, origen: "extreme" };
     return r.cierre_manual ? { estado: r.cierre_manual === "Cumplió" ? "mismo" : "otro", manual: r.cierre_manual, origen: "manual" } : { estado: "sin", origen: "sin" };
@@ -231,6 +240,11 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const f = useMemo(() => activos.filter(pasa), [activos, regionQ, techQ, resQ, empQ, empresaDe]);
   const anuladosVisibles = useMemo(() => rows.filter((r) => r.anulado && pasa(r)), [rows, regionQ, techQ, resQ, empQ, empresaDe]);
 
+  // TV efectivas con los mismos filtros. No son productos: no entran en efectividad, gráficos ni CSV de Carga; se muestran en minutos, por técnico y en el detalle.
+  const empresaTv = (r) => empresaDe.get(r.origenId) || "JAMAR";
+  const tvF = useMemo(() => tvRows.filter((r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && resQ !== "No realizado" && (!empQ || empresaTv(r) === empQ)), [tvRows, regionQ, techQ, resQ, empQ, empresaDe]);
+  const tvMin = useMemo(() => tvF.reduce((s, r) => s + r.tiempo_min, 0), [tvF]);
+
   const tot = useMemo(() => {
     const prod = f.reduce((s, r) => s + (Number(r.quantity) || 1), 0);
     const rea = f.filter((r) => r.resultado === "Realizado").reduce((s, r) => s + (Number(r.quantity) || 1), 0);
@@ -251,7 +265,15 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     f.forEach((r) => { const k = r.region ?? "?"; const g = (m[k] = m[k] || { region: k, Realizados: 0, "No realizados": 0 }); g[r.resultado === "Realizado" ? "Realizados" : "No realizados"] += Number(r.quantity) || 1; });
     return Object.values(m).sort((a, b) => Number(a.region) - Number(b.region)).map((g) => ({ ...g, etiqueta: label(g.region === "?" ? null : Number(g.region)) }));
   }, [f, regionInfo]);
-  const porTecnico = useMemo(() => aggregateHistory(f).sort((a, b) => (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.techId] ?? 9999) - (orderOf[b.techId] ?? 9999) || a.name.localeCompare(b.name, "es")), [f, orderOf]);
+  const porTecnico = useMemo(() => {
+    const grupos = aggregateHistory(f).map((g) => ({ ...g, tv: 0, tvMin: 0 }));
+    tvF.forEach((r) => {
+      let g = grupos.find((x) => (r.technician_id && x.techId === r.technician_id) || x.name === r.technician_name);
+      if (!g) { g = { techId: r.technician_id, name: r.technician_name || "Sin técnico", region: r.region, servicios: 0, movimientos: 0, productos: 0, minutos: 0, realizados: 0, noRealizados: 0, tv: 0, tvMin: 0 }; grupos.push(g); }
+      g.tv += 1; g.tvMin += r.tiempo_min;
+    });
+    return grupos.sort((a, b) => (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.techId] ?? 9999) - (orderOf[b.techId] ?? 9999) || a.name.localeCompare(b.name, "es"));
+  }, [f, tvF, orderOf]);
   const topTec = useMemo(() => [...porTecnico].sort((a, b) => b.realizados - a.realizados).slice(0, 10).map((g) => ({ name: g.name, Realizados: g.realizados, "No realizados": g.noRealizados })), [porTecnico]);
   const causales = useMemo(() => {
     const m = {};
@@ -261,12 +283,12 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
 
   // Buscador por servicio: uno o varios números separados por espacio, coma o salto de línea (también encuentra por número de PQR o parte del número).
   const terminos = useMemo(() => servicioQ.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean), [servicioQ]);
-  const detalle = useMemo(() => [...f, ...(verAnulados ? anuladosVisibles : [])].filter((r) => !terminos.length || terminos.some((x) => `${String(r.servicio || "").toUpperCase()} ${pqrDeFila(r)}`.includes(x))).filter((r) => { if (!cierreQ) return true; const c = cierreDe(r); return !!c && c.estado === cierreQ; }).sort((a, b) => b.day.localeCompare(a.day) || (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.technician_id] ?? 9999) - (orderOf[b.technician_id] ?? 9999) || (a.ruta_orden ?? 999) - (b.ruta_orden ?? 999)), [f, anuladosVisibles, verAnulados, orderOf, terminos, pqrDe, cierreQ, validacion]);
+  const detalle = useMemo(() => [...f, ...tvF, ...(verAnulados ? anuladosVisibles : [])].filter((r) => !terminos.length || terminos.some((x) => `${String(r.servicio || "").toUpperCase()} ${pqrDeFila(r)}`.includes(x))).filter((r) => { if (!cierreQ) return true; const c = cierreDe(r); return !!c && c.estado === cierreQ; }).sort((a, b) => b.day.localeCompare(a.day) || (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.technician_id] ?? 9999) - (orderOf[b.technician_id] ?? 9999) || (a.ruta_orden ?? 999) - (b.ruta_orden ?? 999)), [f, tvF, anuladosVisibles, verAnulados, orderOf, terminos, pqrDe, cierreQ, validacion]);
   const PAGE = 50;
 
   const exportTec = () => ui.downloadCSV("historico_por_tecnico.csv",
-    ["Región", "Técnico", "Servicios", "Movimientos (direcciones)", "Productos", "Minutos de producto", "Realizados", "No realizados", "% efectividad"],
-    porTecnico.map((g) => [label(g.region), g.name, g.servicios, g.movimientos, g.productos, g.minutos, g.realizados, g.noRealizados, `${pct(g.realizados, g.productos)}%`]));
+    ["Región", "Técnico", "Servicios", "Movimientos (direcciones)", "Productos", "Minutos de producto", "Realizados", "No realizados", "% efectividad", "Instalaciones de TV efectivas", "Minutos de TV"],
+    porTecnico.map((g) => [label(g.region), g.name, g.servicios, g.movimientos, g.productos, g.minutos, g.realizados, g.noRealizados, `${pct(g.realizados, g.productos)}%`, g.tv, g.tvMin]));
   // Usuarios de Extreme: del técnico (por su ficha en Personal) y del apoyo (por nombre), según Personal hoy.
   const extremeDeTecnico = (r) => { const t = db.technicians.find((x) => x.id === r.technician_id) || db.technicians.find((x) => plano(x.name) === plano(r.technician_name)); return (t && t.extremeUser) || ""; };
   const extremeDeApoyo = (r) => { const t = r.helper_name ? db.technicians.find((x) => plano(x.name) === plano(r.helper_name)) : null; return (t && t.extremeUser) || ""; };
@@ -274,7 +296,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   // Al final del CSV va FECHA DE ARMADO: en los armados en almacén, el día en que se armaron los productos (la columna FECHA es el día en que se cerró el PQR); en las demás filas es el mismo día de FECHA.
   const exportDet = async () => {
     const ctx = { technicians: db.technicians, regionLabel: label, coordDe: (d) => zona.coordDe(d) };
-    const orden = [...detalle].filter((r) => !r.anulado).sort((a, b) => b.day.localeCompare(a.day) || (a.csv_orden ?? 1e9) - (b.csv_orden ?? 1e9));
+    const orden = [...detalle].filter((r) => !r.anulado && !r.esTv).sort((a, b) => b.day.localeCompare(a.day) || (a.csv_orden ?? 1e9) - (b.csv_orden ?? 1e9));
     const filas = filasCsvDeHistorico({ rows: orden, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: label, coordDe: ctx.coordDe, empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
     let armadoEn = new Map();
     try { armadoEn = await fechasDeArmado(orden); } catch (e) { /* sin leer los armados: la columna usa el día de la fila */ }
@@ -328,6 +350,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
 
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}. Si es la primera vez, falta correr el SQL del histórico (sql/18) en Supabase.</div>}
       {loading && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando histórico...</div>}
+      {errorTv && <div className="amg-alert warn" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudieron leer las instalaciones de TV efectivas ({errorTv}).</div>}
       {errAnular && !anulando && <div className="amg-alert danger"><AlertTriangle size={14} /> {errAnular}</div>}
 
       {!loading && !error && rows.length === 0 && (
@@ -341,7 +364,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px,1fr))", gap: 12, marginBottom: 14 }}>
             <ui.StatCard label="Días finalizados" value={fmt(tot.dias)} />
             <ui.StatCard label="Servicios" value={fmt(tot.servicios)} sub={`${fmt(tot.movimientos)} movimientos`} />
-            <ui.StatCard label="Productos asignados" value={fmt(tot.productos)} sub={`${fmt(tot.minutos)} min de producto`} />
+            <ui.StatCard label="Productos asignados" value={fmt(tot.productos)} sub={`${fmt(tot.minutos)} min de producto${tvF.length ? ` · +${fmt(tvMin)} min de ${tvF.length} TV efectiva${tvF.length === 1 ? "" : "s"}` : ""}`} />
             <ui.StatCard label="Efectividad" value={`${pct(tot.realizados, tot.productos)}%`} sub={`${fmt(tot.realizados)} realizados`} accent />
             <ui.StatCard label="No realizados" value={fmt(tot.noRealizados)} sub="volvieron a pendientes" />
           </div>
@@ -397,13 +420,14 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
           {tab === "tecnico" && (
             <div className="amg-card" style={{ overflowX: "auto" }}>
               <table className="amg-table">
-                <thead><tr><th>Región</th><th>Técnico</th><th>Servicios</th><th>Movimientos</th><th>Productos</th><th>Minutos</th><th>Realizados</th><th>No realizados</th><th>Efectividad</th></tr></thead>
+                <thead><tr><th>Región</th><th>Técnico</th><th>Servicios</th><th>Movimientos</th><th>Productos</th><th>Minutos</th><th>Realizados</th><th>No realizados</th><th>Efectividad</th><th title="Instalaciones de TV marcadas Realizada en Instalación de TV, y sus minutos (suman en productividad)">TV efectivas</th></tr></thead>
                 <tbody>{porTecnico.map((g) => (
                   <tr key={`${g.techId}|${g.name}`}>
                     <td style={{ whiteSpace: "nowrap" }}>{label(g.region)}</td><td>{g.name}</td>
                     <td className="amg-mono">{g.servicios}</td><td className="amg-mono">{g.movimientos}</td><td className="amg-mono">{g.productos}</td><td className="amg-mono">{fmt(g.minutos)}</td>
                     <td className="amg-mono" style={{ color: "var(--green)" }}>{g.realizados}</td><td className="amg-mono" style={{ color: g.noRealizados ? "var(--red)" : undefined }}>{g.noRealizados}</td>
                     <td className="amg-mono">{pct(g.realizados, g.productos)}%</td>
+                    <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{g.tv ? `${g.tv} · ${fmt(g.tvMin)} min` : "-"}</td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -422,9 +446,9 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
                     <tr key={r.id} style={r.anulado ? { opacity: 0.55, textDecoration: "line-through" } : undefined} title={r.anulado ? `Anulado: ${r.anulado_motivo || "-"}` : undefined}>
                       <td className="amg-mono">{ui.fmtDate(r.day)}</td><td style={{ whiteSpace: "nowrap" }}>{label(r.region)}</td><td>{r.technician_name || "-"}</td><td className="amg-mono">{r.ruta_orden ?? "-"}</td>
                       <td className="amg-mono">{r.servicio}{pqrDeFila(r) && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>PQR {pqrDeFila(r)}</div>}</td><td>{r.producto}</td><td>{r.ciudad || "-"}</td><td>{r.barrio || "-"}</td><td><ui.HoverText text={r.direccion} maxChars={30} /></td>
-                      <td>{r.anulado ? <ui.Badge text="Anulado" color="amber" /> : <ui.Badge text={r.resultado} color={r.resultado === "Realizado" ? "green" : "red"} />}</td><td>{r.causal_auditada || r.causal_extreme || "-"}</td>
+                      <td>{r.anulado ? <ui.Badge text="Anulado" color="amber" /> : <ui.Badge text={r.esTv ? "TV efectiva" : r.resultado} color={r.resultado === "Realizado" ? "green" : "red"} />}</td><td>{r.esTv ? `${r.tiempo_min} min` : r.causal_auditada || r.causal_extreme || "-"}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{(() => {
-                        if (r.anulado) return "-";
+                        if (r.anulado || r.esTv) return "-";
                         const c = cierreDe(r);
                         if (!c) return <span style={{ color: "var(--text-faint)" }} title={cierresError || "Leyendo los cierres de Extreme..."}>{cierresError ? "sin leer" : "..."}</span>;
                         const quien = r.cierre_manual_por ? ((db.users || []).find((u) => u.id === r.cierre_manual_por) || {}).name : "";
@@ -443,7 +467,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
                           <div style={{ fontSize: 10.5, color: "var(--text-faint)", marginTop: 2 }}>pendiente para {shortDay(desde)}</div></>;
                       })()}</td>}
                       {esAdmin && <td style={{ whiteSpace: "nowrap" }}>
-                        {r.anulado
+                        {r.esTv ? <span style={{ fontSize: 10.5, color: "var(--text-faint)" }} title="Se corrige en Instalación de TV (Ejecución y cobro)">de Inst. TV</span> : r.anulado
                           ? <button className="amg-btn ghost" style={{ padding: 4 }} title={`Restaurar este registro (anulado: ${r.anulado_motivo || "-"})`} onClick={() => restaurar(r)}><RotateCcw size={13} /></button>
                           : <><button className="amg-btn ghost" style={{ padding: 4 }} title="Editar este registro (solo administrador)" onClick={() => setEditando(r)}><Pencil size={13} /></button>
                             <button className="amg-btn ghost" style={{ padding: 4 }} title="Anular este registro (solo administrador): no cuenta en el histórico ni en los reportes, y se puede restaurar" onClick={() => { setAnulando(r); setMotivo(""); setErrAnular(""); }}><Ban size={13} /></button></>}
@@ -515,7 +539,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
               .filter((k) => (antes[k] || "") !== (guardado[k] || "")).map((k) => `${k}: ${antes[k] || "-"} → ${guardado[k] || "-"}`).join("; ");
             if (persist && addAudit) persist(addAudit(db, { userId: session.id, action: "Edición de histórico de asignación", record: `${antes.servicio} · ${antes.day}`, oldValue: antes.producto || "-", newValue: cambios.slice(0, 480) || "sin cambios" }));
           }} />}
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10 }}>Efectividad = productos realizados sobre productos asignados. Movimientos = direcciones distintas atendidas el mismo día. Lo no realizado vuelve a pendientes para reasignarse; este histórico conserva el resultado de cada día tal como se cerró.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10 }}>Efectividad = productos realizados sobre productos asignados. Movimientos = direcciones distintas atendidas el mismo día. Lo no realizado vuelve a pendientes para reasignarse; este histórico conserva el resultado de cada día tal como se cerró. Las «TV efectiva» salen de Instalación de TV: suman en productividad, no cuentan como producto ni van en el CSV del detalle.</div>
         </>
       )}
     </div>
