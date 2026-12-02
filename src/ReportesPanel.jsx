@@ -41,7 +41,7 @@ export const GRUPOS_REPORTES = [
   { titulo: "Gastos e inventario", sub: "dinero, insumos y herramientas", items: [
     { key: "gastos", nombre: "Análisis de gastos", texto: "Por técnico, categoría, mes, año, departamento y más.", icon: Wallet, color: "#8a5a14" },
     { key: "stock", nombre: "Stock de inventario", texto: "Existencias actuales de insumos.", icon: Boxes, color: "#6d5a2c" },
-    { key: "vinipel", nombre: "Control de vinipel", texto: "Tasa de uso de rollos por trabajo.", icon: Package, color: "#7c6a46" },
+    { key: "vinipel", nombre: "Control de vinipel", texto: "Rollos por desarme, empaque y garantía.", icon: Package, color: "#7c6a46" },
     { key: "herramientasTecnico", nombre: "Herramientas por técnico", texto: "Herramientas entregadas y su estado.", icon: Wrench, color: "#44403c" },
     { key: "pendientesDevolucion", nombre: "Pendientes de devolución", texto: "Herramientas en manos de personas que no están activas.", icon: Undo2, color: "#92400e" },
     { key: "retiradosConHerramientas", nombre: "Retirados con herramientas", texto: "Técnicos retirados que aún tienen herramientas asignadas.", icon: UserX, color: "#7f1d1d" },
