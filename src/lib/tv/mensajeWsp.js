@@ -2,6 +2,18 @@
 // {cliente}, {valor}, {fecha} y {catalogo} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
 // (Los asteriscos son negrita en WhatsApp. Sin emojis: por enlace a veces llegan dañados.)
 
+// Mensaje de «Indeciso» con el que se publicó: si la configuración guardada todavía lo tiene igual (nadie lo ajustó), se usa el actual.
+const INDECISO_ANTERIOR = `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
+
+Gracias por su interés en nuestro servicio de instalación de televisor. Cuando nuestro técnico esté en su casa puede resolver sus dudas y decidir con tranquilidad.
+
+*Fecha del servicio:* {fecha}
+*Valor de la instalación:* {valor}
+
+Mientras tanto le adjuntamos *nuestro catálogo* de productos y servicios: {catalogo}
+
+Estamos para servirle. WhatsApp Biver: 324 682 8218`;
+
 export const MENSAJES_WSP_DEFAULT = {
   "Aceptó": `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
 
@@ -15,12 +27,12 @@ Le adjuntamos *nuestro catálogo*, por si está interesado en algún producto o 
 Estamos para servirle. WhatsApp Biver: 324 682 8218`,
   Indeciso: `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
 
-Gracias por su interés en nuestro servicio de instalación de televisor. Cuando nuestro técnico esté en su casa puede resolver sus dudas y decidir con tranquilidad.
+Gracias por escucharnos. Sabemos que quiere pensarlo, y *no tiene que decidir ahora*: cuando nuestro técnico esté en su casa puede resolver sus dudas y, si lo desea, dejar su televisor instalado en esa misma visita.
 
 *Fecha del servicio:* {fecha}
 *Valor de la instalación:* {valor}
 
-Mientras tanto le adjuntamos *nuestro catálogo* de productos y servicios: {catalogo}
+*Mientras lo piensa, échele un vistazo a nuestro catálogo* y descubra los productos y servicios que tenemos para su hogar: {catalogo}
 
 Estamos para servirle. WhatsApp Biver: 324 682 8218`,
   "No aceptó": `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -31,6 +43,12 @@ Le adjuntamos *nuestro catálogo*, por si le interesa algún producto o servicio
 
 ¡Que tenga un excelente día! WhatsApp Biver: 324 682 8218`,
 };
+
+export function mensajesGuardados(guardados) {
+  const m = { ...MENSAJES_WSP_DEFAULT, ...(guardados || {}) };
+  if (m.Indeciso === INDECISO_ANTERIOR) m.Indeciso = MENSAJES_WSP_DEFAULT.Indeciso;
+  return m;
+}
 
 // "MIGUEL ANGEL FERREIRA" → "Miguel Angel Ferreira"
 export const nombreCliente = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase());

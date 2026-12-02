@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
 import { BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } from "lucide-react";
 import * as C from "./lib/tv/cartaDescuento";
@@ -517,10 +517,13 @@ function WhatsappCliente({ respuesta, cfg, cliente, telefono, valor, fecha }) {
   const [editado, setEditado] = useState(null); // lo que la persona ajustó antes de enviar
   const texto = editado === null ? sugerido : editado;
   const numero = telefonoWsp(telefono);
+  // El cuadro crece con el mensaje: si quedara cortado, parecería que el catálogo (al final) no va.
+  const caja = useRef(null);
+  useLayoutEffect(() => { const e = caja.current; if (e) { e.style.height = "auto"; e.style.height = `${e.scrollHeight + 2}px`; } }, [texto]);
   return (
     <div className="amg-wsp-cliente" style={{ marginTop: 12, border: "1px solid rgba(63,157,110,0.4)", background: "rgba(63,157,110,0.08)", borderRadius: 8, padding: 10 }}>
       <div style={{ fontWeight: 600, marginBottom: 6 }}>Mensaje por WhatsApp al cliente</div>
-      <textarea className="amg-textarea" rows={8} style={{ width: "100%", fontSize: 12.5, lineHeight: 1.5 }} value={texto} onChange={(e) => setEditado(e.target.value)} />
+      <textarea ref={caja} className="amg-textarea" rows={8} style={{ width: "100%", fontSize: 12.5, lineHeight: 1.5, overflow: "hidden" }} value={texto} onChange={(e) => setEditado(e.target.value)} />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
         {numero
           ? <a className="amg-btn primary amg-wsp-enviar" style={{ textDecoration: "none" }} href={urlWsp(numero, texto)} target="_blank" rel="noreferrer"><Send size={13} /> Escribir por WhatsApp</a>
@@ -1875,7 +1878,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
         </div>
         {["Aceptó", "Indeciso", "No aceptó"].map((k) => (
           <div key={k} style={{ marginBottom: 10 }}><label className="amg-label">Mensaje si el cliente respondió «{k}»</label>
-            <textarea className="amg-textarea" rows={7} disabled={!isAdmin} value={(f.mensajesWsp || {})[k] || ""} onChange={(e) => upd({ mensajesWsp: { ...(f.mensajesWsp || {}), [k]: e.target.value } })} /></div>
+            <textarea className="amg-textarea" rows={12} disabled={!isAdmin} value={(f.mensajesWsp || {})[k] || ""} onChange={(e) => upd({ mensajesWsp: { ...(f.mensajesWsp || {}), [k]: e.target.value } })} /></div>
         ))}
         <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code> y <code>{"{catalogo}"}</code>. Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
       </div>
