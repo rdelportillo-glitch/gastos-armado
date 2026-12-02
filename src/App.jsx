@@ -64,6 +64,7 @@ import ProductosArmadoTecnico from "./ProductosArmadoTecnico";
 import { filasDeEncuestas, guardarCierres } from "./lib/cierreExtreme";
 import MaestroCumpleanos from "./MaestroCumpleanos";
 import { CARGOS_ADMINISTRATIVOS, esCumple, edadA, mesesEntre, antiguedadTexto } from "./lib/cumpleanos";
+import { usosDe } from "./lib/tiempoUso";
 import CargaMasivaModal from "./CargaMasivaModal";
 import ImportarPersonalModal from "./ImportarPersonalModal";
 import AsignacionCsvModal from "./AsignacionCsvModal";
@@ -5394,8 +5395,7 @@ function EntregasActivos({ db, persist, addAudit, session, canWrite }) {
   const historial = useMemo(() => {
     const rows = [];
     db.assets.forEach((a) => {
-      const hist = a.history || [];
-      hist.forEach((h, i) => rows.push({ asset: a, isCurrent: i === hist.length - 1 && !h.to, ...h }));
+      usosDe(a.history, todayISO()).forEach((h) => rows.push({ asset: a, isCurrent: h.enUso, ...h }));
     });
     return rows.sort((x, y) => {
       const kx = x.createdAt || `${x.from}T00:00`;
@@ -5405,8 +5405,8 @@ function EntregasActivos({ db, persist, addAudit, session, canWrite }) {
   }, [db.assets]);
 
   const exportCSV = () => downloadCSV("entregas_activos.csv",
-    ["Fecha", "Herramienta", "Código", "Técnico", "Estado"],
-    historial.map((h) => [fmtDate(h.from), h.asset.type, h.asset.code, L.techById[h.technicianId]?.name, h.isCurrent ? h.asset.status : `Devuelta ${fmtDate(h.to)}`])
+    ["Fecha", "Herramienta", "Código", "Técnico", "Tiempo de uso", "Días de uso", "Estado"],
+    historial.map((h) => [fmtDate(h.from), h.asset.type, h.asset.code, L.techById[h.technicianId]?.name, h.tiempo, h.dias ?? "", h.isCurrent ? h.asset.status : `Devuelta ${fmtDate(h.to)}`])
   );
 
   return (
@@ -5424,18 +5424,19 @@ function EntregasActivos({ db, persist, addAudit, session, canWrite }) {
       </div>
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table">
-          <thead><tr><th>Fecha</th><th>Herramienta</th><th>Código</th><th>Técnico</th><th>Estado</th></tr></thead>
+          <thead><tr><th>Fecha</th><th>Herramienta</th><th>Código</th><th>Técnico</th><th>Tiempo de uso</th><th>Estado</th></tr></thead>
           <tbody>
             {historial.map((h, i) => (
               <tr key={i}>
                 <td className="amg-mono">{fmtDate(h.from)}</td><td>{h.asset.type}</td><td className="amg-mono">{h.asset.code}</td>
                 <td>{L.techById[h.technicianId]?.name}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{h.tiempo}{h.isCurrent && <span style={{ color: "var(--text-faint)", fontSize: 11.5 }}> · en uso</span>}</td>
                 <td>{h.isCurrent
                   ? <Badge text={h.asset.status} color={statusColor(h.asset.status)} />
                   : <Badge text={`Devuelta ${fmtDate(h.to)}`} color="gray" />}</td>
               </tr>
             ))}
-            {historial.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin entregas registradas.</td></tr>}
+            {historial.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin entregas registradas.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -6541,13 +6542,15 @@ function ActivosHerramientas({ db, persist, addAudit, session, onGoTech }) {
 function AssetHistoryModal({ db, asset, onClose }) {
   const L = useLookups(db);
   const events = [];
-  (asset.history || []).forEach((h) => {
+  const usos = usosDe(asset.history, todayISO());
+  const diasTotales = usos.reduce((s, h) => s + (h.dias || 0), 0);
+  usos.forEach((h) => {
     events.push({
       key: `h-${h.from}-${h.technicianId}-${h.createdAt || ""}`,
       sort: h.createdAt || `${h.from}T00:00`,
       when: fmtDate(h.from),
       title: <>Asignada a <b>{L.techById[h.technicianId]?.name || "-"}</b></>,
-      detail: h.to ? `desde ${fmtDate(h.from)} hasta ${fmtDate(h.to)}` : `desde ${fmtDate(h.from)} (vigente)`,
+      detail: <>{h.to ? `desde ${fmtDate(h.from)} hasta ${fmtDate(h.to)}` : `desde ${fmtDate(h.from)}${h.enUso ? " (vigente)" : ""}`} · Tiempo de uso: <b>{h.tiempo}</b></>,
       user: L.userById[h.userId]?.name,
     });
   });
@@ -6566,6 +6569,11 @@ function AssetHistoryModal({ db, asset, onClose }) {
   return (
     <Modal title={`Historial de "${asset.code}"`} onClose={onClose} width={640}>
       {events.length === 0 && <div style={{ color: "var(--text-faint)", fontSize: 13 }}>Sin historial registrado.</div>}
+      {usos.length > 0 && (
+        <div className="amg-uso-total" style={{ fontSize: 13, marginBottom: 6 }}>
+          Tiempo total en uso: <b>{diasTotales} día{diasTotales === 1 ? "" : "s"}</b>{diasTotales >= 31 ? ` (≈ ${(diasTotales / 30.44).toLocaleString("es-CO", { maximumFractionDigits: 1 })} meses)` : ""} en {usos.length} entrega{usos.length === 1 ? "" : "s"}.
+        </div>
+      )}
       {events.map((e) => (
         <div key={e.key} style={{ padding: "8px 0", borderBottom: "1px solid var(--border)", fontSize: 13 }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
