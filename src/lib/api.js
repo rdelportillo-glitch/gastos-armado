@@ -45,12 +45,26 @@ async function errorDeFuncion(error) {
   return new Error(msg);
 }
 
+// La función de usuarios comprueba la sesión en el servidor de autenticación. Si no la reconoce ("No autenticado": venció, o se cerró desde otra pestaña
+// o equipo, aunque la app siga mostrando los datos), se renueva y se reintenta una vez; si tampoco sirve, se explica qué hacer.
+export const SESION_VENCIDA = "Tu sesión ya no es válida (venció o se cerró desde otra pestaña o equipo). Cierra sesión, vuelve a entrar e inténtalo de nuevo.";
+async function funcionUsuarios(body) {
+  const llamar = () => supabase.functions.invoke("create-user", { body });
+  const sinSesion = (r) => !!r.error && r.error.context?.status === 401;
+  let res = await llamar();
+  if (sinSesion(res)) {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error || !data?.session) throw new Error(SESION_VENCIDA);
+    res = await llamar();
+    if (sinSesion(res)) throw new Error(SESION_VENCIDA);
+  }
+  return res;
+}
+
 // Crea un usuario real (auth + perfil) llamando a la Edge Function, que
 // valida en el servidor que quien llama es administrador.
 export async function adminCreateUser({ email, password, name, username, role }) {
-  const { data, error } = await supabase.functions.invoke("create-user", {
-    body: { email, password, name, username, role },
-  });
+  const { data, error } = await funcionUsuarios({ email, password, name, username, role });
   if (error) throw await errorDeFuncion(error);
   if (data?.error) throw new Error(data.error);
   return data;
@@ -58,7 +72,7 @@ export async function adminCreateUser({ email, password, name, username, role })
 
 // Correo de un usuario (solo administrador). La contraseña no se puede consultar: se guarda cifrada.
 export async function adminGetUserEmail(userId) {
-  const { data, error } = await supabase.functions.invoke("create-user", { body: { action: "get", userId } });
+  const { data, error } = await funcionUsuarios({ action: "get", userId });
   if (error) throw await errorDeFuncion(error);
   if (data?.error) throw new Error(data.error);
   return data.email || "";
@@ -66,7 +80,7 @@ export async function adminGetUserEmail(userId) {
 
 // Cambia el correo y/o la contraseña de un usuario (solo administrador). Lo que no se envía no se toca.
 export async function adminUpdateUserAuth({ userId, email, password }) {
-  const { data, error } = await supabase.functions.invoke("create-user", { body: { action: "update", userId, email, password } });
+  const { data, error } = await funcionUsuarios({ action: "update", userId, email, password });
   if (error) throw await errorDeFuncion(error);
   if (data?.error) throw new Error(data.error);
   return data;

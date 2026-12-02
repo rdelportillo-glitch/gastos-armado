@@ -6832,7 +6832,7 @@ function UsuariosView({ db, persist, addAudit, reloadAll, session }) {
     setModal({ ...u, email: "", emailOriginal: null, password: "", cargandoEmail: true });
     api.adminGetUserEmail(u.id)
       .then((email) => setModal((m) => (m && m.id === u.id ? { ...m, email, emailOriginal: email, cargandoEmail: false } : m)))
-      .catch((e) => setModal((m) => (m && m.id === u.id ? { ...m, cargandoEmail: false, emailError: `No se pudo leer el correo: ${e.message || e}. Si es la primera vez, falta actualizar la función "create-user" en Supabase.` } : m)));
+      .catch((e) => setModal((m) => (m && m.id === u.id ? { ...m, cargandoEmail: false, emailError: `No se pudo leer el correo: ${e.message || e}${e.message === api.SESION_VENCIDA ? "" : ". Si es la primera vez, falta actualizar la función \"create-user\" en Supabase."}` } : m)));
   };
   const toggle = (u) => persist({ ...db, users: db.users.map((x) => (x.id === u.id ? { ...x, active: !x.active } : x)) });
 
