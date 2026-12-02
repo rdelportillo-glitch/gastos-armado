@@ -2394,6 +2394,61 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
   );
 }
 
+// Insumos que tiene una persona según los registros: lo entregado (Inventario → Entregas, sin anuladas) menos lo que vendió en Ventas. El consumo en los trabajos no se registra.
+function InventarioPersona({ db, techId }) {
+  const [vendidos, setVendidos] = useState(new Map());
+  const [errorVentas, setErrorVentas] = useState("");
+  useEffect(() => {
+    let alive = true;
+    setVendidos(new Map()); setErrorVentas("");
+    inventarioVentas(techId)
+      .then((l) => { if (alive) setVendidos(new Map(l.filter((r) => r.technicianId === techId).map((r) => [`p:${r.productId}`, r.vendido]))); })
+      .catch((e) => { if (alive) setErrorVentas(e.message); });
+    return () => { alive = false; };
+  }, [techId]);
+
+  const keyOf = movementItemKeyFn(db);
+  const porInsumo = new Map();
+  (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.status !== "Anulado" && m.technicianId === techId).forEach((m) => {
+    const k = keyOf(m);
+    const f = porInsumo.get(k) || { key: k, nombre: movementItemLabel(db, m), sub: db.subcategories.find((s) => s.id === m.subcategoryId)?.name || "-", entregado: 0, entregas: 0, ultima: null };
+    f.entregado += m.quantity; f.entregas++;
+    if (!f.ultima || m.date > f.ultima.date) f.ultima = m;
+    porInsumo.set(k, f);
+  });
+  const filas = [...porInsumo.values()].map((f) => { const vendido = vendidos.get(f.key) || 0; return { ...f, vendido, saldo: f.entregado - vendido }; })
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const hayVentas = filas.some((f) => f.vendido > 0);
+
+  return (
+    <div className="amg-card amg-inventario-persona" style={{ padding: 14, marginBottom: 14 }}>
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>Insumos en inventario</div>
+      {errorVentas && <div className="amg-alert warn" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> No se pudo consultar lo vendido ({errorVentas}): el saldo no descuenta las ventas.</div>}
+      {filas.length === 0 ? <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>No tiene entregas de insumos registradas.</div> : (
+        <>
+          <div style={{ overflowX: "auto" }}>
+            <table className="amg-table">
+              <thead><tr><th>Insumo</th><th>Subcategoría</th><th>Entregado</th>{hayVentas && <th>Vendido</th>}<th>En inventario</th><th>Última entrega</th></tr></thead>
+              <tbody>
+                {filas.map((f) => (
+                  <tr key={f.key}>
+                    <td>{f.nombre}</td><td>{f.sub}</td>
+                    <td className="amg-mono">{f.entregado}</td>
+                    {hayVentas && <td className="amg-mono">{f.vendido || "-"}</td>}
+                    <td className="amg-mono" style={{ fontWeight: 700, color: f.saldo > 0 ? undefined : "var(--text-faint)" }}>{f.saldo}</td>
+                    <td><span className="amg-mono">{fmtDate(f.ultima.date)}</span> <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{f.ultima.consecutive || ""} · {f.ultima.quantity} und.{f.entregas > 1 ? ` · ${f.entregas} entregas` : ""}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>En inventario = lo entregado (sin entregas anuladas) menos lo vendido en Ventas. El consumo en los trabajos no se registra, así que no se descuenta.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function TecnicoPerfil({ db, techId, onBack }) {
   const L = useLookups(db);
   const tech = db.technicians.find((t) => t.id === techId);
@@ -2464,6 +2519,8 @@ function TecnicoPerfil({ db, techId, onBack }) {
           </ResponsiveContainer>
         </ChartPanel>
       </div>
+
+      <InventarioPersona key={techId} db={db} techId={techId} />
 
       {herramientas.length > 0 && (
         <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>
