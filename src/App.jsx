@@ -1006,11 +1006,10 @@ const NAV_ITEMS = [
 const NAV_GROUPS = [
   { label: "Resumen", keys: ["reportes", "armadosinforme", "monitoreosdash"] },
   { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma", "auditoriacancel"] },
-  { label: "Armados en almacén", keys: ["armados"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
   { label: "Comercial", keys: ["instalaciontv", "ventas"] },
-  { label: "Operación", keys: ["miruta", "midesempeno", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
+  { label: "Operación", keys: ["miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
   { label: "Inventario", keys: ["inventario", "productos"] },
   { label: "Administración", keys: ["categorias", "maestros", "usuarios", "configuracion"] },
 ];
