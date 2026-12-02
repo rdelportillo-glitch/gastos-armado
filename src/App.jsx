@@ -99,6 +99,7 @@ import { plantillaZonasBarrios, plantillaDistancias, plantillaProductos, plantil
 
 import { supabase } from "./lib/supabaseClient";
 import * as api from "./lib/api";
+import { subirFotoInsumo, urlsFotos, FOTO_ACCEPT } from "./lib/catalogoFotos";
 import * as maestrosApi from "./lib/maestrosApi";
 import { readWorkbook as readMaestroWorkbook, parseZonasBarrios, parseProductos } from "./lib/maestrosParsers";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
@@ -6215,15 +6216,49 @@ function CatalogoProductos({ db, persist, addAudit, session }) {
   };
   const toggle = (p) => persist({ ...db, products: db.products.map((x) => x.id === p.id ? { ...x, active: !x.active } : x) });
 
+  // Fotos de los insumos que aplican para catálogo.
+  const [fotos, setFotos] = useState(new Map());
+  const [subiendo, setSubiendo] = useState("");
+  const [errorFoto, setErrorFoto] = useState("");
+  const [verFoto, setVerFoto] = useState(null); // id del insumo cuya foto se está viendo
+  const rutasFotos = db.products.filter((p) => p.inCatalog && p.photoPath).map((p) => p.photoPath).join("|");
+  useEffect(() => {
+    let alive = true;
+    if (rutasFotos) urlsFotos(rutasFotos.split("|")).then((m) => { if (alive) setFotos(m); }).catch((e) => { if (alive) setErrorFoto(`No se pudieron mostrar las fotos: ${e.message}`); });
+    return () => { alive = false; };
+  }, [rutasFotos]);
+  // Deja la foto (o ninguna) en el insumo y lo registra en auditoría. Se parte del estado más reciente, porque la subida tarda.
+  const ponerFoto = async (p, photoPath) => {
+    const actual = dbRef.current;
+    const ok = await persist(addAudit({ ...actual, products: actual.products.map((x) => (x.id === p.id ? { ...x, photoPath } : x)) },
+      { userId: session.id, action: photoPath ? "Foto de insumo cargada" : "Foto de insumo quitada", record: p.name, oldValue: p.photoPath ? "Con foto" : "Sin foto", newValue: photoPath ? "Con foto" : "Sin foto" }));
+    if (ok === false) setErrorFoto("No se pudo guardar la foto en el insumo. Revisa tu conexión e inténtalo de nuevo.");
+  };
+  const cargarFoto = async (p, file) => {
+    if (!file) return;
+    setErrorFoto(""); setSubiendo(p.id);
+    try { await ponerFoto(p, await subirFotoInsumo(p.id, file)); }
+    catch (e) { setErrorFoto(`No se pudo cargar la foto de «${p.name}»: ${e.message}`); }
+    setSubiendo("");
+  };
+  const botonFoto = (p) => (
+    <label className="amg-btn amg-cargar-foto" style={{ padding: "2px 8px", fontSize: 11.5, cursor: subiendo ? "wait" : "pointer" }}>
+      <Upload size={12} /> {subiendo === p.id ? "Cargando..." : p.photoPath ? "Cambiar foto" : "Cargar foto"}
+      <input type="file" accept={FOTO_ACCEPT} style={{ display: "none" }} disabled={!!subiendo} onChange={(e) => { const file = e.target.files[0]; e.target.value = ""; cargarFoto(p, file); }} />
+    </label>
+  );
+  const fotoDe = verFoto ? db.products.find((p) => p.id === verFoto) : null;
+
   return (
     <div>
+      {errorFoto && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {errorFoto}</div>}
       <div style={{ display: "flex", gap: 8, marginBottom: 12, alignItems: "center", flexWrap: "wrap" }}>
         {canEdit && <button className="amg-btn primary" onClick={() => setModal({})}><Plus size={14} /> Nuevo insumo</button>}
         <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Los insumos que llevan inventario muestran su stock actual. Sus compras y entregas a técnicos se registran en el módulo Inventario.</span>
       </div>
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table">
-          <thead><tr><th>Insumo</th><th>Subcategoría</th><th>Categoría</th><th>Inventario</th>{venta.listo && <th title="Qué le falta a cada insumo para poder venderse en Ventas (pasa el mouse por la etiqueta para ver el detalle)">Venta</th>}<th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Insumo</th><th>Subcategoría</th><th>Categoría</th><th>Inventario</th>{venta.listo && <th title="Qué le falta a cada insumo para poder venderse en Ventas (pasa el mouse por la etiqueta para ver el detalle)">Venta</th>}<th>Foto catálogo</th><th>Estado</th><th></th></tr></thead>
           <tbody>
             {db.products.map((p) => {
               const sub = L.subById[p.subcategoryId];
@@ -6244,6 +6279,18 @@ function CatalogoProductos({ db, persist, addAudit, session }) {
                     ) : "-"}
                   </td>
                   {venta.listo && <td>{ev && <span title={ev.pasos.map((x) => `${x.ok ? "✔" : "✖"} ${x.texto}`).join("\n")}><Badge text={ev.etiqueta} color={ev.color} />{ev.precio !== null && <div className="amg-mono" style={{ fontSize: 11.5, marginTop: 3, color: "var(--text-dim)" }}>{fmtCOPVenta(ev.precio)} · comisión {fmtCOPVenta(ev.comision)}</div>}</span>}</td>}
+                  <td className="amg-foto-catalogo">
+                    {!p.inCatalog ? <span style={{ color: "var(--text-faint)" }}>-</span> : (
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        {p.photoPath && (
+                          <button type="button" className="amg-btn ghost" style={{ padding: 0 }} title="Ver foto" onClick={() => setVerFoto(p.id)}>
+                            {fotos.get(p.photoPath) ? <img src={fotos.get(p.photoPath)} alt={p.name} style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6, display: "block", border: "1px solid var(--border)" }} /> : "Ver foto"}
+                          </button>
+                        )}
+                        {canEdit ? botonFoto(p) : !p.photoPath && <span style={{ color: "var(--text-faint)", fontSize: 12 }}>Sin foto</span>}
+                      </div>
+                    )}
+                  </td>
                   <td><Badge text={p.active ? "Activo" : "Inactivo"} color={p.active ? "green" : "gray"} /></td>
                   <td style={{ display: "flex", gap: 4 }}>
                     {canEdit && <button className="amg-btn ghost" style={{ padding: 4 }} title="Editar" onClick={() => setModal(p)}><Pencil size={13} /></button>}
@@ -6252,10 +6299,16 @@ function CatalogoProductos({ db, persist, addAudit, session }) {
                 </tr>
               );
             })}
-            {db.products.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin insumos en el catálogo.</td></tr>}
+            {db.products.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin insumos en el catálogo.</td></tr>}
           </tbody>
         </table>
       </div>
+      {fotoDe && fotoDe.photoPath && (
+        <Modal title={fotoDe.name} onClose={() => setVerFoto(null)} width={640}
+          footer={<>{canEdit && <button className="amg-btn" style={{ marginRight: "auto" }} disabled={!!subiendo} onClick={() => { setVerFoto(null); ponerFoto(fotoDe, null); }}>Quitar foto</button>}{canEdit && botonFoto(fotoDe)}<button className="amg-btn" onClick={() => setVerFoto(null)}>Cerrar</button></>}>
+          {fotos.get(fotoDe.photoPath) ? <img src={fotos.get(fotoDe.photoPath)} alt={fotoDe.name} style={{ maxWidth: "100%", maxHeight: "65vh", display: "block", margin: "0 auto", borderRadius: 8 }} /> : <div style={{ color: "var(--text-faint)" }}>Cargando foto...</div>}
+        </Modal>
+      )}
       {modal !== null && <ProductoModal data={modal} categories={db.categories} subcategories={db.subcategories} fila={venta.listo && modal.id ? (venta.catalogo.find((c) => c.product_id === modal.id) || null) : null} ventaListo={venta.listo} onSave={save} onClose={() => setModal(null)} />}
     </div>
   );
@@ -6267,6 +6320,7 @@ function ProductoModal({ data, categories, subcategories, fila, ventaListo, forz
   const [f, setF] = useState({
     id: data.id || null, categoryId: currentSub?.categoryId || "", subcategoryId: data.subcategoryId || "",
     name: data.name || "", active: data.active !== false, trackStock: forzarInventario || !!data.trackStock,
+    inCatalog: !!data.inCatalog, photoPath: data.photoPath || null,
   });
   // Venta: si el insumo se vende, a qué precio y con qué comisión por unidad (solo el administrador; también se puede en Ventas → Precios y comisiones).
   const [seVende, setSeVende] = useState(!!(fila && fila.active));
@@ -6306,6 +6360,13 @@ function ProductoModal({ data, categories, subcategories, fila, ventaListo, forz
           )}
         </div>
         <div><label className="amg-label">Nombre del insumo / elemento</label><input className="amg-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+        <div>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
+            <input type="checkbox" className="amg-aplica-catalogo" checked={f.inCatalog} onChange={(e) => setF({ ...f, inCatalog: e.target.checked })} />
+            Aplica para catálogo
+          </label>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Con la marca se le puede cargar una foto desde la lista de insumos (columna «Foto catálogo»).</div>
+        </div>
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
           <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
             <input type="checkbox" checked={f.trackStock} disabled={seVende || forzarInventario} title={forzarInventario ? "Un insumo que se crea desde una compra siempre controla inventario" : seVende ? "Un insumo que se vende necesita controlar inventario" : undefined} onChange={(e) => setF({ ...f, trackStock: e.target.checked })} />
