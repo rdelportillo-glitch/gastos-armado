@@ -757,7 +757,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const conDesc = vis.filter((a) => a.aplica_descuento);
   const motivos = G.contarMotivos(vis);
-  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "" }; };
+  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "" }; };
   return (
     <div>
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudieron leer las auditorías ({error}). Falta correr los SQL sql/80 y sql/81 en Supabase.</div>}
@@ -893,7 +893,7 @@ function GuionAuditoria({ saludo, resultado, onResultado, inicial }) {
             <div style={{ marginTop: 8 }}>
               {rama.preguntas.length > 0 && <><div style={{ fontWeight: 600 }}>3 · Siga preguntando</div>
                 <ul style={{ margin: "4px 0 6px", paddingLeft: 18 }}>{rama.preguntas.map((p) => <li key={p}>{p}</li>)}</ul></>}
-              {rama.aviso && <div className="amg-alert warn amg-aviso-guion" style={{ display: "block", marginBottom: 6 }}><b>Infórmele al cliente:</b> {rama.aviso}</div>}
+              {rama.aviso && <div className="amg-alert warn amg-aviso-guion" style={{ display: "block", marginBottom: 6 }}><b>Coméntele al cliente:</b> {rama.aviso}</div>}
               {rama.cierre && <div style={{ marginBottom: 6 }}><b>Despedida:</b> {rama.cierre}</div>}
               <div style={{ fontSize: 12, color: "var(--accent)" }}>{rama.anote}</div>
             </div>
@@ -918,7 +918,16 @@ function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecni
   const [busy, setBusy] = useState(false);
   const telefonos = [...new Set((String(o.telefonos || "").match(/\d{7,}/g) || []))];
   useEffect(() => { setError(""); }, [resultado, descuento, valor]); // el aviso se quita al corregir el campo
-  const elegirDescuento = (v) => { setDescuento(v); if (v === "si" && !valor && Number(o.valor_total) > 0) setValor(String(Number(o.valor_total))); };
+  // El descuento al técnico es fijo: lo que se envía a Biver por ese servicio (lib/tv/tvCobro). Solo se escribe a mano si el servicio no tiene uno de los dos precios.
+  const fijo = valorBiver(o);
+  // Una auditoría que ya tenía descuento conserva su valor; al quitarlo y volverlo a poner toma el valor fijo.
+  const [conservaValor, setConservaValor] = useState(!!(a && a.aplica_descuento && Number(a.valor) > 0));
+  const elegirDescuento = (v) => {
+    setDescuento(v);
+    if (v !== "si") setConservaValor(false);
+    else if (!conservaValor && fijo !== null) setValor(String(fijo));
+  };
+  const bloqueado = fijo !== null || conservaValor;
   const guardar = async () => {
     setError("");
     if (!resultado && !deMonitoreo) { setError("Elige el resultado de la llamada."); return; }
@@ -956,8 +965,17 @@ function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecni
         <div><label className="amg-label">¿Aplica descuento? *</label>
           <select className="amg-select" value={descuento} disabled={!canEdit} onChange={(e) => elegirDescuento(e.target.value)}><option value="">Seleccionar...</option><option value="si">Sí aplica</option><option value="no">No aplica</option></select></div>
         <div><label className="amg-label">Valor del descuento{descuento === "si" ? " *" : ""}</label>
-          <input type="number" min="0" className="amg-input" value={descuento === "si" ? valor : ""} disabled={!canEdit || descuento !== "si"} placeholder={descuento === "si" ? "" : "solo si aplica"} onChange={(e) => setValor(e.target.value)} /></div>
+          <input type="number" min="0" className="amg-input amg-valor-descuento" value={descuento === "si" ? valor : ""} disabled={!canEdit || descuento !== "si" || bloqueado} placeholder={descuento === "si" ? "" : "solo si aplica"} onChange={(e) => setValor(e.target.value)} /></div>
       </div>
+      {descuento === "si" && (
+        <div className="amg-nota-descuento" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: -4, marginBottom: 10 }}>
+          {conservaValor && Number(valor) !== fijo
+            ? `Valor guardado antes.${fijo !== null ? ` Para dejar el valor fijo (${T.fmtCOP(fijo)}), cambie a «No aplica» y vuelva a «Sí aplica».` : ""}`
+            : fijo !== null
+              ? `Valor fijo: lo que se envía a Biver por este servicio${o.descuento_cliente ? " (con descuento al cliente)" : ""}.`
+              : "Este servicio no tiene uno de los dos precios: escriba el valor."}
+        </div>
+      )}
       <label className="amg-label">Comentarios</label>
       <textarea className="amg-textarea" rows={3} value={comentarios} disabled={!canEdit} onChange={(e) => setComentarios(e.target.value)} placeholder="Lo que dijo el cliente, quién atendió la llamada..." />
       {a && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Última auditoría: {a.auditado_por_nombre || "-"} · {fmtHora(a.auditado_at)}</div>}

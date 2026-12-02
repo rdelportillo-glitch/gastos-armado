@@ -54,7 +54,7 @@ export const RAMAS = [
       "¿Qué tendríamos que mejorar para que lo haga con nosotros?",
       "(Si está pendiente) Con gusto le podemos ayudar a programarlo, ¿quiere que lo contactemos?",
     ],
-    aviso: "Le informamos que cualquier daño o novedad que se presente con el televisor o con el producto es responsabilidad directa de quien instaló el televisor. Biver no tiene responsabilidad.",
+    aviso: "Solo para que lo tenga presente: cuando la instalación del televisor la hace alguien distinto a nuestro equipo, cualquier novedad con el televisor o el producto se debe revisar directamente con esa persona, ya que Biver no podría responder por ese trabajo.",
     cierre: "Muchas gracias por su opinión, nos ayuda a mejorar. Que tenga un buen día.",
     anote: "Elija el motivo y escriba en Comentarios lo que dijo el cliente.",
   },
