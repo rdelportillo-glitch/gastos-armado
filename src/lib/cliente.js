@@ -2,6 +2,7 @@
 //  · El documento del cliente viene de la base de Jamar (columna CLIENTE → asig.clienteId de cada servicio) y de lo que el técnico escribe en cada venta (sales.doc_number).
 //  · Las ofertas de Instalación de TV no guardan documento: se ligan por el número de servicio.
 //  · Los resultados de los servicios cerrados salen del histórico de asignación (sin los registros anulados); lo que aún está en Carga o en Asignación, del registro de servicio.
+import { valorACobrar } from "./tv/tvCobro";
 import { supabase } from "./supabaseClient";
 import { cargarVentas } from "./ventas";
 
@@ -77,7 +78,7 @@ export async function buscarCliente(documento, services, technicians = []) {
 
   // 4) Instalaciones de TV del cliente (por número de servicio)
   const tv = tvRows.map((o) => ({
-    id: o.id, servicio: o.servicio, fecha: o.fecha_prog || "", estado: o.estado, ejecucion: o.ejecucion || "", pulgadas: o.pulgadas, productos: o.productos || "", valorTotal: o.valor_total, valorCobrado: o.valor_cobrado,
+    id: o.id, servicio: o.servicio, fecha: o.fecha_prog || "", estado: o.estado, ejecucion: o.ejecucion || "", pulgadas: o.pulgadas, productos: o.productos || "", valorTotal: o.valor_total ? valorACobrar(o) : o.valor_total, valorCobrado: o.valor_cobrado,
     forma: o.cobro_metodo || o.forma_pago || "", objecion: o.objecion || "", tecnico: (techById[o.tecnico_id] && techById[o.tecnico_id].name) || "", intentos: o.intentos || 0, telefonos: o.telefonos || "",
   })).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 
