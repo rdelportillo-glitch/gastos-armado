@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Check, AlertTriangle, Download, RotateCcw, Phone, MessageCircle } from "lucide-react";
 import * as A from "./lib/auditoriaCancelacion";
+import * as G from "./lib/guionCancelacion";
+import GuionLlamada from "./GuionLlamada";
 import { soloBiver } from "./lib/cierreExtreme";
 import { numerosDeTelefono, urlLlamada, urlWsp, telefonoWsp } from "./lib/whatsapp";
 
@@ -24,8 +26,9 @@ const cuando = (iso) => { try { return new Date(iso).toLocaleString("es-CO", { d
 export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   const canEdit = session.role === "admin" || session.role === "operador";
   const hoy = ui.todayISO();
-  const [desde, setDesde] = useState(restarDias(hoy, 7));
+  const [desde, setDesde] = useState(hoy); // abre en el día de hoy; los botones traen días anteriores
   const [hasta, setHasta] = useState(hoy);
+  const rango = (d, h) => { setDesde(d); setHasta(h); };
   const [filas, setFilas] = useState([]);
   const [auditorias, setAuditorias] = useState([]);
   const [clientes, setClientes] = useState(new Map());
@@ -108,6 +111,9 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
       <div className="amg-card" style={{ padding: 12, marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label className="amg-label" style={{ margin: 0 }}>Cerrados desde</label><input type="date" className="amg-input" style={{ width: 150 }} value={desde} onChange={(e) => setDesde(e.target.value)} />
         <label className="amg-label" style={{ margin: 0 }}>hasta</label><input type="date" className="amg-input" style={{ width: 150 }} value={hasta} onChange={(e) => setHasta(e.target.value)} />
+        <button className="amg-btn" onClick={() => rango(hoy, hoy)}>Hoy</button>
+        <button className="amg-btn" onClick={() => rango(restarDias(hoy, 1), restarDias(hoy, 1))}>Ayer</button>
+        <button className="amg-btn" onClick={() => rango(restarDias(hoy, 7), hoy)}>Últimos 7 días</button>
         {sel("tecnico", "Todos los técnicos", unicos("tecnico"))}
         {sel("depto", "Todos los departamentos", unicos("departamento"), 220)}
         {sel("coord", "Todos los coordinadores", unicos("coordinador"), 210)}
@@ -166,13 +172,13 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
                 <td>{canEdit && <button className={g.est.ultima && g.est.estado !== "No contesta" ? "amg-btn" : "amg-btn primary"} style={{ padding: "3px 10px", fontSize: 12 }} disabled={!!errorAud} onClick={() => { setMsg(""); setModal(g); }}>{g.est.estado === "Por llamar" ? "Auditar" : g.est.estado === "No contesta" ? "Volver a llamar" : "Corregir"}</button>}</td>
               </tr>
             ))}
-            {!cargando && lista.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay servicios cancelados por cliente con estos filtros. Salen del reporte de Extreme que se carga en Carga.</td></tr>}
+            {!cargando && lista.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay servicios cancelados por cliente con estos filtros. Salen del reporte de Extreme que se carga en Carga. Para ver días anteriores usa «Ayer» o «Últimos 7 días».</td></tr>}
           </tbody>
         </table>
         {lista.length > 300 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 300; usa los filtros. El CSV trae todos.</div>}
       </div>
 
-      {modal && <AuditarModal g={modal} ui={ui} onClose={() => setModal(null)} onSaved={async (texto) => { setModal(null); setMsg(texto); await leerAuditorias(); if (onGuardado) onGuardado(); }} />}
+      {modal && <AuditarModal g={modal} agente={session.name} ui={ui}onClose={() => setModal(null)} onSaved={async (texto) => { setModal(null); setMsg(texto); await leerAuditorias(); if (onGuardado) onGuardado(); }} />}
     </div>
   );
 }
@@ -192,7 +198,7 @@ function Telefonos({ texto }) {
   );
 }
 
-function AuditarModal({ g, ui, onClose, onSaved }) {
+function AuditarModal({ g, agente, ui, onClose, onSaved }) {
   const [resultado, setResultado] = useState("");
   const [nota, setNota] = useState("");
   const [busy, setBusy] = useState(false);
@@ -221,6 +227,8 @@ function AuditarModal({ g, ui, onClose, onSaved }) {
       {g.est.historial.length > 0 && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginBottom: 10 }}>
         {g.est.historial.map((h) => <div key={h.id}>{cuando(h.created_at)} · {h.created_by_name || "-"} · <b>{h.resultado}</b>{h.nota ? ` — ${h.nota}` : ""}</div>)}
       </div>}
+      <GuionLlamada ramas={G.RAMAS} tono={G.TONO} saludo={G.saludo({ cliente: g.cliente, agente, productos: g.productos.filter((x) => !/^\d+$/.test(x)).join(", "), fecha: ui.fmtDate(g.dia) })}
+        resultado={resultado} onResultado={setResultado} inicial={g.est.estado === "Por llamar" || g.est.estado === "No contesta"} />
       <label className="amg-label">¿Qué respondió el cliente? *</label>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
         {OPCIONES.map((o) => <label key={o.valor} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}><input type="radio" name="resultado-auditoria" checked={resultado === o.valor} onChange={() => setResultado(o.valor)} /> {o.texto}</label>)}

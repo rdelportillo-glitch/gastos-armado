@@ -3,6 +3,7 @@ import { BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Toolti
 import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } from "lucide-react";
 import * as C from "./lib/tv/cartaDescuento";
 import * as G from "./lib/tv/guionAuditoria";
+import GuionLlamada from "./GuionLlamada";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import ExportMenu from "./ExportMenu";
 import { clasificarOtra } from "./lib/tv/objeciones";
@@ -870,40 +871,6 @@ function ComentarioAuditoria({ texto, max }) {
   );
 }
 
-// Guion de la llamada: seguimiento del servicio (no se presenta como auditoría). Elegir lo que responde el cliente marca el resultado.
-function GuionAuditoria({ saludo, resultado, onResultado, inicial }) {
-  const [abierto, setAbierto] = useState(inicial);
-  const rama = G.RAMAS.find((r) => r.resultado === resultado);
-  return (
-    <div className="amg-guion-aud" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, marginBottom: 14, fontSize: 13, lineHeight: 1.6, background: "var(--panel-2)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <b>Guion de la llamada</b>
-        <button type="button" className="amg-btn ghost" style={{ padding: "1px 8px", fontSize: 11.5 }} onClick={() => setAbierto(!abierto)}>{abierto ? "Ocultar" : "Mostrar"}</button>
-      </div>
-      {abierto && (
-        <>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 8 }}>Es una llamada para saber cómo le fue: no diga que es una auditoría, no acuse al técnico ni mencione descuentos.</div>
-          <div style={{ fontWeight: 600 }}>1 · Saludo</div>
-          <div style={{ marginBottom: 8 }}>{saludo}</div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>2 · ¿Qué responde el cliente?</div>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {G.RAMAS.map((r) => <button type="button" key={r.resultado} className={`amg-btn ${resultado === r.resultado ? "primary" : ""}`} style={{ padding: "3px 10px", fontSize: 12 }} title={`Resultado: ${r.resultado}`} onClick={() => onResultado(r.resultado)}>{r.boton}</button>)}
-          </div>
-          {rama && (
-            <div style={{ marginTop: 8 }}>
-              {rama.preguntas.length > 0 && <><div style={{ fontWeight: 600 }}>3 · Siga preguntando</div>
-                <ul style={{ margin: "4px 0 6px", paddingLeft: 18 }}>{rama.preguntas.map((p) => <li key={p}>{p}</li>)}</ul></>}
-              {rama.aviso && <div className="amg-alert warn amg-aviso-guion" style={{ display: "block", marginBottom: 6 }}><b>Coméntele al cliente:</b> {rama.aviso}</div>}
-              {rama.cierre && <div style={{ marginBottom: 6 }}><b>Despedida:</b> {rama.cierre}</div>}
-              <div style={{ fontSize: 12, color: "var(--accent)" }}>{rama.anote}</div>
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 // Auditoría de una instalación no realizada: llamar al cliente y registrar si el técnico la hizo por aparte, si aplica descuento, el valor y comentarios.
 function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecnicoId, canEdit, ui, onClose, onSaved }) {
   const deMonitoreo = !!(a && a.monitoreo_id); // copiada de un monitoreo: el resultado de la llamada es opcional
@@ -949,7 +916,7 @@ function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecni
         </div>
       </div>
       {deMonitoreo && <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Copiada del monitoreo <b>{a.monitoreo_no}</b>.</div>}
-      {canEdit && <GuionAuditoria saludo={G.saludo({ cliente: o.cliente, agente: session && session.name, fecha: o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "" })} resultado={resultado} onResultado={setResultado} inicial={!a || a.resultado === "No contesta"} />}
+      {canEdit && <GuionLlamada ramas={G.RAMAS} tono="Es una llamada para saber cómo le fue: no diga que es una auditoría, no acuse al técnico ni mencione descuentos." saludo={G.saludo({ cliente: o.cliente, agente: session && session.name, fecha: o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "" })} resultado={resultado} onResultado={setResultado} inicial={!a || a.resultado === "No contesta"} />}
       <label className="amg-label">Resultado de la llamada al cliente{deMonitoreo ? "" : " *"}</label>
       <select className="amg-select" value={resultado} disabled={!canEdit} onChange={(e) => setResultado(e.target.value)} style={{ marginBottom: 10 }}><option value="">Seleccionar...</option>{T.RESULTADOS_AUDITORIA.map((r) => <option key={r}>{r}</option>)}</select>
       {noTomo && (
