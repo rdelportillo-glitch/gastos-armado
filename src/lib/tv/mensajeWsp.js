@@ -1,0 +1,49 @@
+// Mensajes de WhatsApp al cliente desde la gestión de llamada de Instalación de TV. El administrador los ajusta en Maestros → Instalación de TV.
+// {cliente}, {valor}, {fecha} y {catalogo} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
+// (Los asteriscos son negrita en WhatsApp. Sin emojis: por enlace a veces llegan dañados.)
+
+export const MENSAJES_WSP_DEFAULT = {
+  "Aceptó": `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
+
+*¡Muchas gracias por aceptar nuestro servicio de instalación de televisor!* Su TV quedará instalado el mismo día de su armado, en una sola visita.
+
+*Fecha del servicio:* {fecha}
+*Valor de la instalación:* {valor}
+
+Le adjuntamos *nuestro catálogo*, por si está interesado en algún producto o servicio adicional: {catalogo}
+
+Estamos para servirle. WhatsApp Biver: 324 682 8218`,
+  Indeciso: `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
+
+Gracias por su interés en nuestro servicio de instalación de televisor. Cuando nuestro técnico esté en su casa puede resolver sus dudas y decidir con tranquilidad.
+
+*Fecha del servicio:* {fecha}
+*Valor de la instalación:* {valor}
+
+Mientras tanto le adjuntamos *nuestro catálogo* de productos y servicios: {catalogo}
+
+Estamos para servirle. WhatsApp Biver: 324 682 8218`,
+  "No aceptó": `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
+
+Gracias por atender nuestra llamada. *Si cambia de opinión* sobre la instalación de su televisor, puede contactarnos cuando guste y con gusto le ayudamos.
+
+Le adjuntamos *nuestro catálogo*, por si le interesa algún producto o servicio para su hogar: {catalogo}
+
+¡Que tenga un excelente día! WhatsApp Biver: 324 682 8218`,
+};
+
+// "MIGUEL ANGEL FERREIRA" → "Miguel Angel Ferreira"
+export const nombreCliente = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+
+// datos: { cliente, valor, fecha, catalogo } (textos ya formateados).
+export function mensajeCliente(plantilla, datos) {
+  const valores = { ...datos, cliente: nombreCliente(datos.cliente) };
+  return String(plantilla || "")
+    .split("\n")
+    .filter((linea) => ![...linea.matchAll(/\{(valor|fecha|catalogo)\}/g)].some((m) => !valores[m[1]]))
+    .join("\n")
+    .replace(/\{(cliente|valor|fecha|catalogo)\}/g, (_, k) => valores[k] || "")
+    .replace(/Hola ,/, "Hola,")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
