@@ -24,7 +24,7 @@ export const TV_CONFIG_DEFAULT = {
   maxIntentos: 3, horasRellamada: 2,
   // Objetivos sugeridos (el administrador los ajusta en Maestros → Instalación de TV). Se muestran con su % de avance en la agenda y el dashboard.
   //   contactabilidad: clientes contactados ÷ clientes llamados · concrecion: instalaciones realizadas ÷ clientes contactados
-  //   recaudoMes: dinero a recaudar por instalaciones en un mes (en rangos distintos se prorratea por días)
+  //   recaudoMes: dinero que debe ingresar a Biver por instalaciones en un mes (se compara con el valor enviado a Biver; en rangos distintos se prorratea por días)
   //   concrecion: (aceptaron + indecisos) ÷ total de gestiones · cobro: lo cobrado ÷ lo programado (en Ejecución y cobro)
   objetivos: { contactabilidad: 70, concrecion: 40, cobro: 90, recaudoMes: 3000000 },
   // Panel de TV, centros de entretenimiento y mesa flotante entran a la agenda; "Mesa De Tv" no.
