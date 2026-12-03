@@ -316,7 +316,7 @@ export async function registrarEjecucion({ offer, datos, session, soloTecnico = 
     valor_facturado: realizada ? (datos.valorFacturado === "" || datos.valorFacturado === null || datos.valorFacturado === undefined ? null : Number(datos.valorFacturado)) : null,
     cobro_metodo: realizada ? (datos.cobroMetodo || null) : null,
     comprobante_ok: realizada && datos.cobroMetodo === "Transferencia" ? !!datos.comprobanteOk : false,
-    comprobante_ref: realizada && datos.cobroMetodo === "Transferencia" ? (datos.comprobanteRef || null) : null,
+    comprobante_ref: realizada ? (datos.comprobanteRef || null) : null,
     efectivo_entregado: realizada && datos.cobroMetodo === "Efectivo" ? !!datos.efectivoEntregado : false,
     efectivo_entregado_at: realizada && datos.cobroMetodo === "Efectivo" && datos.efectivoEntregado ? ((offer.efectivo_entregado && offer.efectivo_entregado_at) || now) : null,
     reclamo: datos.reclamo ? datos.reclamo : null, ejecucion_nota: datos.nota ? datos.nota : null,
