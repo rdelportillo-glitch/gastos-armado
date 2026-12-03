@@ -52,6 +52,7 @@ import ReporteProductividad from "./ReporteProductividad";
 import ReporteDimensionamiento from "./ReporteDimensionamiento";
 import ReporteDiferenciaTiempos from "./ReporteDiferenciaTiempos";
 import ReporteDimensionamientoMinutos from "./ReporteDimensionamientoMinutos";
+import ReportePerfilCarga from "./ReportePerfilCarga";
 import * as Prod from "./lib/productividad";
 import { tiempoJamarDe, tiempoJamarTotal } from "./lib/tiempoJamar";
 import ReporteTecnicoIntegral from "./ReporteTecnicoIntegral";
@@ -7118,6 +7119,7 @@ function Reportes({ db, session }) {
     dimensionamiento: { title: "Dimensionamiento (Tiempo Jamar ÷ 420 = técnicos necesarios, frente a los técnicos solicitados por departamento)", custom: true },
     dimensionamientoMin: { title: "Dimensionamiento en minutos (carga, dimensionamiento solicitado y capacidad Biver con técnicos activos, por departamento y en técnicos)", custom: true },
     diferenciaTiempos: { title: "Diferencia de tiempos (productos con tiempo inferior en Jamar frente al maestro de Biver, por línea, sublínea y producto)", custom: true },
+    perfilCarga: { title: "Composición de carga por perfil (Maestro o Aprendiz, por departamento, día, tendencia y producto)", custom: true },
     tecnicoIntegral: { title: "Técnico integral (cierre en línea, garantías, concreción de TV, quejas y CSAT)", custom: true },
     picoplaca: { title: "Pico y placa por día (quién y si tuvo ruta)", custom: true },
     avanceAuditoria: { title: "Cumplimiento (avance de auditoría)", custom: true },
@@ -7156,6 +7158,7 @@ function Reportes({ db, session }) {
       {rep && active === "dimensionamiento" && <ReporteDimensionamiento db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "diferenciaTiempos" && <ReporteDiferenciaTiempos db={db} ui={ASIGNACION_UI} />}
       {rep && active === "dimensionamientoMin" && <ReporteDimensionamientoMinutos db={db} ui={ASIGNACION_UI} />}
+      {rep && active === "perfilCarga" && <ReportePerfilCarga db={db} ui={ASIGNACION_UI} />}
       {rep && active === "tecnicoIntegral" && <ReporteTecnicoIntegral db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "picoplaca" && <ReportePicoPlaca db={db} />}
       {rep && active === "avanceAuditoria" && <ReporteAvanceAuditoria db={db} />}
