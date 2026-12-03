@@ -24,6 +24,7 @@ export const huellasDe = (hashes) => new Map((hashes || []).map((h) => [h.path, 
 export const instalacionDe = (o, huellas) => ({
   id: o.id, fecha: o.fecha_prog, tecnicoId: o.sin_tecnico ? null : o.tecnico_id,
   huella: (huellas && huellas.get(o.soporte_pago_path)) || null,
+  nomina: [o.ejecucion_nota, o.comprobante_ref].some(esNomina),
   valor: Number(o.valor_facturado) > 0 ? Number(o.valor_facturado) : valorBiver(o) || 0,
   referencia: o.comprobante_ref || null, oferta: o,
 });

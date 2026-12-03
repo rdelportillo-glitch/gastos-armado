@@ -7,7 +7,9 @@
 //   1) misma referencia del comprobante y valor igual a la instalación (o a la suma de las que llevan esa referencia);
 //   2) instalaciones con el mismo comprobante (referencia o foto) cuya suma es la transferencia;
 //   3) mismo técnico, mismo valor y fecha de la transferencia entre 1 día antes y 7 días después del servicio;
-//   4) mismo técnico y fecha, y una única combinación de 2 o 3 instalaciones que suma la transferencia.
+//   4) mismo técnico y fecha, y una única combinación de 2 o 3 instalaciones que suma la transferencia;
+//   5) dos transferencias del técnico que juntas suman una instalación, si no hay otra pareja posible.
+// Las instalaciones que se descontaron por nómina quedan de últimas y no entran en las sumas (4 y 5).
 // Si la transferencia y la instalación tienen referencias distintas, no se cruzan solas. Todo lo demás queda para revisión manual.
 
 export const DIAS_ANTES = 1;
@@ -154,7 +156,7 @@ export function revisarCompartido(items, grupoDe, porNomina = () => false) {
   };
 }
 
-// transferencias: { id, fecha, valor, referencia, tecnicoId }; instalaciones: { id, fecha, valor, referencia, tecnicoId, huella }.
+// transferencias: { id, fecha, valor, referencia, tecnicoId }; instalaciones: { id, fecha, valor, referencia, tecnicoId, huella, nomina }.
 // Solo se pasan las que aún no están conciliadas. Devuelve los pares { transferenciaId, offerId } que no dejan dudas.
 // vetados: pares "transferenciaId|offerId" que alguien deshizo (no se vuelven a cruzar solos).
 export function cruzar(transferencias, instalaciones, vetados = new Set()) {
@@ -189,13 +191,13 @@ export function cruzar(transferencias, instalaciones, vetados = new Set()) {
       candidatos.push({ t, i, d: diasEntre(i.fecha, t.fecha) });
     });
   });
-  candidatos.sort((a, b) => (a.d < 0) - (b.d < 0) || Math.abs(a.d) - Math.abs(b.d) || String(a.i.fecha).localeCompare(String(b.i.fecha)) || String(a.t.fecha).localeCompare(String(b.t.fecha)));
+  candidatos.sort((a, b) => !!a.i.nomina - !!b.i.nomina || (a.d < 0) - (b.d < 0) || Math.abs(a.d) - Math.abs(b.d) || String(a.i.fecha).localeCompare(String(b.i.fecha)) || String(a.t.fecha).localeCompare(String(b.t.fecha)));
   candidatos.forEach(({ t, i }) => { if (!usadasT.has(t.id) && !usadasI.has(i.id)) unir(t, i); });
 
   // 4) Un pago por 2 o 3 instalaciones sin comprobante repetido: solo si no hay otra combinación posible.
   [...transferencias].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).forEach((t) => {
     if (usadasT.has(t.id) || !t.tecnicoId) return;
-    const libres = instalaciones.filter((i) => !usadasI.has(i.id) && i.tecnicoId === t.tecnicoId && Number(i.valor) > 0 && enVentana(t, i) && refCompatible(t, i) && !vetado(t, i));
+    const libres = instalaciones.filter((i) => !usadasI.has(i.id) && !i.nomina && i.tecnicoId === t.tecnicoId && Number(i.valor) > 0 && enVentana(t, i) && refCompatible(t, i) && !vetado(t, i));
     const combos = [];
     libres.forEach((a, x) => libres.slice(x + 1).forEach((b, y) => {
       if (sumar([a, b]) === Number(t.valor)) combos.push([a, b]);
@@ -207,6 +209,23 @@ export function cruzar(transferencias, instalaciones, vetados = new Set()) {
     const elegibles = mismoDia.length ? mismoDia : validas;
     if (elegibles.length === 1) elegibles[0].forEach((i) => unir(t, i));
   });
+
+  // 5) Dos pagos por una instalación (el técnico completó el valor en una segunda transferencia).
+  const parejas = [];
+  instalaciones.forEach((i) => {
+    if (usadasI.has(i.id) || i.nomina || !i.tecnicoId) return;
+    const libres = transferencias.filter((t) => !usadasT.has(t.id) && t.tecnicoId === i.tecnicoId && Number(t.valor) < Number(i.valor) && enVentana(t, i) && !vetado(t, i));
+    const combos = [];
+    libres.forEach((a, x) => libres.slice(x + 1).forEach((b) => {
+      // La instalación guarda una sola referencia: basta con que no contradiga a los dos pagos.
+      if (sumar([a, b]) === Number(i.valor) && Math.abs(diasEntre(a.fecha, b.fecha)) <= 3 && (refCompatible(a, i) || refCompatible(b, i))) combos.push([a, b]);
+    }));
+    const mismoDia = combos.filter(([a, b]) => a.fecha === b.fecha);
+    const elegibles = mismoDia.length ? mismoDia : combos;
+    if (elegibles.length === 1) parejas.push({ i, ts: elegibles[0], d: Math.max(...elegibles[0].map((t) => Math.abs(diasEntre(i.fecha, t.fecha)))) });
+  });
+  parejas.sort((a, b) => a.d - b.d || String(a.i.fecha).localeCompare(String(b.i.fecha)));
+  parejas.forEach(({ i, ts }) => { if (!usadasI.has(i.id) && ts.every((t) => !usadasT.has(t.id))) ts.forEach((t) => unir(t, i)); });
   return pares;
 }
 
