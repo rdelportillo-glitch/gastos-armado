@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { Check, AlertTriangle, Download, RotateCcw, Phone, MessageCircle, Undo2 } from "lucide-react";
+import { Check, AlertTriangle, Download, RotateCcw, Phone, MessageCircle, Undo2, Upload } from "lucide-react";
 import * as P from "./lib/preventiva";
 import { urlLlamada, urlWsp, telefonoWsp } from "./lib/whatsapp";
+import { esDeJamar } from "./lib/confirmacionJamar";
+import ImportarConfirmaciones from "./ImportarConfirmaciones";
 
 /* ============================================================================
    GESTIÓN PREVENTIVA · llamar a los clientes para confirmar su cita del día siguiente
@@ -25,6 +27,9 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
   const [msg, setMsg] = useState("");
   const [modal, setModal] = useState(null); // { g, resultado }
   const [f, setF] = useState({ q: "", tecnico: "", depto: "", ciudad: "", estado: "" });
+  const [cargarJamar, setCargarJamar] = useState(false);
+  const [ocultarJamar, setOcultarJamar] = useState(true); // quien ya confirmó con Jamar no hay que llamarlo
+  const confirmoConJamar = (est) => est.estado === "Confirmado" && esDeJamar(est.ultima);
 
   const recargar = useCallback(async () => {
     setLoading(true);
@@ -45,12 +50,15 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
 
   const filas = useMemo(() => lista.map((g) => ({ g, est: P.estadoDe(porServicio.get(g.servicio)), tec: nombreTec(g) })).filter(({ g, est, tec }) => {
     const q = f.q.trim().toLowerCase();
+    // Al buscar o filtrar por estado se muestran también, para poder encontrarlos.
+    if (ocultarJamar && !q && !f.estado && confirmoConJamar(est)) return false;
     return (!q || `${g.servicio} ${g.cliente} ${g.telefonoTxt} ${g.ciudad} ${tec} ${(g.tipoArmado || []).join(" ")}`.toLowerCase().includes(q))
       && (!f.tecnico || (f.tecnico === "__sin" ? !tec : tec === f.tecnico)) && (!f.depto || g.departamento === f.depto) && (!f.ciudad || g.ciudad === f.ciudad) && (!f.estado || est.estado === f.estado);
-  }).sort((a, b) => (a.tec || "~").localeCompare(b.tec || "~", "es") || (a.g.rutaOrden ?? 999) - (b.g.rutaOrden ?? 999) || String(a.g.servicio).localeCompare(String(b.g.servicio))), [lista, porServicio, f, techById]);
+  }).sort((a, b) => (a.tec || "~").localeCompare(b.tec || "~", "es") || (a.g.rutaOrden ?? 999) - (b.g.rutaOrden ?? 999) || String(a.g.servicio).localeCompare(String(b.g.servicio))), [lista, porServicio, f, techById, ocultarJamar]);
 
   const conteo = useMemo(() => { const c = { "Por llamar": 0, Confirmado: 0, "No contesta": 0, Cancela: 0, "Cliente arma": 0, Reprogramado: 0 };
     lista.forEach((g) => { const e = P.estadoDe(porServicio.get(g.servicio)).estado; c[e] = (c[e] || 0) + 1; }); return c; }, [lista, porServicio]);
+  const porJamar = useMemo(() => lista.filter((g) => confirmoConJamar(P.estadoDe(porServicio.get(g.servicio)))).length, [lista, porServicio]);
   const tecnicos = useMemo(() => [...new Set(lista.map((g) => nombreTec(g)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [lista, techById]);
   const deptos = useMemo(() => [...new Set(lista.map((g) => g.departamento).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [lista]);
   // Municipios de la lista (si hay un departamento elegido, solo los de ese departamento).
@@ -107,7 +115,7 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Servicios por gestionar" value={lista.length} sub={`para el ${ui.fmtDate(fecha)}`} accent />
         <ui.StatCard label="Por llamar" value={conteo["Por llamar"]} sub={lista.length ? `${Math.round((conteo["Por llamar"] / lista.length) * 100)}% pendiente` : ""} />
-        <ui.StatCard label="Confirmados" value={conteo.Confirmado} />
+        <ui.StatCard label="Confirmados" value={conteo.Confirmado} sub={porJamar ? `${porJamar} con Jamar` : ""} />
         <ui.StatCard label="No contestan" value={conteo["No contesta"]} />
         <ui.StatCard label="Cliente cancela" value={conteo.Cancela} />
         <ui.StatCard label="Cliente arma" value={conteo["Cliente arma"]} />
@@ -123,6 +131,8 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
         <select className="amg-select" style={{ width: 160 }} value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}><option value="">Todo estado</option>{["Por llamar", ...P.RESULTADOS].filter((x) => x !== "Reprogramado" || conteo.Reprogramado > 0).map((x) => <option key={x}>{x}</option>)}</select>
         <button className="amg-btn" onClick={recargar} disabled={loading}><RotateCcw size={13} /> {loading ? "Actualizando..." : "Actualizar"}</button>
         <button className="amg-btn" onClick={exportar}><Download size={14} /> Exportar CSV</button>
+        {canEdit && <button className="amg-btn amg-cargar-jamar" onClick={() => setCargarJamar(true)}><Upload size={14} /> Cargar confirmaciones de Jamar</button>}
+        {porJamar > 0 && <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" className="amg-ocultar-jamar" checked={ocultarJamar} onChange={(e) => setOcultarJamar(e.target.checked)} /> Ocultar los {porJamar} que ya confirmaron con Jamar</label>}
       </div>
       {excluidosTv > 0 && <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>{excluidosTv} servicio(s) con TV no aparecen aquí: se gestionan en Instalación de TV.</div>}
 
@@ -175,6 +185,7 @@ export default function GestionPreventivaModule({ db, session, persist, addAudit
       </div>
       <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-faint)" }}>{filas.length} servicio(s). Cancela y Cliente arma sacan el servicio de la asignación (queda cancelado en Carga con la causal PREVENTIVA) y avisan a quienes asignan. Se actualiza solo cada 30 segundos.</div>
 
+      {cargarJamar && <ImportarConfirmaciones ui={ui} db={db} persist={persist} addAudit={addAudit} session={session} onClose={() => setCargarJamar(false)} onListo={(d) => { if (d === fecha) recargar(); else setFecha(d); }} />}
       {modal && <ResultadoModal ui={ui} hoy={hoy} fecha={fecha} g={modal.g} resultado={modal.resultado} tec={nombreTec(modal.g)} busy={!!busy} notaInicial={modal.resultado === "Confirmado" ? ((P.estadoDe(porServicio.get(modal.g.servicio)).estado === "Confirmado" && (P.estadoDe(porServicio.get(modal.g.servicio)).ultima || {}).nota) || "") : ""} onClose={() => setModal(null)} onConfirm={(datos) => registrar(modal.g, modal.resultado, datos)} />}
     </div>
   );
