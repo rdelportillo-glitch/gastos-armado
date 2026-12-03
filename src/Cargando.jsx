@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 
-/* Pantalla de carga de la plataforma: un castor con casco armando un mueble (ilustración plana, tonos tierra), mensajes que van cambiando y una barra de avance.
+/* Pantalla de carga de la plataforma: un castor con gorro de Navidad armando un mueble (ilustración plana, tonos tierra), mensajes que van cambiando y una barra de avance.
    Es liviana a propósito: un SVG en línea y animaciones CSS, sin imágenes ni librerías. Respeta "reducir movimiento". */
 
 const MENSAJES = [
@@ -22,13 +22,15 @@ const CSS = `
   .amg-castor-caja { animation: amg-golpe 1.1s ease-in-out infinite; }
   .amg-castor-tabla { animation: amg-tabla 2.2s ease-out infinite; }
   .amg-castor-cola { transform-origin: 44px 100px; animation: amg-cola 1.1s ease-in-out infinite; }
+  @keyframes amg-gorro { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-7deg); } }
+  .amg-castor-gorro { transform-origin: 74px 18px; animation: amg-gorro 1.1s ease-in-out infinite; }
   .amg-carga-mensaje { animation: amg-aparece 2.4s ease-in-out infinite; }
-  @media (prefers-reduced-motion: reduce) { .amg-castor-martillo, .amg-castor-caja, .amg-castor-tabla, .amg-castor-cola, .amg-carga-mensaje { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .amg-castor-martillo, .amg-castor-caja, .amg-castor-tabla, .amg-castor-cola, .amg-castor-gorro, .amg-carga-mensaje { animation: none; } }
 `;
 
 function Castor() {
   return (
-    <svg width="220" height="143" viewBox="0 0 200 130" role="img" aria-label="Un castor con casco armando un mueble">
+    <svg width="220" height="143" viewBox="0 0 200 130" role="img" aria-label="Un castor con gorro de Navidad armando un mueble">
       <defs>
         <clipPath id="amg-clip-cola"><ellipse cx="29" cy="104" rx="21" ry="8.5" transform="rotate(-10 29 104)" /></clipPath>
       </defs>
@@ -80,13 +82,18 @@ function Castor() {
       <path d="M77.5 45.2 Q82 43 86 45" stroke="#4A301D" strokeWidth="1.1" fill="none" strokeLinecap="round" />
       <circle cx="60" cy="40" r="5.2" fill="#5C3A21" /><circle cx="60" cy="40" r="2.4" fill="#3E2A1B" />
 
-      {/* casco de obra */}
-      <path d="M55 37 C55 20 64 14 76 14 C88 14 96 21 96 37 Z" fill="#E08A1E" />
-      <path d="M76 14 L76 37" stroke="#B86F10" strokeWidth="1.2" />
-      <path d="M66 17 Q64 26 64 37 M86 17 Q88 26 88 37" stroke="#C97A14" strokeWidth="1" fill="none" />
-      <rect x="50" y="35.5" width="52" height="5" rx="2.5" fill="#C77712" />
-      <path d="M60 23 Q64 18 70 16.5" stroke="#F6C46B" strokeWidth="1.6" strokeLinecap="round" fill="none" opacity="0.9" />
-
+      {/* gorro de Navidad: la punta cae hacia atrás y se mece con el pompón */}
+      <path d="M57 37 C58 22 66 13 77 13 C88 13 95 23 96 37 Z" fill="#C8352B" />
+      <g className="amg-castor-gorro">
+        <path d="M84 15 C72 6 52 10 44 31 L50 33 C55 24 62 21 70 24 Z" fill="#C8352B" />
+        <path d="M80 15 C68 11 55 16 48 29" stroke="#E4685E" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+        <circle cx="46" cy="34" r="5.6" fill="#FBF7F0" stroke="#CDBFA8" strokeWidth="0.8" />
+      </g>
+      <path d="M70 24 C66 27 64 31 63 35" stroke="#9E241C" strokeWidth="1.1" strokeLinecap="round" fill="none" />
+      <rect x="52" y="33" width="48" height="8.5" rx="4.25" fill="#FBF7F0" stroke="#CDBFA8" strokeWidth="0.8" />
+      <g fill="#E8DECD">
+        <circle cx="59" cy="37.5" r="1.1" /><circle cx="68" cy="36" r="0.9" /><circle cx="77" cy="38" r="1.1" /><circle cx="86" cy="36.2" r="0.9" /><circle cx="93" cy="37.8" r="1" />
+      </g>
       {/* brazo con martillo: gira desde el hombro */}
       <g className="amg-castor-martillo">
         <path d="M70 70 C80 67 98 68 111 72 L111 79 C98 77 82 78 72 79 Z" fill="#6E4527" />
