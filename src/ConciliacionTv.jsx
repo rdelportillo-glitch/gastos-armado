@@ -62,6 +62,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     const enRango = (f) => (!desde || f >= desde) && (!hasta || f <= hasta);
     const porT = new Map(datos.transferencias.map((t) => [t.id, t]));
     const porO = new Map(datos.ofertas.map((o) => [o.id, o]));
+    const huellas = D.huellasDe(datos.hashes);
     const primera = datos.transferencias.length ? datos.transferencias[0].fecha : null;
     const ultima = datos.transferencias.length ? datos.transferencias[datos.transferencias.length - 1].fecha : null;
 
@@ -75,15 +76,16 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
       const g = grupos.get(k) || { id: k, enlaces: [], t: new Map(), i: new Map(), huerfanas: 0 };
       g.enlaces.push(l);
       g.t.set(l.transferencia_id, porT.get(l.transferencia_id));
-      if (porO.has(l.offer_id)) g.i.set(l.offer_id, D.instalacionDe(porO.get(l.offer_id))); else g.huerfanas++;
+      if (porO.has(l.offer_id)) g.i.set(l.offer_id, D.instalacionDe(porO.get(l.offer_id), huellas)); else g.huerfanas++;
       grupos.set(k, g);
     });
-    const conciliadas = [...grupos.values()].map((g) => {
+    const todos = [...grupos.values()].map((g) => {
       const t = [...g.t.values()], i = [...g.i.values()];
       const recibido = suma(t), debia = suma(i);
       const problema = g.huerfanas ? "La instalación ya no está disponible" : i.some((x) => x.oferta.ejecucion !== "Realizada") ? "La instalación ya no figura como realizada" : recibido !== debia ? `Diferencia de ${T.fmtCOP(recibido - debia)}` : "";
       return { ...g, t, i, recibido, debia, problema, manual: g.enlaces.some((l) => l.tipo === "manual") };
-    }).filter((g) => g.t.some((x) => enRango(x.fecha)) || g.i.some((x) => enRango(x.fecha)))
+    });
+    const conciliadas = todos.filter((g) => g.t.some((x) => enRango(x.fecha)) || g.i.some((x) => enRango(x.fecha)))
       .sort((a, b) => String(a.t[0].fecha).localeCompare(String(b.t[0].fecha)));
 
     const revisar = e.libresT.filter((t) => enRango(t.fecha));
@@ -95,26 +97,32 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     // Sin fecha «desde» se toman desde la primera transferencia cargada (antes no hay contra qué cruzar).
     const grupoDe = new Map();
     grupos.forEach((g) => g.enlaces.forEach((l) => grupoDe.set(l.offer_id, g.id)));
-    const completa = new Map(conciliadas.map((g) => [g.id, g]));
+    const completa = new Map(todos.map((g) => [g.id, g]));
     const nominaDe = new Map(e.nomina.map((l) => [l.offer_id, l]));
+    const realizadas = datos.ofertas.filter((o) => o.ejecucion === "Realizada");
+    // Un mismo comprobante (referencia o foto) en varios servicios: ¿lo que llegó alcanza para todos?
+    const clusters = C.comprobantesCompartidos(realizadas.map((o) => D.instalacionDe(o, huellas)));
+    const mismos = new Map(clusters.flatMap((items) => items.map((i) => [i.id, items])));
+    const compartidos = clusters.filter((items) => items.some((i) => enRango(i.fecha)))
+      .map((items) => C.revisarCompartido(items, (id) => completa.get(grupoDe.get(id)), (id) => nominaDe.has(id)));
     const instalaciones = datos.ofertas
       .filter((o) => o.ejecucion === "Realizada" && enRango(o.fecha_prog) && (desde || (primera && o.fecha_prog >= primera)))
       .map((o) => {
         const g = completa.get(grupoDe.get(o.id)) || null, enlaceNomina = nominaDe.get(o.id) || null;
-        return { ...D.instalacionDe(o), grupo: g, enlaceNomina, estado: g ? "conciliada" : enlaceNomina ? "nomina" : "sin", soporte: !!o.soporte_pago_path };
+        // Si el soporte quedó adjunto en otro servicio del mismo pago o comprobante, ese cubre a este.
+        const companeros = [...((g && !g.problema && g.i) || []), ...(mismos.get(o.id) || [])].filter((x) => x.id !== o.id);
+        const soporteDe = o.soporte_pago_path ? o : ((companeros.find((x) => x.oferta.soporte_pago_path) || {}).oferta || null);
+        const comparte = [...new Set((mismos.get(o.id) || []).filter((x) => x.id !== o.id).map((x) => x.oferta.servicio))];
+        return { ...D.instalacionDe(o, huellas), grupo: g, enlaceNomina, estado: g ? "conciliada" : enlaceNomina ? "nomina" : "sin", soporte: !!soporteDe, soporteDe, comparte };
       })
       .sort((a, b) => String(tecNombre[a.tecnicoId] || "").localeCompare(String(tecNombre[b.tecnicoId] || ""), "es") || String(a.fecha).localeCompare(String(b.fecha)));
 
     // Alertas
-    const realizadas = datos.ofertas.filter((o) => o.ejecucion === "Realizada");
-    const hashDe = new Map(datos.hashes.map((h) => [h.path, h.hash]));
-    const fotos = C.repetidos(realizadas.filter((o) => o.soporte_pago_path), (o) => hashDe.get(o.soporte_pago_path)).filter((g) => g.items.some((o) => enRango(o.fecha_prog)));
-    const sinRevisar = realizadas.filter((o) => enRango(o.fecha_prog) && o.soporte_pago_path && !hashDe.has(o.soporte_pago_path)).length;
-    const refInst = C.repetidos(realizadas, (o) => (C.referenciaValida(o.comprobante_ref) ? C.normRef(o.comprobante_ref) : "")).filter((g) => g.items.some((o) => enRango(o.fecha_prog)));
+    const sinRevisar = realizadas.filter((o) => enRango(o.fecha_prog) && o.soporte_pago_path && !huellas.has(o.soporte_pago_path)).length;
     const refTransf = C.repetidos(datos.transferencias, (t) => C.normRef(t.referencia)).filter((g) => g.items.some((t) => enRango(t.fecha)));
     const malValor = realizadas.filter((o) => enRango(o.fecha_prog) && !(Number(o.valor_facturado) >= 1000));
     const sinPago = instalaciones.filter((i) => i.estado === "sin"), nomina = instalaciones.filter((i) => i.estado === "nomina");
-    return { e, porT, porO, ultima, conciliadas, instalaciones, revisar, sinPago, nomina, otros, recibidas, fotos, sinRevisar, refInst, refTransf, malValor, enRango };
+    return { e, porT, porO, ultima, conciliadas, instalaciones, revisar, sinPago, nomina, otros, recibidas, compartidos, sinRevisar, refTransf, malValor, enRango };
   }, [datos, desde, hasta, tecNombre]);
 
   if (!m) return <div style={{ color: "var(--text-faint)" }}>Cargando...</div>;
@@ -146,7 +154,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   const exportar = () => {
     const filaT = (ts) => (ts.length ? [ts.map((t) => ui.fmtDate(t.fecha)).join(" + "), suma(ts), ts.map((t) => t.usuario).join(" + "), ts.map((t) => t.referencia || "").filter(Boolean).join(" + ")] : ["", "", "", ""]);
     const filas = [
-      ...m.instalaciones.map((i) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), i.soporte ? "Sí" : "No", ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""]),
+      ...m.instalaciones.map((i) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), !i.soporte ? "No" : i.soporteDe.id === i.id ? "Sí" : `Compartido con ${i.soporteDe.servicio}`, ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""]),
       ...m.revisar.map((t) => ["", "", nombreDe(t.tecnicoId), "", "Transferencia sin instalación", "", ...filaT([t.fila]), "", ""]),
       ...m.otros.map((t) => ["", "", nombreDe(t.tecnico_id), "", `Otro concepto: ${t.otro_concepto}`, "", ...filaT([t]), "", ""]),
     ];
@@ -171,9 +179,16 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   const verificadasSinPago = m.sinPago.filter((i) => i.oferta.comprobante_ok);
   const nominaDeTecnico = m.nomina.filter((i) => (usuarios[i.oferta.ejecucion_by] || {}).role === "tecnico");
   const conSoporteFaltante = m.instalaciones.filter((i) => !i.soporte && i.estado !== "nomina");
+  // Un comprobante repetido solo es normal si un pago cubre la suma de todos sus servicios.
+  const alertaComprobante = (c) => {
+    if (!c.descubierto && !c.variosTecnicos && c.pagos < 2) return null;
+    const que = c.referencia ? `El comprobante con referencia ${c.referencia}` : "La misma foto de soporte";
+    const motivo = c.descubierto ? `suman ${T.fmtCOP(c.debe)} y ${!c.recibido ? "no hay ningún pago conciliado" : c.recibido < c.debe ? `solo llegaron ${T.fmtCOP(c.recibido)}` : `falta conciliar ${c.sinPago.map((i) => i.oferta.servicio).join(", ")}`}`
+      : c.variosTecnicos ? "son de técnicos distintos" : `se pagaron con ${c.pagos} transferencias distintas`;
+    return { rojo: c.descubierto || c.variosTecnicos, titulo: `${que} está en ${c.items.length} servicios: ${motivo}`, detalle: servicios(c.items.map((i) => i.oferta)) };
+  };
   const alertas = [
-    ...m.fotos.map((g) => ({ rojo: true, titulo: `La misma foto de soporte está en ${g.items.length} servicios`, detalle: servicios(g.items) })),
-    ...m.refInst.map((g) => ({ rojo: true, titulo: `La referencia ${g.items[0].comprobante_ref} está registrada en ${g.items.length} servicios`, detalle: servicios(g.items) })),
+    ...m.compartidos.map(alertaComprobante).filter(Boolean),
     ...m.refTransf.map((g) => ({ rojo: true, titulo: `La referencia ${g.items[0].referencia} aparece ${g.items.length} veces en lo cargado`, detalle: g.items.map((t) => `${ui.fmtDate(t.fecha)} ${t.usuario} ${T.fmtCOP(t.valor)}`).join(" · ") })),
     m.sinPago.length && { rojo: true, titulo: `${m.sinPago.length} instalación(es) realizadas sin pago recibido: ${T.fmtCOP(suma(m.sinPago))}`, detalle: porTecnico.slice(0, 8).map(([n, g]) => `${n}: ${g.n} (${T.fmtCOP(g.valor)})`).join(" · ") },
     conSoporteFaltante.length && { rojo: true, titulo: `${conSoporteFaltante.length} registro(s) sin soporte de pago`, detalle: conSoporteFaltante.slice(0, 15).map((i) => `${i.oferta.servicio} (${nombreDe(i.tecnicoId)})`).join(" · ") },
@@ -197,7 +212,8 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
           <button className="amg-btn" disabled={!!ocupado || !m.sinRevisar} onClick={() => hacer("Revisando fotos...", async () => {
             const paths = datos.ofertas.filter((o) => o.ejecucion === "Realizada" && m.enRango(o.fecha_prog)).map((o) => o.soporte_pago_path).filter(Boolean);
             const r = await D.calcularHuellas(paths, datos.hashes, (k, n) => setOcupado(`Revisando fotos ${k} de ${n}...`));
-            return `Fotos revisadas: ${r.nuevas.length}.${r.fallidas ? ` No se pudieron leer ${r.fallidas}.` : ""} Las repetidas salen en las alertas.`;
+            const cruce = await D.cruzarPendientes(session.id);
+            return `Fotos revisadas: ${r.nuevas.length}.${r.fallidas ? ` No se pudieron leer ${r.fallidas}.` : ""} Conciliadas ahora: ${cruce.conciliadas}. Las repetidas que no estén cubiertas salen en las alertas.`;
           })}><Camera size={14} /> Revisar fotos repetidas</button>
           <button className="amg-btn" disabled={!datos.transferencias.length} onClick={exportar}><Download size={14} /> Exportar (CSV)</button>
           {ocupado && <span style={{ fontSize: 12.5, color: "var(--accent)" }}>{ocupado}</span>}
@@ -220,7 +236,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
         <ui.StatCard label="Sin transferencia" value={m.sinPago.length} sub={T.fmtCOP(suma(m.sinPago))} />
         <ui.StatCard label="Sin soporte" value={sinSoporte.length} sub="registros sin comprobante" />
       </div>
-      <div className="amg-conc-recibido" style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 14 }}>Archivo: {m.recibidas.length} transferencias recibidas por {T.fmtCOP(suma(m.recibidas))} · {m.revisar.length} sin instalación ({T.fmtCOP(suma(m.revisar))}){m.otros.length ? ` · ${m.otros.length} de otro concepto` : ""}. Un pago puede cubrir dos instalaciones, o dos pagos una sola, por eso las cantidades no tienen que coincidir.</div>
+      <div className="amg-conc-recibido" style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 14 }}>Archivo: {m.recibidas.length} transferencias recibidas por {T.fmtCOP(suma(m.recibidas))} · {m.revisar.length} sin instalación ({T.fmtCOP(suma(m.revisar))}){m.otros.length ? ` · ${m.otros.length} de otro concepto` : ""}. Un pago puede cubrir varias instalaciones (se compara con la suma), o dos pagos una sola, por eso las cantidades no tienen que coincidir.</div>
       {datos.transferencias.length > 0 && alertas.length > 0 && (
         <div className="amg-card amg-conc-alertas" style={{ padding: 12, marginBottom: 12 }}>
           <div style={{ fontWeight: 600, marginBottom: 8 }}>Alertas</div>
@@ -308,7 +324,10 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
                       {i.enlaceNomina && <div style={{ color: "var(--text-faint)" }}>{i.enlaceNomina.tipo === "manual" ? "marcado a mano" : "según la observación"}{(usuarios[i.oferta.ejecucion_by] || {}).name ? ` · registró: ${usuarios[i.oferta.ejecucion_by].name}` : ""}</div>}
                     </td>
                     <td style={{ fontSize: 11.5, maxWidth: 220 }}>{[i.oferta.comprobante_ref, i.oferta.ejecucion_nota].filter(Boolean).join(" · ") || "-"}</td>
-                    <td>{botonSoporte(i.oferta)}</td>
+                    <td>{botonSoporte(i.soporteDe || i.oferta)}
+                      {i.soporteDe && i.soporteDe.id !== i.id && <div className="amg-conc-soporte-de" style={{ fontSize: 10.5, color: "var(--text-faint)" }}>es el del servicio {i.soporteDe.servicio}</div>}
+                      {i.comparte.length > 0 && <div className="amg-conc-mismo" style={{ fontSize: 10.5, color: "var(--accent)" }}>mismo comprobante que {i.comparte.join(", ")}</div>}
+                    </td>
                     <td style={{ whiteSpace: "nowrap" }}>
                       {i.estado === "sin" && <><button className="amg-btn amg-conc-elegir-pago" style={chico} disabled={!!ocupado || !m.e.libresT.length} onClick={() => setManual({ t: [], i: [i.id] })}>Elegir pago</button>{" "}
                         <button className="amg-btn ghost amg-conc-por-nomina" style={chico} disabled={!!ocupado} onClick={() => porNomina(i)}>Por nómina</button></>}
