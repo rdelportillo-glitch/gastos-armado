@@ -8,12 +8,14 @@
 //   2) instalaciones con el mismo comprobante (referencia o foto) cuya suma es la transferencia;
 //   3) mismo técnico, mismo valor y fecha de la transferencia entre 1 día antes y 7 días después del servicio;
 //   4) mismo técnico y fecha, y una única combinación de 2 o 3 instalaciones que suma la transferencia;
-//   5) dos transferencias del técnico que juntas suman una instalación, si no hay otra pareja posible.
+//   5) dos transferencias del técnico que juntas suman una instalación, si no hay otra pareja posible;
+//   6) el técnico envió de más (hasta SALDO_MAX): queda conciliado con saldo a favor, si no hay otra posibilidad de ningún lado.
 // Las instalaciones que se descontaron por nómina quedan de últimas y no entran en las sumas (4 y 5).
 // Si la transferencia y la instalación tienen referencias distintas, no se cruzan solas. Todo lo demás queda para revisión manual.
 
 export const DIAS_ANTES = 1;
 export const DIAS_DESPUES = 7;
+export const SALDO_MAX = 10000; // lo máximo que puede venir de más para conciliarlo solo
 
 const plano = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[_\s]+/g, " ").trim().toUpperCase();
 export const normRef = (s) => plano(s).replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
@@ -226,6 +228,18 @@ export function cruzar(transferencias, instalaciones, vetados = new Set()) {
   });
   parejas.sort((a, b) => a.d - b.d || String(a.i.fecha).localeCompare(String(b.i.fecha)));
   parejas.forEach(({ i, ts }) => { if (!usadasI.has(i.id) && ts.every((t) => !usadasT.has(t.id))) ts.forEach((t) => unir(t, i)); });
+
+  // 6) Envió de más. Un valor de instalación menor que 1.000 está mal digitado: no cuenta como saldo a favor.
+  const sobrantes = [];
+  transferencias.forEach((t) => {
+    if (usadasT.has(t.id) || !t.tecnicoId) return;
+    instalaciones.forEach((i) => {
+      const extra = Number(t.valor) - Number(i.valor);
+      if (usadasI.has(i.id) || i.nomina || i.tecnicoId !== t.tecnicoId || !(Number(i.valor) >= 1000) || !(extra > 0 && extra <= SALDO_MAX) || !enVentana(t, i) || !refCompatible(t, i) || vetado(t, i)) return;
+      sobrantes.push({ t, i });
+    });
+  });
+  sobrantes.filter(({ t, i }) => sobrantes.filter((x) => x.t === t).length === 1 && sobrantes.filter((x) => x.i === i).length === 1).forEach(({ t, i }) => unir(t, i));
   return pares;
 }
 
@@ -246,10 +260,11 @@ export function sugerencias(t, transferenciasLibres, instalacionesLibres) {
   delTec.forEach((i) => {
     if (Number(i.valor) === Number(t.valor)) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: ref && normRef(i.referencia) && normRef(i.referencia) !== ref ? "Mismo técnico y valor, pero la referencia es otra" : "Mismo técnico y valor, con la fecha más separada" });
     else if (pesos(i) === Number(t.valor)) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "El valor de la instalación parece digitado en miles" });
+    else if (pesos(i) >= 1000 && Number(t.valor) > pesos(i) && Number(t.valor) - pesos(i) <= SALDO_MAX) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: `Envió de más: quedaría saldo a favor de $ ${(Number(t.valor) - pesos(i)).toLocaleString("es-CO")}` });
     else if (enVentana(t, i) && Number(t.valor) >= 20000) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Mismo técnico y fecha, pero otro valor" });
   });
   if (!t.tecnicoId) instalacionesLibres.filter((i) => Number(i.valor) === Number(t.valor) && Math.abs(diasEntre(i.fecha, t.fecha)) <= 1).forEach((i) => out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Mismo valor y fecha (nombre sin identificar)" }));
-  const peso = (s) => ["Misma referencia", "Un pago", "Dos pagos", "El valor", "Mismo técnico y valor", "Mismo técnico y fecha", "Mismo valor"].findIndex((p) => s.motivo.startsWith(p));
+  const peso = (s) => ["Misma referencia", "Un pago", "Dos pagos", "El valor", "Mismo técnico y valor", "Envió de más", "Mismo técnico y fecha", "Mismo valor"].findIndex((p) => s.motivo.startsWith(p));
   const vistas = new Set();
   return out.sort((a, b) => peso(a) - peso(b)).filter((s) => { const k = [...s.transferencias].sort().join() + ">" + [...s.instalaciones].sort().join(); if (vistas.has(k)) return false; vistas.add(k); return true; }).slice(0, 4);
 }

@@ -82,8 +82,11 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     const todos = [...grupos.values()].map((g) => {
       const t = [...g.t.values()], i = [...g.i.values()];
       const recibido = suma(t), debia = suma(i);
-      const problema = g.huerfanas ? "La instalación ya no está disponible" : i.some((x) => x.oferta.ejecucion !== "Realizada") ? "La instalación ya no figura como realizada" : recibido !== debia ? `Diferencia de ${T.fmtCOP(recibido - debia)}` : "";
-      return { ...g, t, i, recibido, debia, problema, manual: g.enlaces.some((l) => l.tipo === "manual") };
+      // Si llegó de más es saldo a favor del técnico (salvo que el valor de la instalación esté mal digitado); si llegó de menos, es una novedad.
+      const sobra = recibido - debia, malDigitado = i.some((x) => !(x.valor >= 1000));
+      const problema = g.huerfanas ? "La instalación ya no está disponible" : i.some((x) => x.oferta.ejecucion !== "Realizada") ? "La instalación ya no figura como realizada"
+        : sobra < 0 ? `Falta ${T.fmtCOP(-sobra)}` : sobra > 0 && malDigitado ? `Diferencia de ${T.fmtCOP(sobra)}` : "";
+      return { ...g, t, i, recibido, debia, problema, saldo: !problema && sobra > 0 ? sobra : 0, manual: g.enlaces.some((l) => l.tipo === "manual") };
     });
     const conciliadas = todos.filter((g) => g.t.some((x) => enRango(x.fecha)) || g.i.some((x) => enRango(x.fecha)))
       .sort((a, b) => String(a.t[0].fecha).localeCompare(String(b.t[0].fecha)));
@@ -122,7 +125,8 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     const refTransf = C.repetidos(datos.transferencias, (t) => C.normRef(t.referencia)).filter((g) => g.items.some((t) => enRango(t.fecha)));
     const malValor = realizadas.filter((o) => enRango(o.fecha_prog) && !(Number(o.valor_facturado) >= 1000));
     const sinPago = instalaciones.filter((i) => i.estado === "sin"), nomina = instalaciones.filter((i) => i.estado === "nomina");
-    return { e, porT, porO, ultima, conciliadas, instalaciones, revisar, sinPago, nomina, otros, recibidas, compartidos, sinRevisar, refTransf, malValor, enRango };
+    const aFavor = conciliadas.filter((g) => g.saldo > 0);
+    return { e, porT, porO, ultima, conciliadas, aFavor, instalaciones, revisar, sinPago, nomina, otros, recibidas, compartidos, sinRevisar, refTransf, malValor, enRango };
   }, [datos, desde, hasta, tecNombre]);
 
   if (!m) return <div style={{ color: "var(--text-faint)" }}>Cargando...</div>;
@@ -150,20 +154,21 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   });
 
   const ESTADO = { conciliada: "Conciliada", nomina: "Descontada por nómina", sin: "Sin transferencia" };
-  const textoEstado = (i) => (i.grupo && i.grupo.problema ? `Conciliada con novedad: ${i.grupo.problema}` : i.estado === "sin" && reciente(i) ? "Sin transferencia (reciente)" : ESTADO[i.estado]);
+  const textoEstado = (i) => (i.grupo && i.grupo.problema ? `Conciliada con novedad: ${i.grupo.problema}` : i.grupo && i.grupo.saldo ? "Conciliada con saldo a favor" : i.estado === "sin" && reciente(i) ? "Sin transferencia (reciente)" : ESTADO[i.estado]);
   const exportar = () => {
     const filaT = (ts) => (ts.length ? [ts.map((t) => ui.fmtDate(t.fecha)).join(" + "), suma(ts), ts.map((t) => t.usuario).join(" + "), ts.map((t) => t.referencia || "").filter(Boolean).join(" + ")] : ["", "", "", ""]);
     const filas = [
-      ...m.instalaciones.map((i) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), !i.soporte ? "No" : i.soporteDe.id === i.id ? "Sí" : `Compartido con ${i.soporteDe.servicio}`, ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""]),
-      ...m.revisar.map((t) => ["", "", nombreDe(t.tecnicoId), "", "Transferencia sin instalación", "", ...filaT([t.fila]), "", ""]),
-      ...m.otros.map((t) => ["", "", nombreDe(t.tecnico_id), "", `Otro concepto: ${t.otro_concepto}`, "", ...filaT([t]), "", ""]),
+      // El saldo es del pago: se escribe una sola vez por conciliación para que la suma de la columna cuadre.
+      ...m.instalaciones.map((i, k) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), i.grupo && i.grupo.saldo && m.instalaciones.findIndex((x) => x.grupo === i.grupo) === k ? i.grupo.saldo : "", !i.soporte ? "No" : i.soporteDe.id === i.id ? "Sí" : `Compartido con ${i.soporteDe.servicio}`, ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""]),
+      ...m.revisar.map((t) => ["", "", nombreDe(t.tecnicoId), "", "Transferencia sin instalación", "", "", ...filaT([t.fila]), "", ""]),
+      ...m.otros.map((t) => ["", "", nombreDe(t.tecnico_id), "", `Otro concepto: ${t.otro_concepto}`, "", "", ...filaT([t]), "", ""]),
     ];
-    ui.downloadCSV(`conciliacion_tv_${desde || "todo"}_${hasta || ui.todayISO()}.csv`, ["Servicio", "Fecha servicio", "Técnico", "Valor a recibir", "Estado", "Soporte", "Fecha transferencia", "Valor recibido", "Usuario", "Referencia recibida", "Referencia registrada", "Observación"], filas);
+    ui.downloadCSV(`conciliacion_tv_${desde || "todo"}_${hasta || ui.todayISO()}.csv`, ["Servicio", "Fecha servicio", "Técnico", "Valor a recibir", "Estado", "Saldo a favor", "Soporte", "Fecha transferencia", "Valor recibido", "Usuario", "Referencia recibida", "Referencia registrada", "Observación"], filas);
   };
   const deshacer = (g) => window.confirm(`¿Deshacer esta conciliación${g.i.length > 1 ? ` (incluye ${g.i.map((i) => i.oferta.servicio).join(" y ")})` : ""}? Vuelve a quedar pendiente.`) && hacer("Deshaciendo...", async () => { await D.deshacerEnlaces(g.enlaces.map((l) => l.id)); return "Conciliación deshecha."; });
   const sinSoporte = m.instalaciones.filter((i) => !i.soporte && i.estado !== "nomina");
   const conciliadasInst = m.instalaciones.filter((i) => i.estado === "conciliada");
-  const FILTROS = [["", "Todos los registros", () => true], ["sin", "Sin transferencia", (i) => i.estado === "sin"], ["sinsoporte", "Sin soporte", (i) => !i.soporte && i.estado !== "nomina"], ["conciliada", "Conciliadas", (i) => i.estado === "conciliada"], ["novedad", "Con novedad", (i) => !!(i.grupo && i.grupo.problema)], ["nomina", "Por nómina", (i) => i.estado === "nomina"]];
+  const FILTROS = [["", "Todos los registros", () => true], ["sin", "Sin transferencia", (i) => i.estado === "sin"], ["sinsoporte", "Sin soporte", (i) => !i.soporte && i.estado !== "nomina"], ["conciliada", "Conciliadas", (i) => i.estado === "conciliada"], ["novedad", "Con novedad", (i) => !!(i.grupo && i.grupo.problema)], ["afavor", "Con saldo a favor", (i) => !!(i.grupo && i.grupo.saldo)], ["nomina", "Por nómina", (i) => i.estado === "nomina"]];
   const visibles = m.instalaciones.filter((FILTROS.find((x) => x[0] === filtro) || FILTROS[0])[2]);
   const archivos = [...datos.transferencias.reduce((mp, t) => mp.set(t.archivo || "-", [...(mp.get(t.archivo || "-") || []), t]), new Map())];
   const anularArchivo = (nombre, lista) => window.confirm(`¿Anular las ${lista.length} transferencias del archivo "${nombre}"? Sus conciliaciones se deshacen.`) && hacer("Anulando...", async () => {
@@ -194,6 +199,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     conSoporteFaltante.length && { rojo: true, titulo: `${conSoporteFaltante.length} registro(s) sin soporte de pago`, detalle: conSoporteFaltante.slice(0, 15).map((i) => `${i.oferta.servicio} (${nombreDe(i.tecnicoId)})`).join(" · ") },
     verificadasSinPago.length && { titulo: `${verificadasSinPago.length} de ellas están marcadas como "Comprobante verificado"`, detalle: verificadasSinPago.slice(0, 12).map((i) => i.oferta.servicio).join(" · ") },
     m.revisar.length && { titulo: `${m.revisar.length} transferencia(s) sin instalación: ${T.fmtCOP(suma(m.revisar))}`, detalle: "Revísalas abajo, en «Transferencias sin instalación»." },
+    m.aFavor.length && { titulo: `${m.aFavor.length} pago(s) con saldo a favor del técnico: ${T.fmtCOP(suma(m.aFavor, "saldo"))}`, detalle: m.aFavor.map((g) => `${nombreDe(g.i[0].tecnicoId)}: ${T.fmtCOP(g.saldo)} (servicio ${g.i.map((i) => i.oferta.servicio).join(" y ")})`).join(" · ") },
     conProblema.length && { rojo: true, titulo: `${conProblema.length} conciliación(es) con novedad`, detalle: conProblema.map((g) => `${g.i.map((i) => i.oferta.servicio).join("+") || "-"}: ${g.problema}`).join(" · ") },
     m.malValor.length && { titulo: `${m.malValor.length} instalación(es) sin valor enviado a Biver o mal digitado`, detalle: m.malValor.slice(0, 12).map((o) => `${o.servicio} (${o.valor_facturado === null || o.valor_facturado === undefined ? "sin valor" : T.fmtCOP(o.valor_facturado)})`).join(" · ") },
     m.nomina.length && { titulo: `${m.nomina.length} por nómina (${T.fmtCOP(suma(m.nomina))}): verifica que se hayan descontado`, detalle: nominaDeTecnico.length ? `En ${nominaDeTecnico.length} la observación la escribió el mismo técnico: ${nominaDeTecnico.map((i) => i.oferta.servicio).join(", ")}.` : "Se toman de la observación de la instalación o se marcan a mano." },
@@ -235,6 +241,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
         <ui.StatCard label="Por nómina" value={m.nomina.length} sub={T.fmtCOP(suma(m.nomina))} />
         <ui.StatCard label="Sin transferencia" value={m.sinPago.length} sub={T.fmtCOP(suma(m.sinPago))} />
         <ui.StatCard label="Sin soporte" value={sinSoporte.length} sub="registros sin comprobante" />
+        <ui.StatCard label="Saldo a favor" value={T.fmtCOP(suma(m.aFavor, "saldo"))} sub={`${m.aFavor.length} pago(s) enviados de más`} />
       </div>
       <div className="amg-conc-recibido" style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 14 }}>Archivo: {m.recibidas.length} transferencias recibidas por {T.fmtCOP(suma(m.recibidas))} · {m.revisar.length} sin instalación ({T.fmtCOP(suma(m.revisar))}){m.otros.length ? ` · ${m.otros.length} de otro concepto` : ""}. Un pago puede cubrir varias instalaciones (se compara con la suma), o dos pagos una sola, por eso las cantidades no tienen que coincidir.</div>
       {datos.transferencias.length > 0 && alertas.length > 0 && (
@@ -315,6 +322,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
                     <td>
                       <ui.Badge text={i.estado === "conciliada" ? "Conciliada" : i.estado === "nomina" ? "Por nómina" : "Sin transferencia"} color={i.grupo && i.grupo.problema ? "amber" : i.estado === "conciliada" ? "green" : i.estado === "nomina" ? "blue" : "red"} />
                       {i.grupo && i.grupo.problema && <div style={{ fontSize: 11, color: "var(--red)" }}>{i.grupo.problema}</div>}
+                      {i.grupo && i.grupo.saldo > 0 && <div className="amg-conc-saldo" style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)" }}>Saldo a favor {T.fmtCOP(i.grupo.saldo)}</div>}
                       {i.estado === "sin" && reciente(i) && <div style={{ fontSize: 10.5, color: "var(--accent)" }}>reciente: puede venir en el próximo archivo</div>}
                       {i.estado === "sin" && i.oferta.comprobante_ok && <div style={{ fontSize: 10.5, color: "var(--red)" }}>marcado como verificado</div>}
                     </td>
@@ -376,6 +384,10 @@ function CruceManual({ inicial, transferencias, instalaciones, nombreDe, ui, ocu
   const pasa = (texto) => !q.trim() || texto.toLowerCase().includes(q.trim().toLowerCase());
   const cambiar = (set, id) => set((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const totalT = suma(transferencias.filter((x) => t.has(x.id))), totalI = suma(instalaciones.filter((x) => i.has(x.id)));
+  const malDigitado = instalaciones.some((x) => i.has(x.id) && !(x.valor >= 1000));
+  const diferencia = !t.size || !i.size || totalT === totalI ? null : malDigitado ? <span style={{ color: "var(--red)" }}> · diferencia {T.fmtCOP(totalT - totalI)} (quedará señalada)</span>
+    : totalT > totalI ? <span style={{ color: "var(--accent)" }}> · saldo a favor del técnico {T.fmtCOP(totalT - totalI)}</span>
+    : <span style={{ color: "var(--red)" }}> · faltan {T.fmtCOP(totalI - totalT)} (quedará señalada)</span>;
   const lista = (titulo, items, marcadas, set, texto, clase) => (
     <div style={{ flex: "1 1 280px", minWidth: 0 }}>
       <div className="amg-label">{titulo}</div>
@@ -397,7 +409,7 @@ function CruceManual({ inicial, transferencias, instalaciones, nombreDe, ui, ocu
         {lista("Transferencias sin conciliar", transferencias, t, setT, (x) => `${ui.fmtDate(x.fecha)} · ${x.fila.usuario} · ${T.fmtCOP(x.valor)}${x.referencia ? ` · ref. ${x.referencia}` : ""}`, "amg-conc-lista-t")}
         {lista("Instalaciones sin pago", instalaciones, i, setI, (x) => `${x.oferta.servicio} · ${nombreDe(x.tecnicoId)} · ${ui.fmtDate(x.fecha)} · ${T.fmtCOP(x.valor)} · ${x.oferta.cliente || ""}`, "amg-conc-lista-i")}
       </div>
-      <div style={{ marginTop: 8, fontSize: 13 }}>Recibido <b>{T.fmtCOP(totalT)}</b> · debía llegar <b>{T.fmtCOP(totalI)}</b>{t.size && i.size && totalT !== totalI ? <span style={{ color: "var(--red)" }}> · diferencia {T.fmtCOP(totalT - totalI)} (quedará señalada)</span> : null}</div>
+      <div style={{ marginTop: 8, fontSize: 13 }}>Recibido <b>{T.fmtCOP(totalT)}</b> · debía llegar <b>{T.fmtCOP(totalI)}</b>{diferencia}</div>
     </ui.Modal>
   );
 }
