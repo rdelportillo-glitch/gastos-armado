@@ -1,0 +1,178 @@
+// Conciliación de las transferencias recibidas (extracto en Excel) con las instalaciones de TV realizadas.
+// Lo que debe llegar por cada instalación es el «valor enviado a Biver». Sin dependencias, para poder probarlo aparte.
+//
+// Cruce automático (solo lo que no deja dudas):
+//   1) misma referencia del comprobante y mismo valor;
+//   2) mismo técnico, mismo valor y fecha de la transferencia entre 1 día antes y 7 días después del servicio.
+// Si la transferencia y la instalación tienen referencias distintas, no se cruzan solas. Todo lo demás queda para revisión manual.
+
+export const DIAS_ANTES = 1;
+export const DIAS_DESPUES = 7;
+
+const plano = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[_\s]+/g, " ").trim().toUpperCase();
+export const normRef = (s) => plano(s).replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
+export const diasEntre = (desde, hasta) => Math.round((new Date(`${hasta}T12:00:00Z`) - new Date(`${desde}T12:00:00Z`)) / 864e5);
+
+// Observación que dice que la instalación se cobró por nómina ("descontado por nómina", "descuento de nómina"). "No descontar..." no cuenta.
+export function esNomina(texto) {
+  const s = plano(texto);
+  return /(DESCONT\w*|DESCUENTO)[^.;]{0,20}NOMINA|NOMINA[^.;]{0,20}DESCONT/.test(s) && !/\b(NO|SIN)\b[^.;]{0,12}(DESCONT|DESCUENT)/.test(s);
+}
+
+// Referencia de una transferencia: un número o código (al menos 4 dígitos), no una frase ni un valor en pesos.
+export function referenciaValida(texto) {
+  const s = String(texto ?? "").trim();
+  if (/^\$?\s*\d{1,3}([.,]\d{3})+$/.test(s) || s.split(/\s+/).length > 3) return false;
+  return (s.match(/\d/g) || []).length >= 4;
+}
+
+/* ------------------------------ Lectura del archivo ------------------------------ */
+
+const iso = (y, m, d) => {
+  const f = new Date(Date.UTC(y, m - 1, d, 12));
+  return f.getUTCFullYear() === y && f.getUTCMonth() === m - 1 && f.getUTCDate() === d ? f.toISOString().slice(0, 10) : null;
+};
+const MESES = { ENE: 1, JAN: 1, FEB: 2, MAR: 3, ABR: 4, APR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, AUG: 8, SEP: 9, SET: 9, OCT: 10, NOV: 11, DIC: 12, DEC: 12 };
+
+// Acepta la fecha como la guarda Excel (número), como fecha, o escrita: 2026-11-03, 03/11/2026, 3-Nov (sin año: el más reciente que no sea futuro).
+export function leerFecha(v, hoy) {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : iso(v.getFullYear(), v.getMonth() + 1, v.getDate());
+  if (typeof v === "number") return v > 20000 && v < 80000 ? new Date(Date.UTC(1899, 11, 30, 12) + Math.floor(v) * 864e5).toISOString().slice(0, 10) : null;
+  const s = plano(v);
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) return iso(+m[1], +m[2], +m[3]);
+  m = s.match(/^(\d{1,2})[-/ ](\d{1,2}|[A-Z]{3,})(?:[-/ ](\d{2,4}))?/);
+  if (!m) return null;
+  const mes = /^\d+$/.test(m[2]) ? +m[2] : MESES[m[2].slice(0, 3)];
+  if (!mes) return null;
+  if (m[3]) return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], mes, +m[1]);
+  const anio = +String(hoy).slice(0, 4);
+  const f = iso(anio, mes, +m[1]);
+  return f && f > hoy ? iso(anio - 1, mes, +m[1]) : f;
+}
+
+// Pesos sin decimales: " 40,000 ", "$ 40.000", "40000,00" → 40000.
+export function leerValor(v) {
+  if (typeof v === "number") return Math.round(v);
+  const s = String(v ?? "").replace(/[^\d.,-]/g, "").replace(/[.,]\d{1,2}$/, "");
+  return s.startsWith("-") ? -Number(s.slice(1).replace(/[.,]/g, "")) : Number(s.replace(/[.,]/g, "")) || 0;
+}
+
+// filas: la hoja como arreglo de arreglos (sheet_to_json con header: 1 y raw: true). Columnas FECHA, VALOR, USUARIO y, opcional, REFERENCIA.
+export function leerExtracto(filas, hoy) {
+  const encabezado = (filas || []).findIndex((f) => (f || []).some((c) => plano(c) === "FECHA") && (f || []).some((c) => plano(c) === "VALOR"));
+  if (encabezado < 0) throw new Error("No encontré los encabezados FECHA, VALOR y USUARIO en la primera hoja.");
+  const cab = filas[encabezado].map(plano);
+  const col = { fecha: cab.indexOf("FECHA"), valor: cab.indexOf("VALOR"), usuario: cab.findIndex((c) => c === "USUARIO" || c === "TECNICO"), referencia: cab.findIndex((c) => c.startsWith("REFERENCIA")) };
+  if (col.usuario < 0) throw new Error("Falta la columna USUARIO.");
+  const out = [], errores = [];
+  filas.slice(encabezado + 1).forEach((f, i) => {
+    const fila = encabezado + i + 2;
+    const [rf, rv, ru, rr] = [col.fecha, col.valor, col.usuario, col.referencia].map((c) => (c < 0 ? "" : (f || [])[c] ?? ""));
+    if ([rf, rv, ru, rr].every((x) => String(x).trim() === "")) return;
+    const fecha = leerFecha(rf, hoy), valor = leerValor(rv), usuario = String(ru).replace(/\s+/g, " ").trim();
+    const falta = !fecha ? "la fecha" : !(valor > 0) ? "el valor" : !usuario ? "el usuario" : "";
+    if (falta) return errores.push(`Fila ${fila}: no se entiende ${falta}.`);
+    out.push({ fecha, valor, usuario, referencia: String(rr).trim() || null });
+  });
+  return { filas: out, errores };
+}
+
+// Solo lo que aún no está cargado. Dos transferencias iguales el mismo día son válidas: se compara cuántas veces aparece cada una.
+const claveFila = (t) => [t.fecha, Number(t.valor), plano(t.usuario), normRef(t.referencia)].join("|");
+export function filasNuevas(filas, yaCargadas) {
+  const hay = new Map();
+  (yaCargadas || []).forEach((t) => hay.set(claveFila(t), (hay.get(claveFila(t)) || 0) + 1));
+  return filas.filter((t) => { const k = claveFila(t), n = hay.get(k) || 0; if (n > 0) { hay.set(k, n - 1); return false; } return true; });
+}
+
+/* ------------------------------ Nombre → técnico ------------------------------ */
+
+const RELLENO = new Set(["DE", "DEL", "LA", "LOS", "LAS"]);
+const palabras = (s) => plano(s).split(" ").filter((p) => p && !RELLENO.has(p));
+const casiIgual = (a, b) => { // una letra distinta en palabras largas (BRUGES / BRUJES)
+  if (a === b) return true;
+  if (a.length !== b.length || a.length < 5) return false;
+  let dif = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && ++dif > 1) return false;
+  return true;
+};
+
+// Técnico cuyo nombre contiene (al menos dos) palabras del nombre del archivo. null si no hay o si hay más de uno.
+export function buscarTecnico(usuario, tecnicos) {
+  const u = palabras(usuario);
+  if (u.length < 2) return null;
+  const puntos = (tecnicos || []).map((t) => { const n = palabras(t.name); return { id: t.id, activo: t.status !== "Inactivo", n: u.filter((p) => n.some((q) => casiIgual(p, q))).length }; })
+    .filter((x) => x.n >= 2);
+  const max = Math.max(0, ...puntos.map((x) => x.n));
+  let mejores = puntos.filter((x) => x.n === max);
+  if (mejores.length > 1) mejores = mejores.filter((x) => x.activo);
+  return mejores.length === 1 ? mejores[0].id : null;
+}
+
+/* ---------------------------------- Cruce ---------------------------------- */
+
+const enVentana = (t, i) => { const d = diasEntre(i.fecha, t.fecha); return d >= -DIAS_ANTES && d <= DIAS_DESPUES; };
+
+// transferencias: { id, fecha, valor, referencia, tecnicoId }; instalaciones: { id, fecha, valor, referencia, tecnicoId }.
+// Solo se pasan las que aún no están conciliadas. Devuelve los pares { transferenciaId, offerId } que no dejan dudas.
+// vetados: pares "transferenciaId|offerId" que alguien deshizo (no se vuelven a cruzar solos).
+export function cruzar(transferencias, instalaciones, vetados = new Set()) {
+  const pares = [], usadasT = new Set(), usadasI = new Set();
+  const vetado = (t, i) => vetados.has(`${t.id}|${i.id}`);
+  const unir = (t, i) => { pares.push({ transferenciaId: t.id, offerId: i.id }); usadasT.add(t.id); usadasI.add(i.id); };
+
+  // 1) Referencia: solo si es única de los dos lados y el valor coincide.
+  const contar = (lista) => lista.reduce((m, x) => { const r = normRef(x.referencia); if (r) m.set(r, [...(m.get(r) || []), x]); return m; }, new Map());
+  const porRefI = contar(instalaciones);
+  contar(transferencias).forEach((ts, r) => {
+    const is = porRefI.get(r) || [];
+    if (ts.length === 1 && is.length === 1 && Number(ts[0].valor) === Number(is[0].valor) && !vetado(ts[0], is[0])) unir(ts[0], is[0]);
+  });
+
+  // 2) Técnico + valor + fecha. Los candidatos más cercanos en fecha primero; los de antes del servicio, después.
+  const candidatos = [];
+  transferencias.forEach((t) => {
+    if (usadasT.has(t.id) || !t.tecnicoId) return;
+    instalaciones.forEach((i) => {
+      if (usadasI.has(i.id) || i.tecnicoId !== t.tecnicoId || Number(i.valor) !== Number(t.valor) || !enVentana(t, i) || vetado(t, i)) return;
+      if (normRef(t.referencia) && normRef(i.referencia) && normRef(t.referencia) !== normRef(i.referencia)) return;
+      candidatos.push({ t, i, d: diasEntre(i.fecha, t.fecha) });
+    });
+  });
+  candidatos.sort((a, b) => (a.d < 0) - (b.d < 0) || Math.abs(a.d) - Math.abs(b.d) || String(a.i.fecha).localeCompare(String(b.i.fecha)) || String(a.t.fecha).localeCompare(String(b.t.fecha)));
+  candidatos.forEach(({ t, i }) => { if (!usadasT.has(t.id) && !usadasI.has(i.id)) unir(t, i); });
+  return pares;
+}
+
+// Posibles cruces para revisar a mano. Cada sugerencia: { transferencias: [ids], instalaciones: [ids], motivo }.
+export function sugerencias(t, transferenciasLibres, instalacionesLibres) {
+  const out = [];
+  const cerca = (i) => Math.abs(diasEntre(i.fecha, t.fecha)) <= 15;
+  const ref = normRef(t.referencia);
+  if (ref) instalacionesLibres.filter((i) => normRef(i.referencia) === ref).forEach((i) => out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Misma referencia, pero el valor no coincide" }));
+  // Un valor como 70 o 100 en la app casi siempre es 70.000 o 100.000 mal digitado.
+  const pesos = (i) => (Number(i.valor) > 0 && Number(i.valor) < 1000 ? Number(i.valor) * 1000 : Number(i.valor));
+  const delTec = instalacionesLibres.filter((i) => t.tecnicoId && i.tecnicoId === t.tecnicoId && cerca(i));
+  const otras = transferenciasLibres.filter((x) => x.id !== t.id && t.tecnicoId && x.tecnicoId === t.tecnicoId && Math.abs(diasEntre(x.fecha, t.fecha)) <= 3);
+  // Un solo pago por dos instalaciones
+  delTec.forEach((a, k) => delTec.slice(k + 1).forEach((b) => { if (pesos(a) + pesos(b) === Number(t.valor)) out.push({ transferencias: [t.id], instalaciones: [a.id, b.id], motivo: "Un pago que suma dos instalaciones" }); }));
+  // Dos pagos por una instalación
+  delTec.forEach((i) => otras.forEach((x) => { if (Number(x.valor) + Number(t.valor) === pesos(i)) out.push({ transferencias: [t.id, x.id], instalaciones: [i.id], motivo: "Dos pagos que suman la instalación" }); }));
+  delTec.forEach((i) => {
+    if (Number(i.valor) === Number(t.valor)) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: ref && normRef(i.referencia) && normRef(i.referencia) !== ref ? "Mismo técnico y valor, pero la referencia es otra" : "Mismo técnico y valor, con la fecha más separada" });
+    else if (pesos(i) === Number(t.valor)) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "El valor de la instalación parece digitado en miles" });
+    else if (enVentana(t, i) && Number(t.valor) >= 20000) out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Mismo técnico y fecha, pero otro valor" });
+  });
+  if (!t.tecnicoId) instalacionesLibres.filter((i) => Number(i.valor) === Number(t.valor) && Math.abs(diasEntre(i.fecha, t.fecha)) <= 1).forEach((i) => out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Mismo valor y fecha (nombre sin identificar)" }));
+  const peso = (s) => ["Misma referencia", "Un pago", "Dos pagos", "El valor", "Mismo técnico y valor", "Mismo técnico y fecha", "Mismo valor"].findIndex((p) => s.motivo.startsWith(p));
+  const vistas = new Set();
+  return out.sort((a, b) => peso(a) - peso(b)).filter((s) => { const k = [...s.transferencias].sort().join() + ">" + [...s.instalaciones].sort().join(); if (vistas.has(k)) return false; vistas.add(k); return true; }).slice(0, 4);
+}
+
+// Valores repetidos entre registros: [{ clave, items }] solo cuando hay más de uno.
+export function repetidos(lista, claveDe) {
+  const m = new Map();
+  lista.forEach((x) => { const k = claveDe(x); if (k) m.set(k, [...(m.get(k) || []), x]); });
+  return [...m].filter(([, items]) => items.length > 1).map(([clave, items]) => ({ clave, items }));
+}

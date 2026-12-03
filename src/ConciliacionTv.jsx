@@ -1,0 +1,383 @@
+// Instalación de TV → Conciliación: se carga el archivo de las transferencias recibidas y se cruza con las instalaciones realizadas. Solo administrador.
+import { useState, useEffect, useMemo } from "react";
+import * as XLSX from "xlsx";
+import { AlertTriangle, Check, Download, Paperclip, RefreshCw, Upload, Camera } from "lucide-react";
+import * as C from "./lib/tv/conciliacion";
+import * as D from "./lib/tv/conciliacionData";
+import * as T from "./lib/tv/tvData";
+
+const finDeMes = (iso) => { const [y, m] = iso.split("-").map(Number); return new Date(Date.UTC(y, m, 0, 12)).toISOString().slice(0, 10); };
+const suma = (lista, k = "valor") => lista.reduce((s, x) => s + (Number(x[k]) || 0), 0);
+const chico = { padding: "2px 8px", fontSize: 11.5 };
+
+export default function ConciliacionTv({ db, session, ui, onMsg }) {
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [ocupado, setOcupado] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
+  const [vista, setVista] = useState("revisar");
+  const [manual, setManual] = useState(null); // { t: [ids], i: [ids] }
+
+  const tecNombre = useMemo(() => Object.fromEntries(db.technicians.map((t) => [t.id, t.name])), [db.technicians]);
+  const usuarios = useMemo(() => Object.fromEntries(db.users.map((u) => [u.id, u])), [db.users]);
+
+  const leer = async () => {
+    try {
+      const d = await D.cargarConciliacion();
+      setDatos(d); setError("");
+      return d;
+    } catch (e) { setError(e.message); setDatos((x) => x || { transferencias: [], enlaces: [], hashes: [], ofertas: [] }); return null; }
+  };
+  const verMes = (d) => {
+    const ultima = d && d.transferencias.length ? d.transferencias[d.transferencias.length - 1].fecha : null;
+    if (ultima) { setDesde(`${ultima.slice(0, 7)}-01`); setHasta(finDeMes(ultima)); }
+  };
+  useEffect(() => { leer().then(verMes); }, []);
+
+  // Cada acción: avisa qué se está haciendo, la ejecuta y vuelve a leer.
+  const hacer = async (texto, fn) => {
+    setError(""); setAviso(""); setOcupado(texto);
+    try { const msg = await fn(); await leer(); if (msg) setAviso(msg); }
+    catch (e) { setError(e.message); await leer(); }
+    setOcupado("");
+  };
+
+  const cargar = (file) => file && hacer("Cargando el archivo...", async () => {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const hoja = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+    const { filas, errores } = C.leerExtracto(hoja, ui.todayISO());
+    if (!filas.length) throw new Error(errores[0] || "El archivo no trae transferencias.");
+    const r = await D.cargarExtracto({ filas, archivo: file.name, tecnicos: db.technicians, userId: session.id });
+    const fechas = filas.map((f) => f.fecha).sort();
+    setDesde(`${fechas[0].slice(0, 7)}-01`); setHasta(finDeMes(fechas[fechas.length - 1])); setVista("revisar");
+    return `${file.name}: ${r.nuevas} transferencia(s) nueva(s)${r.repetidas ? `, ${r.repetidas} ya estaban cargadas` : ""}. Conciliadas solas: ${r.conciliadas}. Por nómina: ${r.nomina}.${errores.length ? ` No se cargaron ${errores.length} fila(s): ${errores.slice(0, 3).join(" ")}` : ""}`;
+  });
+
+  const m = useMemo(() => {
+    if (!datos) return null;
+    const e = D.estado(datos);
+    const enRango = (f) => (!desde || f >= desde) && (!hasta || f <= hasta);
+    const porT = new Map(datos.transferencias.map((t) => [t.id, t]));
+    const porO = new Map(datos.ofertas.map((o) => [o.id, o]));
+    const primera = datos.transferencias.length ? datos.transferencias[0].fecha : null;
+    const ultima = datos.transferencias.length ? datos.transferencias[datos.transferencias.length - 1].fecha : null;
+
+    // Grupos conciliados: transferencias e instalaciones unidas entre sí.
+    const padre = new Map();
+    const raiz = (k) => { let x = k; while (padre.has(x) && padre.get(x) !== x) x = padre.get(x); return x; };
+    e.activos.forEach((l) => { const a = raiz(`t${l.transferencia_id}`), b = raiz(`o${l.offer_id}`); padre.set(a, a); padre.set(b, a); });
+    const grupos = new Map();
+    e.activos.forEach((l) => {
+      const k = raiz(`t${l.transferencia_id}`);
+      const g = grupos.get(k) || { id: k, enlaces: [], t: new Map(), i: new Map(), huerfanas: 0 };
+      g.enlaces.push(l);
+      g.t.set(l.transferencia_id, porT.get(l.transferencia_id));
+      if (porO.has(l.offer_id)) g.i.set(l.offer_id, D.instalacionDe(porO.get(l.offer_id))); else g.huerfanas++;
+      grupos.set(k, g);
+    });
+    const conciliadas = [...grupos.values()].map((g) => {
+      const t = [...g.t.values()], i = [...g.i.values()];
+      const recibido = suma(t), debia = suma(i);
+      const problema = g.huerfanas ? "La instalación ya no está disponible" : i.some((x) => x.oferta.ejecucion !== "Realizada") ? "La instalación ya no figura como realizada" : recibido !== debia ? `Diferencia de ${T.fmtCOP(recibido - debia)}` : "";
+      return { ...g, t, i, recibido, debia, problema, manual: g.enlaces.some((l) => l.tipo === "manual") };
+    }).filter((g) => g.t.some((x) => enRango(x.fecha)) || g.i.some((x) => enRango(x.fecha)))
+      .sort((a, b) => String(a.t[0].fecha).localeCompare(String(b.t[0].fecha)));
+
+    const revisar = e.libresT.filter((t) => enRango(t.fecha));
+    const sinPago = e.libresI.filter((i) => primera && i.fecha >= primera && enRango(i.fecha))
+      .sort((a, b) => String(tecNombre[a.tecnicoId] || "").localeCompare(String(tecNombre[b.tecnicoId] || ""), "es") || String(a.fecha).localeCompare(String(b.fecha)));
+    const nomina = e.nomina.filter((l) => porO.has(l.offer_id)).map((l) => ({ enlace: l, ...D.instalacionDe(porO.get(l.offer_id)) })).filter((x) => enRango(x.fecha));
+    const otros = datos.transferencias.filter((t) => t.otro_concepto && enRango(t.fecha));
+    const recibidas = datos.transferencias.filter((t) => enRango(t.fecha));
+
+    // Alertas
+    const realizadas = datos.ofertas.filter((o) => o.ejecucion === "Realizada");
+    const hashDe = new Map(datos.hashes.map((h) => [h.path, h.hash]));
+    const fotos = C.repetidos(realizadas.filter((o) => o.soporte_pago_path), (o) => hashDe.get(o.soporte_pago_path)).filter((g) => g.items.some((o) => enRango(o.fecha_prog)));
+    const sinRevisar = realizadas.filter((o) => enRango(o.fecha_prog) && o.soporte_pago_path && !hashDe.has(o.soporte_pago_path)).length;
+    const refInst = C.repetidos(realizadas, (o) => (C.referenciaValida(o.comprobante_ref) ? C.normRef(o.comprobante_ref) : "")).filter((g) => g.items.some((o) => enRango(o.fecha_prog)));
+    const refTransf = C.repetidos(datos.transferencias, (t) => C.normRef(t.referencia)).filter((g) => g.items.some((t) => enRango(t.fecha)));
+    const malValor = realizadas.filter((o) => enRango(o.fecha_prog) && !(Number(o.valor_facturado) >= 1000));
+    return { e, porT, porO, ultima, conciliadas, revisar, sinPago, nomina, otros, recibidas, fotos, sinRevisar, refInst, refTransf, malValor, enRango };
+  }, [datos, desde, hasta, tecNombre]);
+
+  if (!m) return <div style={{ color: "var(--text-faint)" }}>Cargando...</div>;
+
+  const nombreDe = (id) => tecNombre[id] || "sin técnico";
+  const reciente = (i) => m.ultima && C.diasEntre(i.fecha, m.ultima) < 3;
+  const verSoporte = async (o) => { try { window.open(await T.urlSoporte(o.soporte_pago_path), "_blank", "noopener"); } catch (e) { setError(`No se pudo abrir el soporte: ${e.message}`); } };
+  const botonSoporte = (o) => (o.soporte_pago_path ? <button className="amg-btn ghost" style={chico} onClick={() => verSoporte(o)}><Paperclip size={11} /> Ver soporte</button> : <span style={{ color: "var(--red)", fontSize: 11.5 }}>Sin soporte</span>);
+
+  const conciliar = (tIds, iIds) => hacer("Conciliando...", async () => {
+    await D.enlazar(tIds.flatMap((t) => iIds.map((i) => ({ transferenciaId: t, offerId: i }))), "manual", session.id);
+    setManual(null);
+    return "Conciliación guardada.";
+  });
+  const porNomina = (i) => window.confirm(`¿Marcar el servicio ${i.oferta.servicio} (${T.fmtCOP(i.valor)}) como descontado por nómina?`) && hacer("Guardando...", async () => { await D.conciliarPorNomina([i.id], "manual", session.id); return `Servicio ${i.oferta.servicio}: descontado por nómina.`; });
+  const otroConcepto = (t) => {
+    const nota = window.prompt("¿A qué corresponde esta transferencia? (venta de insumos, otro cobro...)", "");
+    if (nota && nota.trim()) hacer("Guardando...", async () => { await D.cambiarTransferencias([t.id], { otro_concepto: nota.trim() }); return "Marcada como otro concepto."; });
+  };
+  const anular = (t) => window.confirm(`¿Anular la transferencia de ${t.usuario} por ${T.fmtCOP(t.valor)} del ${ui.fmtDate(t.fecha)}? Úsalo solo si se cargó por error.`) && hacer("Anulando...", async () => { await D.cambiarTransferencias([t.id], { anulada: true }); return "Transferencia anulada."; });
+  const asignarNombre = (usuario, tecnicoId) => tecnicoId && hacer("Guardando...", async () => {
+    await D.cambiarTransferencias(datos.transferencias.filter((t) => t.usuario === usuario).map((t) => t.id), { tecnico_id: tecnicoId });
+    const r = await D.cruzarPendientes(session.id);
+    return `${usuario} quedó como ${nombreDe(tecnicoId)}. Conciliadas solas: ${r.conciliadas}.`;
+  });
+
+  const exportar = () => {
+    const filaI = (i) => (i ? [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""] : ["", "", "", "", "", ""]);
+    const filaT = (t) => (t ? [ui.fmtDate(t.fecha), Number(t.valor), t.usuario, t.referencia || ""] : ["", "", "", ""]);
+    const filas = [
+      ...m.revisar.map((t) => ["Transferencia por revisar", ...filaT(t.fila), ...filaI(null)]),
+      ...m.sinPago.map((i) => [reciente(i) ? "Instalación sin pago (reciente)" : "Instalación sin pago", ...filaT(null), ...filaI(i)]),
+      ...m.conciliadas.flatMap((g) => Array.from({ length: Math.max(g.t.length, g.i.length) }, (_, k) => [g.problema ? `Conciliada con novedad: ${g.problema}` : g.manual ? "Conciliada (manual)" : "Conciliada", ...filaT(g.t[k]), ...filaI(g.i[k])])),
+      ...m.nomina.map((i) => ["Descontada por nómina", ...filaT(null), ...filaI(i)]),
+      ...m.otros.map((t) => [`Otro concepto: ${t.otro_concepto}`, ...filaT(t), ...filaI(null)]),
+    ];
+    ui.downloadCSV(`conciliacion_tv_${desde || "todo"}_${hasta || ui.todayISO()}.csv`, ["Estado", "Fecha transferencia", "Valor recibido", "Usuario", "Referencia", "Servicio", "Fecha servicio", "Técnico", "Valor a recibir", "Referencia registrada", "Observación"], filas);
+  };
+
+  const archivos = [...datos.transferencias.reduce((mp, t) => mp.set(t.archivo || "-", [...(mp.get(t.archivo || "-") || []), t]), new Map())];
+  const anularArchivo = (nombre, lista) => window.confirm(`¿Anular las ${lista.length} transferencias del archivo "${nombre}"? Sus conciliaciones se deshacen.`) && hacer("Anulando...", async () => {
+    const ids = new Set(lista.map((t) => t.id));
+    await D.deshacerEnlaces(datos.enlaces.filter((l) => !l.anulada && ids.has(l.transferencia_id)).map((l) => l.id));
+    await D.cambiarTransferencias([...ids], { anulada: true });
+    return `Archivo "${nombre}" anulado.`;
+  });
+
+  const porTecnico = [...m.sinPago.reduce((mp, i) => { const k = nombreDe(i.tecnicoId); const g = mp.get(k) || { n: 0, valor: 0 }; g.n++; g.valor += i.valor; return mp.set(k, g); }, new Map())].sort((a, b) => b[1].valor - a[1].valor);
+  const servicios = (lista) => lista.map((o) => <span key={o.id} style={{ marginRight: 10, whiteSpace: "nowrap" }}><b className="amg-mono">{o.servicio}</b> · {nombreDe(o.tecnico_id)} · {ui.fmtDate(o.fecha_prog)} {botonSoporte(o)}</span>);
+  const conProblema = m.conciliadas.filter((g) => g.problema);
+  const verificadasSinPago = m.sinPago.filter((i) => i.oferta.comprobante_ok);
+  const nominaDeTecnico = m.nomina.filter((i) => (usuarios[i.oferta.ejecucion_by] || {}).role === "tecnico");
+  const alertas = [
+    ...m.fotos.map((g) => ({ rojo: true, titulo: `La misma foto de soporte está en ${g.items.length} servicios`, detalle: servicios(g.items) })),
+    ...m.refInst.map((g) => ({ rojo: true, titulo: `La referencia ${g.items[0].comprobante_ref} está registrada en ${g.items.length} servicios`, detalle: servicios(g.items) })),
+    ...m.refTransf.map((g) => ({ rojo: true, titulo: `La referencia ${g.items[0].referencia} aparece ${g.items.length} veces en lo cargado`, detalle: g.items.map((t) => `${ui.fmtDate(t.fecha)} ${t.usuario} ${T.fmtCOP(t.valor)}`).join(" · ") })),
+    m.sinPago.length && { rojo: true, titulo: `${m.sinPago.length} instalación(es) realizadas sin pago recibido: ${T.fmtCOP(suma(m.sinPago))}`, detalle: porTecnico.slice(0, 8).map(([n, g]) => `${n}: ${g.n} (${T.fmtCOP(g.valor)})`).join(" · ") },
+    verificadasSinPago.length && { titulo: `${verificadasSinPago.length} de ellas están marcadas como "Comprobante verificado"`, detalle: verificadasSinPago.slice(0, 12).map((i) => i.oferta.servicio).join(" · ") },
+    m.revisar.length && { titulo: `${m.revisar.length} transferencia(s) sin instalación: ${T.fmtCOP(suma(m.revisar))}`, detalle: "Revísalas abajo, en «Por revisar»." },
+    conProblema.length && { rojo: true, titulo: `${conProblema.length} conciliación(es) con novedad`, detalle: conProblema.map((g) => `${g.i.map((i) => i.oferta.servicio).join("+") || "-"}: ${g.problema}`).join(" · ") },
+    m.malValor.length && { titulo: `${m.malValor.length} instalación(es) sin valor enviado a Biver o mal digitado`, detalle: m.malValor.slice(0, 12).map((o) => `${o.servicio} (${o.valor_facturado === null || o.valor_facturado === undefined ? "sin valor" : T.fmtCOP(o.valor_facturado)})`).join(" · ") },
+    m.nomina.length && { titulo: `${m.nomina.length} por nómina (${T.fmtCOP(suma(m.nomina))}): verifica que se hayan descontado`, detalle: nominaDeTecnico.length ? `En ${nominaDeTecnico.length} la observación la escribió el mismo técnico: ${nominaDeTecnico.map((i) => i.oferta.servicio).join(", ")}.` : "Se toman de la observación de la instalación o se marcan a mano." },
+    m.sinRevisar && { titulo: `${m.sinRevisar} soporte(s) sin revisar contra fotos repetidas`, detalle: "Pulsa «Revisar fotos repetidas»." },
+  ].filter(Boolean);
+
+  const VISTAS = [["revisar", "Por revisar", m.revisar.length], ["sinpago", "Sin pago", m.sinPago.length], ["ok", "Conciliadas", m.conciliadas.length], ["nomina", "Por nómina", m.nomina.length], ["otros", "Otro concepto", m.otros.length]];
+
+  return (
+    <div className="amg-conciliacion">
+      <div className="amg-card" style={{ padding: 12, marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <label className="amg-btn primary" style={{ cursor: "pointer" }}><Upload size={14} /> Cargar transferencias recibidas
+            <input className="amg-input-extracto" type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} disabled={!!ocupado} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; cargar(f); }} /></label>
+          <button className="amg-btn" disabled={!!ocupado || !datos.transferencias.length} title="Cruza otra vez lo pendiente (por si ya registraron más instalaciones)" onClick={() => hacer("Cruzando...", async () => { const r = await D.cruzarPendientes(session.id); return `Conciliadas ahora: ${r.conciliadas}. Por nómina: ${r.nomina}.`; })}><RefreshCw size={14} /> Volver a cruzar</button>
+          <button className="amg-btn" disabled={!!ocupado || !m.sinRevisar} onClick={() => hacer("Revisando fotos...", async () => {
+            const paths = datos.ofertas.filter((o) => o.ejecucion === "Realizada" && m.enRango(o.fecha_prog)).map((o) => o.soporte_pago_path).filter(Boolean);
+            const r = await D.calcularHuellas(paths, datos.hashes, (k, n) => setOcupado(`Revisando fotos ${k} de ${n}...`));
+            return `Fotos revisadas: ${r.nuevas.length}.${r.fallidas ? ` No se pudieron leer ${r.fallidas}.` : ""} Las repetidas salen en las alertas.`;
+          })}><Camera size={14} /> Revisar fotos repetidas</button>
+          <button className="amg-btn" disabled={!datos.transferencias.length} onClick={exportar}><Download size={14} /> Exportar (CSV)</button>
+          {ocupado && <span style={{ fontSize: 12.5, color: "var(--accent)" }}>{ocupado}</span>}
+        </div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Archivo de Excel con las columnas <b>FECHA</b>, <b>VALOR</b>, <b>USUARIO</b> y, opcional, <b>REFERENCIA</b>. Se compara con el «valor enviado a Biver» de las instalaciones realizadas. Cargar el mismo archivo otra vez no duplica nada.</div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10, fontSize: 12.5 }}>
+          <label>Desde <input type="date" className="amg-input amg-conc-desde" style={{ width: 145 }} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+          <label>hasta <input type="date" className="amg-input amg-conc-hasta" style={{ width: 145 }} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+          <button className="amg-btn" onClick={() => { setDesde(""); setHasta(""); }}>Todo</button>
+        </div>
+      </div>
+
+      {aviso && <div className="amg-alert amg-conc-aviso" style={{ marginBottom: 10, background: "rgba(63,157,110,0.12)" }}><Check size={14} /> {aviso}</div>}
+      {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
+        <ui.StatCard label="Recibido" value={T.fmtCOP(suma(m.recibidas))} sub={`${m.recibidas.length} transferencias`} accent />
+        <ui.StatCard label="Conciliadas" value={m.conciliadas.length} sub={T.fmtCOP(suma(m.conciliadas, "recibido"))} />
+        <ui.StatCard label="Por revisar" value={m.revisar.length} sub={T.fmtCOP(suma(m.revisar))} />
+        <ui.StatCard label="Instalaciones sin pago" value={m.sinPago.length} sub={T.fmtCOP(suma(m.sinPago))} />
+        <ui.StatCard label="Por nómina" value={m.nomina.length} sub={T.fmtCOP(suma(m.nomina))} />
+      </div>
+
+      {datos.transferencias.length > 0 && alertas.length > 0 && (
+        <div className="amg-card amg-conc-alertas" style={{ padding: 12, marginBottom: 12 }}>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>Alertas</div>
+          {alertas.map((a, k) => (
+            <div key={k} style={{ display: "flex", gap: 8, padding: "6px 0", borderTop: k ? "1px solid var(--border)" : "none" }}>
+              <AlertTriangle size={14} style={{ color: a.rojo ? "var(--red)" : "var(--accent)", flexShrink: 0, marginTop: 2 }} />
+              <div style={{ fontSize: 12.5 }}><b>{a.titulo}</b><div style={{ color: "var(--text-dim)", fontSize: 12 }}>{a.detalle}</div></div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 10, flexWrap: "wrap" }}>
+        {VISTAS.map(([k, nombre, n]) => <div key={k} className={`amg-tab ${vista === k ? "active" : ""}`} onClick={() => setVista(k)}>{nombre} ({n})</div>)}
+      </div>
+
+      <div className="amg-card" style={{ overflowX: "auto" }}>
+        {vista === "revisar" && (
+          <table className="amg-table amg-conc-revisar" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Fecha</th><th>Valor</th><th>Usuario</th><th>Referencia</th><th>Posibles cruces</th><th></th></tr></thead>
+            <tbody>
+              {m.revisar.map((t) => {
+                const sug = C.sugerencias(t, m.e.libresT, m.e.libresI);
+                return (
+                  <tr key={t.id}>
+                    <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(t.fecha)}</td>
+                    <td className="amg-mono">{T.fmtCOP(t.valor)}</td>
+                    <td>{t.fila.usuario}
+                      {t.tecnicoId ? <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{nombreDe(t.tecnicoId)}</div>
+                        : <select className="amg-select amg-conc-nombre" style={{ display: "block", width: 190, marginTop: 3 }} value="" disabled={!!ocupado} onChange={(e) => asignarNombre(t.fila.usuario, e.target.value)}>
+                            <option value="">¿Qué técnico es?</option>{[...db.technicians].sort((a, b) => a.name.localeCompare(b.name, "es")).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                          </select>}
+                    </td>
+                    <td className="amg-mono">{t.referencia || "-"}</td>
+                    <td style={{ minWidth: 260 }}>
+                      {sug.length === 0 && <span style={{ color: "var(--text-faint)" }}>Sin sugerencias</span>}
+                      {sug.map((s, k) => {
+                        const inst = s.instalaciones.map((id) => m.e.libresI.find((i) => i.id === id));
+                        return (
+                          <div key={k} style={{ marginBottom: 4 }}>
+                            <button className="amg-btn amg-conc-sugerencia" style={chico} disabled={!!ocupado} onClick={() => conciliar(s.transferencias, s.instalaciones)}>Conciliar</button>{" "}
+                            <span>{inst.map((i) => `${i.oferta.servicio} (${nombreDe(i.tecnicoId)}, ${ui.fmtDate(i.fecha)}, ${T.fmtCOP(i.valor)})`).join(" + ")}</span>
+                            <div style={{ fontSize: 11, color: "var(--accent)" }}>{s.motivo}{s.transferencias.length > 1 ? ` (con ${s.transferencias.length} pagos)` : ""}</div>
+                          </div>
+                        );
+                      })}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <button className="amg-btn amg-conc-elegir" style={chico} disabled={!!ocupado} onClick={() => setManual({ t: [t.id], i: [] })}>Elegir</button>{" "}
+                      <button className="amg-btn ghost amg-conc-otro" style={chico} disabled={!!ocupado} onClick={() => otroConcepto(t)}>Otro concepto</button>{" "}
+                      <button className="amg-btn ghost" style={chico} disabled={!!ocupado} onClick={() => anular(t.fila)}>Anular</button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!m.revisar.length && <tr><td colSpan={6} style={{ textAlign: "center", padding: 20, color: "var(--text-faint)" }}>{datos.transferencias.length ? "No hay transferencias por revisar en estas fechas." : "Carga el archivo de transferencias para empezar."}</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {vista === "sinpago" && (
+          <table className="amg-table amg-conc-sinpago" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Técnico</th><th>Debe llegar</th><th>Cobro al cliente</th><th>Referencia / observación</th><th>Soporte</th><th></th></tr></thead>
+            <tbody>
+              {m.sinPago.map((i) => (
+                <tr key={i.id}>
+                  <td className="amg-mono">{i.oferta.servicio}</td>
+                  <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(i.fecha)}{reciente(i) && <div style={{ fontSize: 10.5, color: "var(--accent)" }}>reciente: puede venir en el próximo archivo</div>}</td>
+                  <td>{nombreDe(i.tecnicoId)}</td>
+                  <td className="amg-mono">{T.fmtCOP(i.valor)}</td>
+                  <td style={{ fontSize: 11.5 }}>{i.oferta.cobro_metodo || "-"}{i.oferta.comprobante_ok && <div style={{ color: "var(--red)" }}>marcado verificado</div>}</td>
+                  <td style={{ fontSize: 11.5, maxWidth: 240 }}>{[i.oferta.comprobante_ref, i.oferta.ejecucion_nota].filter(Boolean).join(" · ") || "-"}</td>
+                  <td>{botonSoporte(i.oferta)}</td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <button className="amg-btn" style={chico} disabled={!!ocupado || !m.e.libresT.length} onClick={() => setManual({ t: [], i: [i.id] })}>Elegir pago</button>{" "}
+                    <button className="amg-btn ghost amg-conc-por-nomina" style={chico} disabled={!!ocupado} onClick={() => porNomina(i)}>Por nómina</button>
+                  </td>
+                </tr>
+              ))}
+              {!m.sinPago.length && <tr><td colSpan={8} style={{ textAlign: "center", padding: 20, color: "var(--text-faint)" }}>No hay instalaciones sin pago en estas fechas.</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {vista === "ok" && (
+          <table className="amg-table amg-conc-ok" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Transferencia(s)</th><th>Instalación(es)</th><th>Recibido</th><th>Debía llegar</th><th>Cruce</th><th></th></tr></thead>
+            <tbody>
+              {m.conciliadas.map((g) => (
+                <tr key={g.id}>
+                  <td>{g.t.map((t) => <div key={t.id}>{ui.fmtDate(t.fecha)} · {t.usuario} · {T.fmtCOP(t.valor)}{t.referencia ? ` · ref. ${t.referencia}` : ""}</div>)}</td>
+                  <td>{g.i.map((i) => <div key={i.id}><span className="amg-mono">{i.oferta.servicio}</span> · {nombreDe(i.tecnicoId)} · {ui.fmtDate(i.fecha)} {botonSoporte(i.oferta)}</div>)}</td>
+                  <td className="amg-mono">{T.fmtCOP(g.recibido)}</td>
+                  <td className="amg-mono">{T.fmtCOP(g.debia)}</td>
+                  <td>{g.manual ? "Manual" : "Automático"}{g.problema && <div style={{ color: "var(--red)", fontSize: 11 }}>{g.problema}</div>}</td>
+                  <td><button className="amg-btn ghost amg-conc-deshacer" style={chico} disabled={!!ocupado} onClick={() => window.confirm("¿Deshacer esta conciliación? Vuelve a quedar por revisar.") && hacer("Deshaciendo...", async () => { await D.deshacerEnlaces(g.enlaces.map((l) => l.id)); return "Conciliación deshecha."; })}>Deshacer</button></td>
+                </tr>
+              ))}
+              {!m.conciliadas.length && <tr><td colSpan={6} style={{ textAlign: "center", padding: 20, color: "var(--text-faint)" }}>Nada conciliado en estas fechas.</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {vista === "nomina" && (
+          <table className="amg-table amg-conc-nomina" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Técnico</th><th>Valor</th><th>Observación</th><th>Origen</th><th></th></tr></thead>
+            <tbody>
+              {m.nomina.map((i) => (
+                <tr key={i.id}>
+                  <td className="amg-mono">{i.oferta.servicio}</td>
+                  <td className="amg-mono">{ui.fmtDate(i.fecha)}</td>
+                  <td>{nombreDe(i.tecnicoId)}</td>
+                  <td className="amg-mono">{T.fmtCOP(i.valor)}</td>
+                  <td style={{ fontSize: 11.5, maxWidth: 260 }}>{i.oferta.ejecucion_nota || "-"}</td>
+                  <td style={{ fontSize: 11.5 }}>{i.enlace.tipo === "manual" ? "Marcado a mano" : "Según la observación"}{(usuarios[i.oferta.ejecucion_by] || {}).name ? <div style={{ color: "var(--text-faint)" }}>registró: {usuarios[i.oferta.ejecucion_by].name}</div> : null}</td>
+                  <td><button className="amg-btn ghost" style={chico} disabled={!!ocupado} onClick={() => hacer("Guardando...", async () => { await D.deshacerEnlaces([i.enlace.id]); return `Servicio ${i.oferta.servicio} ya no cuenta como nómina.`; })}>No es nómina</button></td>
+                </tr>
+              ))}
+              {!m.nomina.length && <tr><td colSpan={7} style={{ textAlign: "center", padding: 20, color: "var(--text-faint)" }}>No hay descuentos por nómina en estas fechas.</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {vista === "otros" && (
+          <table className="amg-table amg-conc-otros" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Fecha</th><th>Valor</th><th>Usuario</th><th>Concepto</th><th></th></tr></thead>
+            <tbody>
+              {m.otros.map((t) => (
+                <tr key={t.id}><td className="amg-mono">{ui.fmtDate(t.fecha)}</td><td className="amg-mono">{T.fmtCOP(t.valor)}</td><td>{t.usuario}</td><td>{t.otro_concepto}</td>
+                  <td><button className="amg-btn ghost" style={chico} disabled={!!ocupado} onClick={() => hacer("Guardando...", async () => { await D.cambiarTransferencias([t.id], { otro_concepto: null }); return "Devuelta a revisión."; })}>Devolver a revisión</button></td></tr>
+              ))}
+              {!m.otros.length && <tr><td colSpan={5} style={{ textAlign: "center", padding: 20, color: "var(--text-faint)" }}>Nada marcado como otro concepto.</td></tr>}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {archivos.length > 0 && (
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
+          Archivos cargados: {archivos.map(([nombre, lista]) => <span key={nombre} style={{ marginRight: 12 }}>{nombre} ({lista.length}) <button className="amg-btn ghost" style={chico} disabled={!!ocupado} onClick={() => anularArchivo(nombre, lista)}>Anular archivo</button></span>)}
+        </div>
+      )}
+
+      {manual && <CruceManual inicial={manual} transferencias={m.e.libresT} instalaciones={m.e.libresI} nombreDe={nombreDe} ui={ui} ocupado={!!ocupado} onClose={() => setManual(null)} onGuardar={conciliar} />}
+    </div>
+  );
+}
+
+// Elegir a mano qué pagos corresponden a qué instalaciones (puede ser más de uno de cada lado).
+function CruceManual({ inicial, transferencias, instalaciones, nombreDe, ui, ocupado, onClose, onGuardar }) {
+  const [t, setT] = useState(() => new Set(inicial.t));
+  const [i, setI] = useState(() => new Set(inicial.i));
+  const [q, setQ] = useState("");
+  const base = transferencias.find((x) => x.id === inicial.t[0]) || instalaciones.find((x) => x.id === inicial.i[0]);
+  const orden = (lista) => [...lista].sort((a, b) => (a.tecnicoId !== base.tecnicoId) - (b.tecnicoId !== base.tecnicoId) || Math.abs(C.diasEntre(base.fecha, a.fecha)) - Math.abs(C.diasEntre(base.fecha, b.fecha)));
+  const pasa = (texto) => !q.trim() || texto.toLowerCase().includes(q.trim().toLowerCase());
+  const cambiar = (set, id) => set((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const totalT = suma(transferencias.filter((x) => t.has(x.id))), totalI = suma(instalaciones.filter((x) => i.has(x.id)));
+  const lista = (titulo, items, marcadas, set, texto, clase) => (
+    <div style={{ flex: "1 1 280px", minWidth: 0 }}>
+      <div className="amg-label">{titulo}</div>
+      <div className={clase} style={{ maxHeight: 300, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 6, padding: 6 }}>
+        {orden(items).filter((x) => marcadas.has(x.id) || pasa(texto(x))).slice(0, 60).map((x) => (
+          <label key={x.id} style={{ display: "flex", gap: 6, alignItems: "flex-start", padding: "3px 0", fontSize: 12 }}>
+            <input type="checkbox" checked={marcadas.has(x.id)} onChange={() => cambiar(set, x.id)} /> <span>{texto(x)}</span>
+          </label>
+        ))}
+        {!items.length && <span style={{ fontSize: 12, color: "var(--text-faint)" }}>No hay pendientes.</span>}
+      </div>
+    </div>
+  );
+  return (
+    <ui.Modal title="Conciliar a mano" onClose={onClose} width={760}
+      footer={<><button className="amg-btn" onClick={onClose}>Cancelar</button><button className="amg-btn primary amg-conc-guardar" disabled={ocupado || !t.size || !i.size} onClick={() => onGuardar([...t], [...i])}><Check size={14} /> Conciliar</button></>}>
+      <input className="amg-input" style={{ width: "100%", marginBottom: 8 }} placeholder="Buscar por técnico, servicio, cliente o valor..." value={q} onChange={(e) => setQ(e.target.value)} />
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        {lista("Transferencias sin conciliar", transferencias, t, setT, (x) => `${ui.fmtDate(x.fecha)} · ${x.fila.usuario} · ${T.fmtCOP(x.valor)}${x.referencia ? ` · ref. ${x.referencia}` : ""}`, "amg-conc-lista-t")}
+        {lista("Instalaciones sin pago", instalaciones, i, setI, (x) => `${x.oferta.servicio} · ${nombreDe(x.tecnicoId)} · ${ui.fmtDate(x.fecha)} · ${T.fmtCOP(x.valor)} · ${x.oferta.cliente || ""}`, "amg-conc-lista-i")}
+      </div>
+      <div style={{ marginTop: 8, fontSize: 13 }}>Recibido <b>{T.fmtCOP(totalT)}</b> · debía llegar <b>{T.fmtCOP(totalI)}</b>{t.size && i.size && totalT !== totalI ? <span style={{ color: "var(--red)" }}> · diferencia {T.fmtCOP(totalT - totalI)} (quedará señalada)</span> : null}</div>
+    </ui.Modal>
+  );
+}

@@ -7,6 +7,8 @@ import GuionLlamada from "./GuionLlamada";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import { mensajeCliente } from "./lib/tv/mensajeWsp";
 import { subirCatalogo, urlCatalogo } from "./lib/tv/catalogoPdf";
+import ConciliacionTv from "./ConciliacionTv";
+import { referenciaValida } from "./lib/tv/conciliacion";
 import ExportMenu from "./ExportMenu";
 import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
@@ -66,7 +68,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
-  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }].filter((x) => !esTecnico || x.key === "ejecucion");
+  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
   return (
     <div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
@@ -78,6 +80,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
 
       {cfg && tab === "agenda" && <Agenda zona={zona} queue={queue} offerBy={offerBy} cfg={cfg} canEdit={canEdit} ui={ui} usuarios={usuarios} onOpen={setSel} onReload={recargar} loading={loading} db={db} persist={persist} addAudit={addAudit} session={session} onMsg={setMsg} onError={setError} />}
       {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} />}
+      {cfg && tab === "conciliacion" && isAdmin && <ConciliacionTv db={db} session={session} ui={ui} />}
       {cfg && tab === "auditorias" && !esTecnico && <AuditoriasTv cfg={cfg} offers={offers} technicians={db.technicians}session={session} canEdit={canEdit} ui={ui} onMsg={setMsg} />}
 
       {sel && (
@@ -1025,6 +1028,9 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     if (!f.tecnicoId) return setError("Elige el técnico que hizo (o debía hacer) la instalación, o \"Sin técnico\".");
     if (realizada && (f.valorCobrado === "" || f.valorCobrado === null) && (esAdmin || Number(offer.valor_total) > 0)) return setError("Escribe el valor cobrado.");
     if (realizada && !f.metodo) return setError("Elige cómo se pagó (efectivo o transferencia).");
+    // La referencia es obligatoria en las transferencias. Una que ya estaba registrada sin referencia se puede seguir editando.
+    const yaSinRef = offer.ejecucion === "Realizada" && offer.cobro_metodo === "Transferencia" && !referenciaValida(offer.comprobante_ref) && f.comprobanteRef.trim() === String(offer.comprobante_ref || "").trim();
+    if (realizada && f.metodo === "Transferencia" && !referenciaValida(f.comprobanteRef) && !yaSinRef) return setError("Escribe la referencia del comprobante de la transferencia: el número que aparece en él (mínimo 4 dígitos).");
     if (!realizada && !f.motivo) return setError("Elige la objeción principal (por qué no se realizó o se reprogramó).");
     if (!realizada && f.motivo === "Otra" && !f.nota.trim()) return setError("Escribe cuál fue el motivo.");
     setBusy(true);
@@ -1082,9 +1088,12 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
             {f.metodo === "Transferencia" && (
               <>
                 <label style={{ display: esTecnico ? "none" : "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.comprobanteOk} onChange={(e) => set({ comprobanteOk: e.target.checked })} /> Comprobante verificado</label>
-                <div><input className="amg-input" placeholder="Referencia del comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
+                <div><label className="amg-label">Referencia del comprobante *</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
                 <div style={{ gridColumn: "1 / -1" }}><DatosTransferencia cfg={cfg} compacto /></div>
               </>
+            )}
+            {f.metodo === "Efectivo" && (
+              <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Referencia de la transferencia a Biver (si envió el valor por transferencia)</label><input className="amg-input amg-referencia" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
             )}
           </div>
         )}
