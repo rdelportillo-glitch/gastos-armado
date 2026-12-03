@@ -84,6 +84,13 @@ export async function registrarLlamada(fila) {
   if (error) throw new Error(error.message);
   return data;
 }
+// Varias gestiones de una vez (carga de confirmaciones de Jamar), en tandas.
+export async function registrarLlamadas(filas) {
+  for (let i = 0; i < filas.length; i += 200) {
+    const { error } = await supabase.from("preventive_calls").insert(filas.slice(i, i + 200));
+    if (error) throw new Error(error.message);
+  }
+}
 // Comentario de la confirmación de cada servicio, para los PDF de rutas (Asignación y Carga): lo que se escribió al pulsar «Confirmó» en la gestión preventiva.
 // Devuelve Map(servicio → [{ fecha, nota }]) con las confirmaciones vigentes (la última gestión de cada servicio y fecha decide; si después canceló o se revirtió, no cuenta).
 // Si no se puede leer (por ejemplo, sin la tabla), devuelve vacío y el PDF sale sin esa columna.
