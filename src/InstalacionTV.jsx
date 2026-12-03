@@ -8,7 +8,7 @@ import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import { mensajeCliente } from "./lib/tv/mensajeWsp";
 import { subirCatalogo, urlCatalogo } from "./lib/tv/catalogoPdf";
 import ConciliacionTv from "./ConciliacionTv";
-import { referenciaValida } from "./lib/tv/conciliacion";
+import { referenciaValida, esNomina } from "./lib/tv/conciliacion";
 import ExportMenu from "./ExportMenu";
 import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
@@ -622,13 +622,10 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
     return o.descuento_cliente ? <div style={{ fontSize: 10.5, color: "var(--accent)" }}>con descuento</div> : null;
   };
 
-  // Control del cobro de una instalación: efectivo entregado / comprobante verificado / soporte de pago. Lo usan la tabla y las tarjetas del técnico.
+  // Control del cobro de una instalación: comprobante verificado / soporte de pago. Lo usan la tabla y las tarjetas del técnico.
   const controlCobro = (o) => (
     <>
-                {o.ejecucion === "Realizada" && o.cobro_metodo === "Efectivo" && (
-                  <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" disabled={!canEdit} checked={!!o.efectivo_entregado} onChange={(e) => toggle(o, { efectivo_entregado: e.target.checked, efectivo_entregado_at: e.target.checked ? new Date().toISOString() : null })} /> Efectivo entregado</label>
-                )}
-                {o.ejecucion === "Realizada" && o.cobro_metodo === "Transferencia" && (
+                {o.ejecucion === "Realizada" && (
                   <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" disabled={!canEdit} checked={!!o.comprobante_ok} onChange={(e) => toggle(o, { comprobante_ok: e.target.checked })} /> Comprobante verificado</label>
                 )}
                 {o.ejecucion === "Realizada" && (
@@ -673,8 +670,8 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
         <ui.StatCard label="No realizadas" value={n((o) => o.ejecucion === "No realizada")} sub={`${n((o) => o.ejecucion === "Reprogramada")} reprogramadas`} />
         <ui.StatCard label="Cobrado" value={T.fmtCOP(realizadas.reduce((s, o) => s + (Number(o.valor_cobrado) || 0), 0))} />
         <ui.StatCard label="Enviado a Biver" value={T.fmtCOP(realizadas.reduce((s, o) => s + (Number(o.valor_facturado) || 0), 0))} sub={`${realizadas.filter((o) => !(Number(o.valor_facturado) > 0)).length} realizadas sin valor enviado`} />
-        <ui.StatCard label="Efectivo por entregar" value={T.fmtCOP(realizadas.filter((o) => o.cobro_metodo === "Efectivo" && !o.efectivo_entregado).reduce((s, o) => s + (Number(o.valor_cobrado) || 0), 0))} />
-        <ui.StatCard label="Comprobantes pendientes" value={realizadas.filter((o) => o.cobro_metodo === "Transferencia" && !o.comprobante_ok).length} />
+        <ui.StatCard label="Realizadas sin soporte" value={realizadas.filter((o) => !o.soporte_pago_path).length} />
+        <ui.StatCard label="Comprobantes pendientes" value={realizadas.filter((o) => !o.comprobante_ok).length} />
         {!esTecnico && <ui.StatCard label="No realizadas por auditar" value={n((o) => o.ejecucion === "No realizada" && !auditorias.get(o.id))} sub={`${n((o) => (audDeOferta(o) || {}).resultado === "Lo realizó por aparte")} lo hicieron por aparte`} />}
         {!esTecnico && <ui.StatCard label="Descuentos por auditoría" value={T.fmtCOP(enRango.reduce((s, o) => s + ((audDeOferta(o) || {}).aplica_descuento ? Number(audDeOferta(o).valor) || 0 : 0), 0))} sub={`${n((o) => (audDeOferta(o) || {}).aplica_descuento)} con descuento`} />}
       </div>
@@ -769,7 +766,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
         </table>
       </div>
       )}
-      <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>El técnico reporta cómo le fue; aquí se registra el resultado, el cobro y el control del efectivo (entregado al jefe de operaciones) o de la transferencia (comprobante verificado).</div>
+      <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>El técnico reporta cómo le fue; aquí se registra el resultado, el cobro y la transferencia a Biver (referencia, soporte y comprobante verificado).</div>
 
       {audDe && (
         <AuditoriaTvModal cfg={cfg} session={session} offer={audDe}auditoria={auditorias.get(audDe.id) || null} tecnico={tecName[tecDe(audDe)] || ""} tecnicoId={tecDe(audDe)} canEdit={canEdit} ui={ui} onClose={() => setAudDe(null)}
@@ -1009,8 +1006,8 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     descuento: !!offer.descuento_cliente,
     // Valor cobrado y valor a Biver salen de las reglas fijas (lib/tv/tvCobro); si ya está realizada se muestra lo guardado.
     valorCobrado: offer.ejecucion === "Realizada" && offer.valor_cobrado !== null && offer.valor_cobrado !== undefined ? offer.valor_cobrado : valorACobrar(offer) || "",
-    valorFacturado: offer.ejecucion === "Realizada" ? offer.valor_facturado ?? "" : valorBiver(offer) ?? "", metodo: offer.cobro_metodo || offer.forma_pago || "",
-    comprobanteOk: !!offer.comprobante_ok, comprobanteRef: offer.comprobante_ref || "", efectivoEntregado: !!offer.efectivo_entregado,
+    valorFacturado: offer.ejecucion === "Realizada" ? offer.valor_facturado ?? "" : valorBiver(offer) ?? "",
+    comprobanteOk: !!offer.comprobante_ok, comprobanteRef: offer.comprobante_ref || "", nomina: offer.ejecucion === "Realizada" && esNomina(offer.ejecucion_nota),
     reclamo: offer.reclamo || "", nota: detalleIni,
   });
   const [busy, setBusy] = useState(false);
@@ -1018,6 +1015,8 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
   const [archivo, setArchivo] = useState(null);
   const set = (p) => setF((x) => ({ ...x, ...p }));
   const realizada = f.ejecucion === "Realizada";
+  const nadaQueEnviar = !esTecnico && f.valorFacturado !== "" && Number(f.valorFacturado) === 0;
+  const pideSoporte = realizada && !f.nomina && !nadaQueEnviar;
   const esAdmin = session.role === "admin"; // solo el administrador cambia el valor cobrado
   const conDescuento = { ...offer, descuento_cliente: f.descuento };
   const ponerDescuento = (v) => { const o = { ...offer, descuento_cliente: v }; set({ descuento: v, valorCobrado: valorACobrar(o) || "", valorFacturado: valorBiver(o) ?? "" }); };
@@ -1027,24 +1026,29 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     if (!f.ejecucion) return setError("Elige qué pasó con la instalación.");
     if (!f.tecnicoId) return setError("Elige el técnico que hizo (o debía hacer) la instalación, o \"Sin técnico\".");
     if (realizada && (f.valorCobrado === "" || f.valorCobrado === null) && (esAdmin || Number(offer.valor_total) > 0)) return setError("Escribe el valor cobrado.");
-    if (realizada && !f.metodo) return setError("Elige cómo se pagó (efectivo o transferencia).");
-    // La referencia es obligatoria en las transferencias. Una que ya estaba registrada sin referencia se puede seguir editando.
-    const yaSinRef = offer.ejecucion === "Realizada" && offer.cobro_metodo === "Transferencia" && !referenciaValida(offer.comprobante_ref) && f.comprobanteRef.trim() === String(offer.comprobante_ref || "").trim();
-    if (realizada && f.metodo === "Transferencia" && !referenciaValida(f.comprobanteRef) && !yaSinRef) return setError("Escribe la referencia del comprobante de la transferencia: el número que aparece en él (mínimo 4 dígitos).");
+    // Referencia y soporte de la transferencia a Biver: obligatorios, salvo descuento por nómina o cuando no hay nada que enviar.
+    // Lo que ya estaba registrado sin ellos se puede seguir editando.
+    if (pideSoporte) {
+      const yaSinRef = offer.ejecucion === "Realizada" && !referenciaValida(offer.comprobante_ref) && f.comprobanteRef.trim() === String(offer.comprobante_ref || "").trim();
+      if (!referenciaValida(f.comprobanteRef) && !yaSinRef) return setError("Escribe la referencia del comprobante de la transferencia: el número que aparece en él (mínimo 4 dígitos).");
+      if (!archivo && !offer.soporte_pago_path && offer.ejecucion !== "Realizada") return setError("Adjunta el soporte de pago: la foto o el PDF del comprobante de la transferencia.");
+    }
+    const nota = f.nomina && !esNomina(f.nota) ? ["Descontado por nómina", f.nota.trim()].filter(Boolean).join(". ") : f.nota.trim();
     if (!realizada && !f.motivo) return setError("Elige la objeción principal (por qué no se realizó o se reprogramó).");
     if (!realizada && f.motivo === "Otra" && !f.nota.trim()) return setError("Escribe cuál fue el motivo.");
     setBusy(true);
+    // El soporte se sube primero: así no queda un cobro registrado sin él si la subida falla.
+    if (realizada && archivo) {
+      try { await T.subirSoporte(offer, archivo, session); }
+      catch (e) { setError(`No se pudo subir el soporte, así que no se guardó el resultado: ${e.message}`); setBusy(false); return; }
+    }
     try {
       await T.registrarEjecucion({ offer, session, soloTecnico: esTecnico, datos: {
-        ejecucion: f.ejecucion, tecnicoId: f.tecnicoId === SIN_TECNICO_TV ? null : f.tecnicoId, sinTecnico: f.tecnicoId === SIN_TECNICO_TV, valorCobrado: f.valorCobrado, valorFacturado: f.valorFacturado, cobroMetodo: f.metodo, comprobanteOk: f.comprobanteOk, comprobanteRef: f.comprobanteRef.trim(),
-        efectivoEntregado: f.efectivoEntregado, descuentoCliente: f.descuento, reclamo: f.reclamo.trim(), nota: realizada ? f.nota.trim() : (f.motivo + (f.nota.trim() ? " — " + f.nota.trim() : "")),
+        ejecucion: f.ejecucion, tecnicoId: f.tecnicoId === SIN_TECNICO_TV ? null : f.tecnicoId, sinTecnico: f.tecnicoId === SIN_TECNICO_TV, valorCobrado: f.valorCobrado, valorFacturado: f.valorFacturado, cobroMetodo: "Transferencia", comprobanteOk: f.comprobanteOk, comprobanteRef: f.comprobanteRef.trim(),
+        descuentoCliente: f.descuento, reclamo: f.reclamo.trim(), nota: realizada ? nota : (f.motivo + (f.nota.trim() ? " — " + f.nota.trim() : "")),
         convertidoEnCasa: indeciso ? (realizada ? true : f.ejecucion === "No realizada" && f.motivo ? false : null) : null,
       } });
     } catch (e) { setError(`${e.message}. Si es la primera vez, falta correr el SQL de la fase 2 (sql/20), el del valor facturado (sql/30) y el de "Sin técnico" (sql/82) en Supabase.`); setBusy(false); return; }
-    if (realizada && archivo) {
-      try { await T.subirSoporte(offer, archivo, session); }
-      catch (e) { setError(`El resultado se guardó, pero el soporte no se pudo subir: ${e.message}. Si es la primera vez, falta correr el SQL del soporte de pago (sql/21). Puedes volver a pulsar Guardar para reintentar.`); setBusy(false); return; }
-    }
     onSaved();
   };
 
@@ -1083,25 +1087,22 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
               {!esAdmin && !(Number(offer.valor_total) > 0) ? <div style={{ fontSize: 11, color: "var(--red)" }}>Sin valor acordado: lo completa el administrador.</div> : null}</div>
             <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono amg-valor-biver" disabled={esTecnico} title={esTecnico ? "Valor fijo" : undefined} value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
-            <div><label className="amg-label">Cómo se pagó *</label><select className="amg-select" value={f.metodo} onChange={(e) => set({ metodo: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select></div>
-            {f.metodo === "Efectivo" && !esTecnico && <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.efectivoEntregado} onChange={(e) => set({ efectivoEntregado: e.target.checked })} /> El técnico ya entregó el efectivo al jefe de operaciones (con foto del recibo firmado)</label>}
-            {f.metodo === "Transferencia" && (
+            <div><label className="amg-label">Referencia de la transferencia{pideSoporte ? " *" : ""}</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago a Biver es siempre por transferencia: si el cliente paga en efectivo, el técnico transfiere el valor.</div>
+            {!esTecnico && (
               <>
-                <label style={{ display: esTecnico ? "none" : "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.comprobanteOk} onChange={(e) => set({ comprobanteOk: e.target.checked })} /> Comprobante verificado</label>
-                <div><label className="amg-label">Referencia del comprobante *</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
-                <div style={{ gridColumn: "1 / -1" }}><DatosTransferencia cfg={cfg} compacto /></div>
+                <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.comprobanteOk} onChange={(e) => set({ comprobanteOk: e.target.checked })} /> Comprobante verificado</label>
+                <label className="amg-por-nomina" style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.nomina} onChange={(e) => set({ nomina: e.target.checked })} /> Se descuenta por nómina (sin transferencia)</label>
               </>
             )}
-            {f.metodo === "Efectivo" && (
-              <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Referencia de la transferencia a Biver (si envió el valor por transferencia)</label><input className="amg-input amg-referencia" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
-            )}
+            <div style={{ gridColumn: "1 / -1" }}><DatosTransferencia cfg={cfg} compacto /></div>
           </div>
         )}
 
         {realizada && (
           <div style={{ marginBottom: 12 }}>
-            <label className="amg-label">Soporte de pago ({f.metodo === "Transferencia" ? "comprobante de la transferencia" : f.metodo === "Efectivo" ? "foto del recibo firmado por el cliente" : "comprobante o recibo"})</label>
-            <input type="file" accept="image/*,application/pdf" onChange={(e) => setArchivo(e.target.files[0] || null)} />
+            <label className="amg-label">Soporte de pago (comprobante de la transferencia){pideSoporte && !offer.soporte_pago_path && offer.ejecucion !== "Realizada" ? " *" : ""}</label>
+            <input className="amg-soporte" type="file" accept="image/*,application/pdf" onChange={(e) => setArchivo(e.target.files[0] || null)} />
             <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>
               Foto o PDF de hasta 5 MB (las fotos se reducen solas). También se puede adjuntar después desde la tabla.
               {offer.soporte_pago_path ? ` Ya hay un soporte (${offer.soporte_pago_nombre || "archivo"}); si subes otro, pasa a ser el vigente y el anterior queda guardado.` : ""}
@@ -1203,7 +1204,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
     <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
       <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13 }}>{titulo}</div>
       <table className="amg-table" style={{ fontSize: 12.5 }}>
-        <thead><tr><th>{col}</th><th>Contactados</th><th>Aceptaron</th><th>Indecisos</th><th>Programadas</th><th>Realizadas</th><th>No realiz.</th><th>Repro.</th><th>Sin resultado</th><th>{tecnico ? "Concreción (realiz. ÷ programadas)" : "Concreción (aceptaron + indecisos ÷ gestiones)"}</th><th>Cumplimiento</th><th>Indecisos convertidos</th><th>Cobrado</th><th>Efectivo por entregar</th></tr></thead>
+        <thead><tr><th>{col}</th><th>Contactados</th><th>Aceptaron</th><th>Indecisos</th><th>Programadas</th><th>Realizadas</th><th>No realiz.</th><th>Repro.</th><th>Sin resultado</th><th>{tecnico ? "Concreción (realiz. ÷ programadas)" : "Concreción (aceptaron + indecisos ÷ gestiones)"}</th><th>Cumplimiento</th><th>Indecisos convertidos</th><th>Cobrado</th></tr></thead>
         <tbody>
           {filas.map((g) => {
             const conc = tecnico ? g.concrecionTecnico : g.concrecionGestor;
@@ -1211,19 +1212,18 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
               <tr key={g.clave}><td>{g.clave}</td><td className="amg-mono">{g.contactados}</td><td className="amg-mono">{g.aceptaron}</td><td className="amg-mono">{g.indecisos}</td><td className="amg-mono">{g.programadas}</td>
                 <td className="amg-mono" style={{ color: "var(--green)" }}>{g.realizadas}</td><td className="amg-mono">{g.noRealizadas}</td><td className="amg-mono">{g.reprogramadas}</td><td className="amg-mono">{g.pendientes}</td>
                 <td className="amg-mono" style={{ fontWeight: 600 }}>{pct1(conc)}</td><td className="amg-mono" style={meta(g.cumplimiento >= 95 || g.realizadas + g.noRealizadas + g.reprogramadas === 0)}>{g.realizadas + g.noRealizadas + g.reprogramadas ? pct1(g.cumplimiento) : "-"}</td>
-                <td className="amg-mono">{g.indecisos ? `${g.convertidos} de ${g.indecisos} (${pct1(g.conversionCasa)})` : "-"}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td>
-                <td className="amg-mono" style={{ color: g.efectivoPorEntregar ? "var(--red)" : undefined }}>{T.fmtCOP(g.efectivoPorEntregar)}</td></tr>
+                <td className="amg-mono">{g.indecisos ? `${g.convertidos} de ${g.indecisos} (${pct1(g.conversionCasa)})` : "-"}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td></tr>
             );
           })}
-          {filas.length === 0 && <tr><td colSpan={14} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
+          {filas.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
         </tbody>
       </table>
     </div>
   );
 
   const exportar = () => ui.downloadCSV("concrecion_instalacion_tv.csv",
-    ["Técnico", "Programadas", "Realizadas", "No realizadas", "Reprogramadas", "Sin resultado", "% concreción", "% cumplimiento", "Indecisos", "Indecisos convertidos", "Cobrado", "Valor enviado a Biver", "Efectivo por entregar", "Comprobantes pendientes", "Reclamos"],
-    ranking.filas.map((g) => [g.clave, g.programadas, g.realizadas, g.noRealizadas, g.reprogramadas, g.pendientes, pct1(g.concrecionTecnico), pct1(g.cumplimiento), g.indecisos, g.convertidos, g.cobrado, g.facturado, g.efectivoPorEntregar, g.comprobantesPendientes, g.reclamos]));
+    ["Técnico", "Programadas", "Realizadas", "No realizadas", "Reprogramadas", "Sin resultado", "% concreción", "% cumplimiento", "Indecisos", "Indecisos convertidos", "Cobrado", "Valor enviado a Biver", "Comprobantes pendientes", "Reclamos"],
+    ranking.filas.map((g) => [g.clave, g.programadas, g.realizadas, g.noRealizadas, g.reprogramadas, g.pendientes, pct1(g.concrecionTecnico), pct1(g.cumplimiento), g.indecisos, g.convertidos, g.cobrado, g.facturado, g.comprobantesPendientes, g.reclamos]));
 
   return (
     <div>
@@ -1259,9 +1259,9 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
         <ui.StatCard label="Concreción del técnico" value={pct1(t.concrecionTecnico)} sub="realizadas ÷ programadas" />
         <ui.StatCard label="Cumplimiento" value={<span style={meta(t.cumplimiento >= 95 || t.realizadas + t.noRealizadas + t.reprogramadas === 0)}>{t.realizadas + t.noRealizadas + t.reprogramadas ? pct1(t.cumplimiento) : "-"}</span>} sub="realizadas ÷ con resultado · meta ≥ 95%" />
         <ui.StatCard label="Indecisos convertidos" value={t.indecisos ? pct1(t.conversionCasa) : "-"} sub={`${t.convertidos} de ${t.indecisos} aceptaron en casa`} />
-        <ui.StatCard label="Cobrado" value={T.fmtCOP(t.cobrado)} sub={`${pct1(t.pctEfectivo)} en efectivo`} />
+        <ui.StatCard label="Cobrado" value={T.fmtCOP(t.cobrado)} sub="valor pagado por los clientes" />
         <ui.StatCard label="Enviado a Biver" value={T.fmtCOP(t.facturado)} sub={`${t.sinFacturar} realizadas sin valor enviado`} />
-        <ui.StatCard label="Efectivo por entregar" value={T.fmtCOP(t.efectivoPorEntregar)} sub={`${t.comprobantesPendientes} comprobantes pendientes`} />
+        <ui.StatCard label="Comprobantes pendientes" value={t.comprobantesPendientes} sub="realizadas sin comprobante verificado" />
         <ui.StatCard label="Reclamos" value={t.reclamos} />
       </div>
 
@@ -1273,7 +1273,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
             <tbody>{c.alertas.map((a, i) => <tr key={i}><td><ui.Badge text={a.tipo} color="red" /></td><td className="amg-mono">{a.servicio}</td><td>{a.tecnico}</td><td className="amg-mono">{a.valor === null ? "-" : T.fmtCOP(a.valor)}</td><td>{a.detalle}</td></tr>)}</tbody>
           </table>
         )}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Efectivo sin entregar por más de un día, transferencias sin comprobante verificado, cobros que difieren más de 5 % de lo acordado y realizadas sin valor cobrado.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Transferencias sin comprobante verificado o sin soporte, cobros que difieren más de 5 % de lo acordado y realizadas sin valor cobrado.</div>
       </div>
 
       <div className="amg-card amg-tendencia-tv" style={{ padding: 14, marginBottom: 14 }}>
@@ -1330,17 +1330,16 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
             <th className="amg-orden-concrecion" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "concrecion", dir: orden.campo === "concrecion" && orden.dir === "desc" ? "asc" : "desc" })}>Concreción{orden.campo === "concrecion" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
             <th>Cumplimiento</th><th>Indecisos convertidos</th>
             <th className="amg-orden-cobrado" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "cobrado", dir: orden.campo === "cobrado" && orden.dir === "desc" ? "asc" : "desc" })}>Cobrado{orden.campo === "cobrado" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
-            <th>Efectivo por entregar</th></tr></thead>
+            </tr></thead>
           <tbody>
             {ranking.filas.map((g) => (
               <tr key={g.clave} style={g.puesto === null ? { opacity: 0.6 } : undefined} title={g.puesto === null && g.clave !== "Sin técnico" ? `Menos de ${ranking.min} instalaciones programadas: no entra al ranking` : undefined}>
                 <td className="amg-mono" style={{ fontWeight: 700 }}>{g.puesto ?? "-"}</td><td>{g.clave}</td><td className="amg-mono">{g.programadas}</td>
                 <td className="amg-mono" style={{ color: "var(--green)" }}>{g.realizadas}</td><td className="amg-mono">{g.noRealizadas}</td><td className="amg-mono">{g.reprogramadas}</td><td className="amg-mono">{g.pendientes}</td>
                 <td className="amg-mono" style={{ fontWeight: 600 }}>{pct1(g.concrecionTecnico)}</td><td className="amg-mono" style={meta(g.cumplimiento >= 95 || g.realizadas + g.noRealizadas + g.reprogramadas === 0)}>{g.realizadas + g.noRealizadas + g.reprogramadas ? pct1(g.cumplimiento) : "-"}</td>
-                <td className="amg-mono">{g.indecisos ? `${g.convertidos} de ${g.indecisos} (${pct1(g.conversionCasa)})` : "-"}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td>
-                <td className="amg-mono" style={{ color: g.efectivoPorEntregar ? "var(--red)" : undefined }}>{T.fmtCOP(g.efectivoPorEntregar)}</td></tr>
+                <td className="amg-mono">{g.indecisos ? `${g.convertidos} de ${g.indecisos} (${pct1(g.conversionCasa)})` : "-"}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td></tr>
             ))}
-            {ranking.filas.length === 0 && <tr><td colSpan={12} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
+            {ranking.filas.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
           </tbody>
         </table>
       </div>
