@@ -69,6 +69,7 @@ import CargaMasivaModal from "./CargaMasivaModal";
 import ImportarPersonalModal from "./ImportarPersonalModal";
 import ImportarContactos from "./ImportarContactos";
 import { PARENTESCOS } from "./lib/colaboradores";
+import { libroPersonal } from "./lib/exportarPersonal";
 import AsignacionCsvModal from "./AsignacionCsvModal";
 import MiDesempeno from "./MiDesempeno";
 import { aplicarAsignacionCsv } from "./lib/asignacionCsv";
@@ -2207,6 +2208,18 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
     return `${nuevas.length} persona(s) creadas: ${nuevas.slice(0, 8).map((t) => `${t.code} ${t.name}`).join(", ")}${nuevas.length > 8 ? "..." : ""}.`;
   };
 
+  // Todo el personal (todos los estados) con todos sus datos. Lleva información sensible: solo administrador y queda en la auditoría.
+  const exportarPersonal = () => {
+    const hoy = todayISO();
+    XLSX.writeFile(libroPersonal(db.technicians, {
+      gasto: (t) => gastoPorTecnico[t.id] || 0,
+      coordinador: (t) => (t.category === "Administrativo" ? "" : coordinadorDe(coordCfg, t.department) || t.coordinator || ""),
+      edad: (t) => (t.birthDate ? edadA(t.birthDate, hoy) : ""),
+      antiguedad: (t) => (t.entryDate ? antiguedadTexto(mesesEntre(t.entryDate, t.status === "Retirado" && t.exitDate ? t.exitDate : hoy)) : ""),
+    }), `personal_${hoy}.xlsx`);
+    persist(addAudit(db, { userId: session.id, action: "Exportación de datos de personal", record: `${db.technicians.length} personas`, oldValue: "-", newValue: "Excel" }));
+  };
+
   const changeStatus = (tech, newStatus) => {
     const next0 = { ...db, technicians: db.technicians.map((t) => t.id === tech.id ? { ...t, status: newStatus, exitDate: newStatus === "Retirado" ? todayISO() : (newStatus === "Activo" && tech.status === "Retirado" ? "" : t.exitDate) } : t) };
     const next = addAudit(next0, { userId: session.id, action: `Cambio de estado de personal`, record: tech.id, oldValue: tech.status, newValue: newStatus });
@@ -2230,6 +2243,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
         <select className="amg-select" style={{ width: 180 }} value={depto} onChange={(e) => setDepto(e.target.value)}>
           <option value="">Todos los departamentos</option>{departamentos.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
+        {canChangeStatus && <button className="amg-btn amg-exportar-personal" title="Descarga un Excel con todos los datos de todo el personal (activos, inactivos y retirados)" onClick={exportarPersonal}><Download size={14} /> Exportar personal</button>}
         {canChangeStatus && <button className="amg-btn" title="Llena banco, tipo y número de cuenta, identificación y titular desde la hoja de pagos" onClick={() => setImportarBancos(true)}><Upload size={14} /> Importar datos bancarios</button>}
         {canEdit && <button className="amg-btn" title="Crear varias personas desde un Excel (descarga la plantilla con ejemplos)" onClick={() => setImportarPersonas(true)}><Upload size={14} /> Importar personas</button>}
         {canEdit && <button className="amg-btn amg-importar-contactos" title="Llena el familiar de contacto (nombre, parentesco y teléfono) y la fecha de nacimiento desde el Excel de colaboradores" onClick={() => setImportarContactos(true)}><Upload size={14} /> Importar contactos</button>}
