@@ -15,7 +15,9 @@ export function columnasPersonal(listas) {
     { key: "type", header: "CARGO", nota: `Técnico de campo: ${o(listas.cargosCampo)}. Administrativo: ${o(listas.cargosAdmin)}. Vacío = el primero.` },
     { key: "document", header: "DOCUMENTO", nota: "Número de identificación, sin puntos. Evita crear la misma persona dos veces.", alias: ["CEDULA", "IDENTIFICACION"] },
     { key: "phone", header: "TELEFONO", alias: ["CELULAR"] },
-    { key: "familyContactPhone", header: "TELEFONO FAMILIAR", nota: "Contacto de emergencia." },
+    { key: "familyContactName", header: "NOMBRE FAMILIAR", nota: "A quién llamar en una emergencia.", alias: ["CONTACTO DE EMERGENCIA"] },
+    { key: "familyContactRelationship", header: "PARENTESCO", nota: "Madre, Esposa, Hermano..." },
+    { key: "familyContactPhone", header: "TELEFONO FAMILIAR", nota: "Contacto de emergencia.", alias: ["TELEFONO DE EMERGENCIA"] },
     { key: "entryDate", header: "FECHA INGRESO", fecha: true, nota: "DD/MM/AAAA. Vacío = hoy." },
     { key: "birthDate", header: "FECHA NACIMIENTO", fecha: true, nota: "DD/MM/AAAA. La necesita el bono de cumpleaños." },
     { key: "department", header: "DEPARTAMENTO", nota: "Ver la hoja Listas." },
@@ -46,7 +48,7 @@ const SITIOS = ["Disponible", "Sede", "Almacén"];
 export function filasEjemplo(listas, hoy) {
   const f = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
   return [
-    { name: "EJEMPLO PEREZ GOMEZ JUAN", category: "Técnico de campo", type: listas.cargosCampo[0], document: "1000000001", phone: "3001234567", familyContactPhone: "3109876543", entryDate: f(hoy), birthDate: "15/03/1995",
+    { name: "EJEMPLO PEREZ GOMEZ JUAN", category: "Técnico de campo", type: listas.cargosCampo[0], document: "1000000001", phone: "3001234567", familyContactName: "GOMEZ MARIA", familyContactRelationship: "Madre", familyContactPhone: "3109876543", entryDate: f(hoy), birthDate: "15/03/1995",
       department: "Atlántico", city: "Barranquilla", contractType: listas.contratos[0], transportMode: listas.transportes[0], plate: "ABC12D", picoPlacaDay: listas.dias[0], capacityMinutes: 420, residence: "", bankAccount: "12345678901", bankAccountType: listas.cuentas[0], bankCode: "007", idType: "1", extremeUser: "juan.perez", usaAppBiver: "SI", appBiverId: "BIV-001", operationSite:"Disponible", assignOrder: 1, notes: "Fila de ejemplo: no se carga (el nombre empieza por EJEMPLO)." },
     { name: "EJEMPLO RUIZ LOPEZ MARIA", category: "Administrativo", type: listas.cargosAdmin[0], document: "1000000002", phone: "3151112233", entryDate: f(hoy), department: "Bolívar", city: "Cartagena de Indias", contractType: listas.contratos[0], notes: "Ejemplo de personal administrativo." },
   ];

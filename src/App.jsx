@@ -67,6 +67,8 @@ import { CARGOS_ADMINISTRATIVOS, esCumple, edadA, mesesEntre, antiguedadTexto } 
 import { usosDe } from "./lib/tiempoUso";
 import CargaMasivaModal from "./CargaMasivaModal";
 import ImportarPersonalModal from "./ImportarPersonalModal";
+import ImportarContactos from "./ImportarContactos";
+import { PARENTESCOS } from "./lib/colaboradores";
 import AsignacionCsvModal from "./AsignacionCsvModal";
 import MiDesempeno from "./MiDesempeno";
 import { aplicarAsignacionCsv } from "./lib/asignacionCsv";
@@ -2189,6 +2191,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
   };
 
   const [importarPersonas, setImportarPersonas] = useState(false); // creación de personal en masa desde Excel
+  const [importarContactos, setImportarContactos] = useState(false); // contacto de emergencia y fecha de nacimiento desde el Excel de colaboradores
   const listasPersonal = { categorias: CATEGORIAS_PERSONAL, cargosCampo: TIPOS_TECNICO_CAMPO, cargosAdmin: TIPOS_ADMINISTRATIVO, contratos: TIPOS_CONTRATO, transportes: MEDIOS_TRANSPORTE, dias: DIAS_PICO_PLACA, cuentas: TIPOS_CUENTA_BANCARIA };
   // Crea las personas ya validadas: cada una con su código consecutivo, activa y con el coordinador de su departamento.
   const crearPersonas = async (personas) => {
@@ -2229,6 +2232,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
         </select>
         {canChangeStatus && <button className="amg-btn" title="Llena banco, tipo y número de cuenta, identificación y titular desde la hoja de pagos" onClick={() => setImportarBancos(true)}><Upload size={14} /> Importar datos bancarios</button>}
         {canEdit && <button className="amg-btn" title="Crear varias personas desde un Excel (descarga la plantilla con ejemplos)" onClick={() => setImportarPersonas(true)}><Upload size={14} /> Importar personas</button>}
+        {canEdit && <button className="amg-btn amg-importar-contactos" title="Llena el familiar de contacto (nombre, parentesco y teléfono) y la fecha de nacimiento desde el Excel de colaboradores" onClick={() => setImportarContactos(true)}><Upload size={14} /> Importar contactos</button>}
         {canEdit && <button className="amg-btn primary" onClick={() => setEditing({})}><Plus size={14} /> Nueva persona</button>}
       </div>
 
@@ -2269,6 +2273,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
 
       {importarBancos && <ImportarBancarios ui={ASIGNACION_UI} db={db} persist={persist} addAudit={addAudit} session={session} onClose={() => setImportarBancos(false)} />}
       {importarPersonas && <ImportarPersonalModal ui={ASIGNACION_UI} listas={listasPersonal} existentes={db.technicians} onConfirm={crearPersonas} onClose={() => setImportarPersonas(false)} />}
+      {importarContactos && <ImportarContactos ui={ASIGNACION_UI} db={db} persist={persist} addAudit={addAudit} session={session} onClose={() => setImportarContactos(false)} />}
       {editing !== null && <TecnicoFormModal tech={editing} technicians={db.technicians} coordCfg={coordCfg} onClose={() => setEditing(null)} onSave={saveTech} />}
       {confirmAction && (
         <ConfirmModal title={`Cambiar estado a "${confirmAction.to}"`} message={`¿Confirmas cambiar el estado de ${confirmAction.tech.name} a ${confirmAction.to}? El historial de gastos se conserva.`}
@@ -2289,7 +2294,7 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
     bankAccount: tech.bankAccount || "", bankAccountType: tech.bankAccountType || "", extremeUser: tech.extremeUser || "",
     idType: tech.idType || "", bankCode: tech.bankCode || "", holderFirstName: tech.holderFirstName || "", holderLastName: tech.holderLastName || "",
     assignOrder: tech.assignOrder ?? "", coordinator: tech.coordinator || "", operationSite: tech.operationSite || "Disponible",
-    familyContactPhone: tech.familyContactPhone || "", birthDate: tech.birthDate || "", planDatosDirecto: !!tech.planDatosDirecto,
+    familyContactPhone: tech.familyContactPhone || "", familyContactName: tech.familyContactName || "", familyContactRelationship: tech.familyContactRelationship || "", birthDate: tech.birthDate || "", planDatosDirecto: !!tech.planDatosDirecto,
     usaAppBiver: !!tech.usaAppBiver, appBiverId: tech.appBiverId || "",
   });
   const optSelect = (value, onChange, options) => (
@@ -2324,6 +2329,11 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
         <div><label className="amg-label">Nombre completo</label><input className="amg-input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div><label className="amg-label">Documento</label><input className="amg-input" value={f.document} onChange={(e) => setF({ ...f, document: e.target.value })} /></div>
         <div><label className="amg-label">Teléfono</label><input className="amg-input" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+        <div><label className="amg-label">Nombre del familiar o contacto</label><input className="amg-input amg-familiar-nombre" placeholder="A quién llamar en una emergencia" value={f.familyContactName} onChange={(e) => setF({ ...f, familyContactName: e.target.value })} /></div>
+        <div><label className="amg-label">Parentesco</label>
+          <input className="amg-input amg-familiar-parentesco" list="amg-parentescos" placeholder="Madre, esposa, hermano..." value={f.familyContactRelationship} onChange={(e) => setF({ ...f, familyContactRelationship: e.target.value })} />
+          <datalist id="amg-parentescos">{PARENTESCOS.map((p) => <option key={p} value={p} />)}</datalist>
+        </div>
         <div><label className="amg-label">Teléfono de familiar o contacto</label><input className="amg-input" inputMode="tel" placeholder="Número de un familiar o contacto de emergencia" value={f.familyContactPhone} onChange={(e) => setF({ ...f, familyContactPhone: e.target.value })} /></div>
         <div><label className="amg-label">Fecha de ingreso</label><input type="date" className="amg-input" value={f.entryDate} onChange={(e) => setF({ ...f, entryDate: e.target.value })} /></div>
         <div><label className="amg-label">Fecha de nacimiento</label><input type="date" className="amg-input" value={f.birthDate} onChange={(e) => setF({ ...f, birthDate: e.target.value })} /></div>
@@ -2491,6 +2501,7 @@ function TecnicoPerfil({ db, techId, onBack }) {
         <div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>{tech.name}</div>
           <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>{tech.code} · {tech.category || "Técnico de campo"} · {tech.city}{tech.department ? `, ${tech.department}` : ""} · {tech.type} · Ingreso {fmtDate(tech.entryDate)} ({antiguedadTexto(mesesEntre(tech.entryDate, todayISO()))}){tech.birthDate ? ` · Nacimiento ${fmtDate(tech.birthDate)}` : ""}</div>
+          {(tech.familyContactName || tech.familyContactPhone) && <div className="amg-perfil-contacto" style={{ fontSize: 12.5, color: "var(--text-faint)", marginTop: 2 }}>Contacto de emergencia: {[`${tech.familyContactName || "sin nombre"}${tech.familyContactRelationship ? ` (${tech.familyContactRelationship})` : ""}`, tech.familyContactPhone].filter(Boolean).join(" · ")}</div>}
         </div>
         <Badge text={tech.status} color={statusColor(tech.status)} />
       </div>
