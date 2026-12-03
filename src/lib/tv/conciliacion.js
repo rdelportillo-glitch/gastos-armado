@@ -1,9 +1,15 @@
 // Conciliación de las transferencias recibidas (extracto en Excel) con las instalaciones de TV realizadas.
 // Lo que debe llegar por cada instalación es el «valor enviado a Biver». Sin dependencias, para poder probarlo aparte.
 //
+// Un solo comprobante puede pagar varias instalaciones: se comparan contra la SUMA, y el dinero recibido es el que manda.
+//
 // Cruce automático (solo lo que no deja dudas):
-//   1) misma referencia del comprobante y mismo valor;
-//   2) mismo técnico, mismo valor y fecha de la transferencia entre 1 día antes y 7 días después del servicio.
+//   1) misma referencia del comprobante y valor igual a la instalación (o a la suma de las que llevan esa referencia);
+//   2) instalaciones con el mismo comprobante (referencia o foto) cuya suma es la transferencia;
+//   3) mismo técnico, mismo valor y fecha de la transferencia entre 1 día antes y 7 días después del servicio;
+//   4) mismo técnico y fecha, y una única combinación de 2 o 3 instalaciones que suma la transferencia;
+//   5) dos transferencias del técnico que juntas suman una instalación, si no hay otra pareja posible.
+// Las instalaciones que se descontaron por nómina quedan de últimas y no entran en las sumas (4 y 5).
 // Si la transferencia y la instalación tienen referencias distintas, no se cruzan solas. Todo lo demás queda para revisión manual.
 
 export const DIAS_ANTES = 1;
@@ -114,7 +120,43 @@ export function buscarTecnico(usuario, tecnicos) {
 
 const enVentana = (t, i) => { const d = diasEntre(i.fecha, t.fecha); return d >= -DIAS_ANTES && d <= DIAS_DESPUES; };
 
-// transferencias: { id, fecha, valor, referencia, tecnicoId }; instalaciones: { id, fecha, valor, referencia, tecnicoId }.
+const sumar = (lista) => lista.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+const refCompatible = (t, i) => !normRef(t.referencia) || !normRef(i.referencia) || normRef(t.referencia) === normRef(i.referencia);
+const mismoTecnico = (lista) => new Set(lista.map((x) => x.tecnicoId)).size === 1;
+
+// Instalaciones que presentan el mismo comprobante: misma referencia o el mismo archivo de soporte (huella).
+export function comprobantesCompartidos(instalaciones) {
+  const padre = new Map();
+  const raiz = (k) => { let x = k; while (padre.get(x) !== x) x = padre.get(x); return x; };
+  const unir = (a, b) => { [a, b].forEach((k) => { if (!padre.has(k)) padre.set(k, k); }); padre.set(raiz(a), raiz(b)); };
+  instalaciones.forEach((i) => {
+    if (referenciaValida(i.referencia)) unir(`i${i.id}`, `r${normRef(i.referencia)}`);
+    if (i.huella) unir(`i${i.id}`, `h${i.huella}`);
+  });
+  const m = new Map();
+  instalaciones.forEach((i) => { if (!padre.has(`i${i.id}`)) return; const r = raiz(`i${i.id}`); m.set(r, [...(m.get(r) || []), i]); });
+  return [...m.values()].filter((g) => g.length > 1);
+}
+
+// ¿El dinero recibido cubre todas las instalaciones que presentan ese comprobante?
+// grupoDe(id): la conciliación { id, t: [transferencias], i: [instalaciones] } de la instalación, si tiene.
+export function revisarCompartido(items, grupoDe, porNomina = () => false) {
+  const deben = items.filter((i) => !porNomina(i.id));
+  const grupos = [...new Map(deben.map((i) => grupoDe(i.id)).filter(Boolean).map((g) => [g.id, g])).values()];
+  const ids = new Set(items.map((i) => i.id));
+  // De cada conciliación se descuenta lo que paga instalaciones ajenas a este comprobante.
+  const recibido = grupos.reduce((s, g) => s + sumar(g.t) - sumar(g.i.filter((i) => !ids.has(i.id))), 0);
+  const debe = sumar(deben), sinPago = deben.filter((i) => !grupoDe(i.id));
+  const refs = new Set(items.map((i) => normRef(i.referencia)));
+  return {
+    items, debe, recibido: Math.max(0, recibido), sinPago, pagos: grupos.length,
+    descubierto: sinPago.length > 0 || recibido < debe,
+    variosTecnicos: !mismoTecnico(items),
+    referencia: refs.size === 1 && referenciaValida(items[0].referencia) ? items[0].referencia : null,
+  };
+}
+
+// transferencias: { id, fecha, valor, referencia, tecnicoId }; instalaciones: { id, fecha, valor, referencia, tecnicoId, huella, nomina }.
 // Solo se pasan las que aún no están conciliadas. Devuelve los pares { transferenciaId, offerId } que no dejan dudas.
 // vetados: pares "transferenciaId|offerId" que alguien deshizo (no se vuelven a cruzar solos).
 export function cruzar(transferencias, instalaciones, vetados = new Set()) {
@@ -122,26 +164,68 @@ export function cruzar(transferencias, instalaciones, vetados = new Set()) {
   const vetado = (t, i) => vetados.has(`${t.id}|${i.id}`);
   const unir = (t, i) => { pares.push({ transferenciaId: t.id, offerId: i.id }); usadasT.add(t.id); usadasI.add(i.id); };
 
-  // 1) Referencia: solo si es única de los dos lados y el valor coincide.
+  // 1) Referencia: una sola transferencia con ella, y su valor es el de la instalación (o la suma de las que la llevan).
   const contar = (lista) => lista.reduce((m, x) => { const r = normRef(x.referencia); if (r) m.set(r, [...(m.get(r) || []), x]); return m; }, new Map());
   const porRefI = contar(instalaciones);
   contar(transferencias).forEach((ts, r) => {
     const is = porRefI.get(r) || [];
-    if (ts.length === 1 && is.length === 1 && Number(ts[0].valor) === Number(is[0].valor) && !vetado(ts[0], is[0])) unir(ts[0], is[0]);
+    if (ts.length !== 1 || !is.length || (is.length > 1 && !mismoTecnico(is))) return;
+    if (Number(ts[0].valor) === sumar(is) && !is.some((i) => vetado(ts[0], i))) is.forEach((i) => unir(ts[0], i));
   });
 
-  // 2) Técnico + valor + fecha. Los candidatos más cercanos en fecha primero; los de antes del servicio, después.
+  // 2) Mismo comprobante en varias instalaciones y una transferencia del técnico por la suma.
+  comprobantesCompartidos(instalaciones.filter((i) => !usadasI.has(i.id))).forEach((is) => {
+    if (!mismoTecnico(is) || !is[0].tecnicoId) return;
+    const posibles = transferencias.filter((t) => !usadasT.has(t.id) && t.tecnicoId === is[0].tecnicoId && Number(t.valor) === sumar(is) && is.every((i) => enVentana(t, i) && refCompatible(t, i) && !vetado(t, i)))
+      .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+    if (posibles.length) is.forEach((i) => unir(posibles[0], i));
+  });
+
+  // 3) Técnico + valor + fecha. Los candidatos más cercanos en fecha primero; los de antes del servicio, después.
   const candidatos = [];
   transferencias.forEach((t) => {
     if (usadasT.has(t.id) || !t.tecnicoId) return;
     instalaciones.forEach((i) => {
       if (usadasI.has(i.id) || i.tecnicoId !== t.tecnicoId || Number(i.valor) !== Number(t.valor) || !enVentana(t, i) || vetado(t, i)) return;
-      if (normRef(t.referencia) && normRef(i.referencia) && normRef(t.referencia) !== normRef(i.referencia)) return;
+      if (!refCompatible(t, i)) return;
       candidatos.push({ t, i, d: diasEntre(i.fecha, t.fecha) });
     });
   });
-  candidatos.sort((a, b) => (a.d < 0) - (b.d < 0) || Math.abs(a.d) - Math.abs(b.d) || String(a.i.fecha).localeCompare(String(b.i.fecha)) || String(a.t.fecha).localeCompare(String(b.t.fecha)));
+  candidatos.sort((a, b) => !!a.i.nomina - !!b.i.nomina || (a.d < 0) - (b.d < 0) || Math.abs(a.d) - Math.abs(b.d) || String(a.i.fecha).localeCompare(String(b.i.fecha)) || String(a.t.fecha).localeCompare(String(b.t.fecha)));
   candidatos.forEach(({ t, i }) => { if (!usadasT.has(t.id) && !usadasI.has(i.id)) unir(t, i); });
+
+  // 4) Un pago por 2 o 3 instalaciones sin comprobante repetido: solo si no hay otra combinación posible.
+  [...transferencias].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).forEach((t) => {
+    if (usadasT.has(t.id) || !t.tecnicoId) return;
+    const libres = instalaciones.filter((i) => !usadasI.has(i.id) && !i.nomina && i.tecnicoId === t.tecnicoId && Number(i.valor) > 0 && enVentana(t, i) && refCompatible(t, i) && !vetado(t, i));
+    const combos = [];
+    libres.forEach((a, x) => libres.slice(x + 1).forEach((b, y) => {
+      if (sumar([a, b]) === Number(t.valor)) combos.push([a, b]);
+      libres.slice(x + y + 2).forEach((c) => { if (sumar([a, b, c]) === Number(t.valor)) combos.push([a, b, c]); });
+    }));
+    // Con referencias distintas son comprobantes distintos. Se prefiere la combinación de un mismo día.
+    const validas = combos.filter((c) => new Set(c.filter((i) => referenciaValida(i.referencia)).map((i) => normRef(i.referencia))).size <= 1);
+    const mismoDia = validas.filter((c) => c.every((i) => i.fecha === c[0].fecha));
+    const elegibles = mismoDia.length ? mismoDia : validas;
+    if (elegibles.length === 1) elegibles[0].forEach((i) => unir(t, i));
+  });
+
+  // 5) Dos pagos por una instalación (el técnico completó el valor en una segunda transferencia).
+  const parejas = [];
+  instalaciones.forEach((i) => {
+    if (usadasI.has(i.id) || i.nomina || !i.tecnicoId) return;
+    const libres = transferencias.filter((t) => !usadasT.has(t.id) && t.tecnicoId === i.tecnicoId && Number(t.valor) < Number(i.valor) && enVentana(t, i) && !vetado(t, i));
+    const combos = [];
+    libres.forEach((a, x) => libres.slice(x + 1).forEach((b) => {
+      // La instalación guarda una sola referencia: basta con que no contradiga a los dos pagos.
+      if (sumar([a, b]) === Number(i.valor) && Math.abs(diasEntre(a.fecha, b.fecha)) <= 3 && (refCompatible(a, i) || refCompatible(b, i))) combos.push([a, b]);
+    }));
+    const mismoDia = combos.filter(([a, b]) => a.fecha === b.fecha);
+    const elegibles = mismoDia.length ? mismoDia : combos;
+    if (elegibles.length === 1) parejas.push({ i, ts: elegibles[0], d: Math.max(...elegibles[0].map((t) => Math.abs(diasEntre(i.fecha, t.fecha)))) });
+  });
+  parejas.sort((a, b) => a.d - b.d || String(a.i.fecha).localeCompare(String(b.i.fecha)));
+  parejas.forEach(({ i, ts }) => { if (!usadasI.has(i.id) && ts.every((t) => !usadasT.has(t.id))) ts.forEach((t) => unir(t, i)); });
   return pares;
 }
 

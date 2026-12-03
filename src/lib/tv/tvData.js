@@ -408,8 +408,7 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
     const conResultado = realizadas.length + noRealizadas.length + reprogramadas.length;
     const indecisos = programadas.filter((o) => o.estado === "Indeciso");
     const convertidos = indecisos.filter((o) => o.convertido_en_casa === true);
-    const efectivo = realizadas.filter((o) => o.cobro_metodo === "Efectivo");
-    const transf = realizadas.filter((o) => o.cobro_metodo === "Transferencia");
+
     const cobrado = sum(realizadas, (o) => o.valor_cobrado), esperado = sum(realizadas, valorACobrar); // con el descuento ya restado
     const facturado = sum(realizadas, (o) => o.valor_facturado), sinFacturar = realizadas.filter((o) => !(Number(o.valor_facturado) > 0)).length;
     const valorProgramado = sum(programadas, valorACobrar);
@@ -420,9 +419,8 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
       programadas: programadas.length, realizadas: realizadas.length, noRealizadas: noRealizadas.length, reprogramadas: reprogramadas.length, pendientes: programadas.length - conResultado,
       convertidos: convertidos.length, concrecionGestor: pctDe(aceptaron + indecisos.length, lista.length), concrecionTecnico: pctDe(realizadas.length, programadas.length),
       cumplimiento: pctDe(realizadas.length, conResultado), conversionCasa: pctDe(convertidos.length, indecisos.length),
-      cobrado, esperado, diferencia: cobrado - esperado, efectivo: sum(efectivo, (o) => o.valor_cobrado), transferencia: sum(transf, (o) => o.valor_cobrado),
-      pctEfectivo: pctDe(efectivo.length, realizadas.length), efectivoPorEntregar: sum(efectivo.filter((o) => !o.efectivo_entregado), (o) => o.valor_cobrado),
-      comprobantesPendientes: transf.filter((o) => !o.comprobante_ok).length, reclamos: lista.filter((o) => o.reclamo).length,
+      cobrado, esperado, diferencia: cobrado - esperado,
+      comprobantesPendientes: realizadas.filter((o) => !o.comprobante_ok).length, reclamos: lista.filter((o) => o.reclamo).length,
     };
   };
   const agrupar = (keyFn) => {
@@ -431,17 +429,14 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
     return [...m.entries()].map(([clave, lista]) => ({ clave, ...grupo(lista) })).sort((a, b) => b.programadas - a.programadas || b.contactados - a.contactados);
   };
 
-  // Señales de alerta de la propuesta: efectivo sin entregar, comprobantes sin verificar, diferencias de cobro > 5 %
+  // Señales de alerta: comprobantes sin verificar o sin soporte y diferencias de cobro > 5 %
   const alertas = [];
-  const ayer = new Date(hoy.getTime() - 864e5);
-  offers.filter((o) => o.ejecucion === "Realizada" && o.cobro_metodo === "Efectivo" && !o.efectivo_entregado && o.ejecucion_at && new Date(o.ejecucion_at) < ayer)
-    .forEach((o) => alertas.push({ tipo: "Efectivo sin entregar", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: `Realizado el ${String(o.ejecucion_at).slice(0, 10)}` }));
-  offers.filter((o) => o.ejecucion === "Realizada" && o.cobro_metodo === "Transferencia" && !o.comprobante_ok)
+  offers.filter((o) => o.ejecucion === "Realizada" && !o.comprobante_ok)
     .forEach((o) => alertas.push({ tipo: "Comprobante sin verificar", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: "Transferencia sin comprobante confirmado" }));
   offers.filter((o) => o.ejecucion === "Realizada" && o.valor_cobrado !== null && valorACobrar(o) && Math.abs(o.valor_cobrado - valorACobrar(o)) / valorACobrar(o) > 0.05)
     .forEach((o) => alertas.push({ tipo: "Diferencia de cobro > 5 %", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: `Acordado ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""} · cobrado ${fmtCOP(o.valor_cobrado)}` }));
-  offers.filter((o) => o.ejecucion === "Realizada" && o.cobro_metodo && !o.soporte_pago_path)
-    .forEach((o) => alertas.push({ tipo: "Sin soporte de pago", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: o.cobro_metodo === "Transferencia" ? "Falta el comprobante de la transferencia" : "Falta la foto del recibo firmado" }));
+  offers.filter((o) => o.ejecucion === "Realizada" && !o.soporte_pago_path)
+    .forEach((o) => alertas.push({ tipo: "Sin soporte de pago", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: o.valor_cobrado, detalle: "Falta el comprobante de la transferencia" }));
   offers.filter((o) => (o.estado === "Aceptó" || o.estado === "Indeciso") && !(Number(o.valor_total) > 0))
     .forEach((o) => alertas.push({ tipo: "Programada sin valor a cobrar", servicio: o.servicio, tecnico: tecnicos[o.tecnico_id] || "-", valor: null, detalle: "Falta registrar las pulgadas o el valor: sin eso el recaudo no es real" }));
   offers.filter((o) => o.ejecucion === "Realizada" && (o.valor_cobrado === null || o.valor_cobrado === undefined))

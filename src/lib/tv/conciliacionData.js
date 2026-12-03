@@ -20,8 +20,11 @@ async function todo(tabla, orden) {
 }
 
 // Lo que debe llegar por una instalación: el valor enviado a Biver; si no lo registraron, la tarifa.
-export const instalacionDe = (o) => ({
+export const huellasDe = (hashes) => new Map((hashes || []).map((h) => [h.path, h.hash]));
+export const instalacionDe = (o, huellas) => ({
   id: o.id, fecha: o.fecha_prog, tecnicoId: o.sin_tecnico ? null : o.tecnico_id,
+  huella: (huellas && huellas.get(o.soporte_pago_path)) || null,
+  nomina: [o.ejecucion_nota, o.comprobante_ref].some(esNomina),
   valor: Number(o.valor_facturado) > 0 ? Number(o.valor_facturado) : valorBiver(o) || 0,
   referencia: o.comprobante_ref || null, oferta: o,
 });
@@ -43,7 +46,8 @@ export async function cargarConciliacion() {
 export const notaNomina = (o) => [o.ejecucion_nota, o.comprobante_ref].find(esNomina) || null;
 
 // Qué está libre (sin conciliar) y los pares que alguien deshizo.
-export function estado({ transferencias, enlaces, ofertas }) {
+export function estado({ transferencias, enlaces, ofertas, hashes }) {
+  const huellas = huellasDe(hashes);
   const ids = new Set(transferencias.map((t) => t.id));
   const vivos = enlaces.filter((e) => !e.anulada);
   const activos = vivos.filter((e) => e.medio !== "nomina" && ids.has(e.transferencia_id));
@@ -53,7 +57,7 @@ export function estado({ transferencias, enlaces, ofertas }) {
     activos, nomina, conT, conO,
     vetados: new Set(enlaces.filter((e) => e.anulada).map((e) => `${e.medio === "nomina" ? "nomina" : e.transferencia_id}|${e.offer_id}`)),
     libresT: transferencias.filter((t) => !conT.has(t.id) && !t.otro_concepto).map(transferenciaDe),
-    libresI: ofertas.filter((o) => o.ejecucion === "Realizada" && !conO.has(o.id)).map(instalacionDe),
+    libresI: ofertas.filter((o) => o.ejecucion === "Realizada" && !conO.has(o.id)).map((o) => instalacionDe(o, huellas)),
   };
 }
 
