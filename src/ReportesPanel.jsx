@@ -30,6 +30,7 @@ export const GRUPOS_REPORTES = [
     { key: "capacidad", nombre: "Capacidad instalada", texto: "Técnicos y minutos por departamento.", icon: Users, color: "#3b4cb8" },
     { key: "dimensionamiento", nombre: "Dimensionamiento", texto: "Técnicos necesarios (Tiempo Jamar ÷ 420) frente a los solicitados por departamento.", icon: Calculator, color: "#5b3fb3" },
     { key: "dimensionamientoMin", nombre: "Dimensionamiento en minutos", texto: "Carga, solicitado y capacidad Biver con técnicos activos, por departamento.", icon: Timer, color: "#7b3fb3" },
+    { key: "perfilCarga", nombre: "Carga por perfil", texto: "Qué parte de la carga necesita Maestro y cuál puede tomar un Aprendiz.", icon: Users, color: "#2a78d6" },
     { key: "diferenciaTiempos", nombre: "Diferencia de tiempos", texto: "Productos con menor tiempo en Jamar que en el maestro de Biver.", icon: Hourglass, color: "#4a6785" },
     { key: "zonasSinCoord", nombre: "Zonas sin coordenadas", texto: "Zonas sin coordenadas, productos sin tiempo y barrios sin zona.", icon: MapPinOff, color: "#52606d" },
   ] },
