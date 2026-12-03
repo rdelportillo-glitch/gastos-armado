@@ -12,7 +12,7 @@ export const rowToTechnician = (r) => ({
   extremeUser: r.extreme_user,
   assignOrder: r.assign_order === null || r.assign_order === undefined ? null : Number(r.assign_order),
   coordinator: r.coordinator, operationSite: r.operation_site || "Disponible",
-  familyContactPhone: r.family_contact_phone, birthDate: r.birth_date || null, planDatosDirecto: !!r.plan_datos_directo,
+  familyContactPhone: r.family_contact_phone, familyContactName: r.family_contact_name || "", familyContactRelationship: r.family_contact_relationship || "", birthDate: r.birth_date || null, planDatosDirecto: !!r.plan_datos_directo,
   usaAppBiver: !!r.usa_app_biver, appBiverId: r.app_biver_id || "",
 });
 export const technicianToRow = (t) => ({
@@ -26,7 +26,7 @@ export const technicianToRow = (t) => ({
   extreme_user: t.extremeUser || null,
   assign_order: t.assignOrder === "" || t.assignOrder === null || t.assignOrder === undefined ? null : Number(t.assignOrder),
   coordinator: t.coordinator || null, operation_site: t.operationSite || "Disponible",
-  family_contact_phone: t.familyContactPhone || null, birth_date: t.birthDate || null, plan_datos_directo: !!t.planDatosDirecto,
+  family_contact_phone: t.familyContactPhone || null, family_contact_name: String(t.familyContactName || "").trim() || null, family_contact_relationship: String(t.familyContactRelationship || "").trim() || null, birth_date: t.birthDate || null, plan_datos_directo: !!t.planDatosDirecto,
   usa_app_biver: !!t.usaAppBiver, app_biver_id: String(t.appBiverId || "").trim() || null,
 });
 
