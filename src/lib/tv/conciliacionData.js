@@ -1,10 +1,10 @@
 // Lectura y escritura de la conciliación de Instalación de TV (sql/89; solo administrador).
 import { supabase } from "../supabaseClient";
-import { cruzar, filasNuevas, buscarTecnico, esNomina } from "./conciliacion";
+import { cruzar, filasNuevas, buscarTecnico, esNomina, integrarBanco, normRef } from "./conciliacion";
 import { valorBiver } from "./tvCobro";
 import { loadOffersRange } from "./tvData";
 
-const falta = (e) => new Error(/tv_transferencias|tv_conciliaciones|tv_soporte_hashes|schema cache|does not exist/i.test(e.message) ? "Falta correr el SQL de la conciliación (sql/89) en Supabase." : e.message);
+const falta = (e) => new Error(/banco_(documento|pagador|fecha|archivo)/i.test(e.message) ? "Falta correr el SQL del reporte del banco (sql/92) en Supabase." : /tv_transferencias|tv_conciliaciones|tv_soporte_hashes|schema cache|does not exist/i.test(e.message) ? "Falta correr el SQL de la conciliación (sql/89) en Supabase." : e.message);
 const trozos = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 
 async function todo(tabla, orden) {
@@ -28,7 +28,7 @@ export const instalacionDe = (o, huellas) => ({
   valor: Number(o.valor_facturado) > 0 ? Number(o.valor_facturado) : valorBiver(o) || 0,
   referencia: o.comprobante_ref || null, oferta: o,
 });
-export const transferenciaDe = (t) => ({ id: t.id, fecha: t.fecha, valor: Number(t.valor), referencia: t.referencia, tecnicoId: t.tecnico_id, fila: t });
+export const transferenciaDe = (t) => ({ id: t.id, fecha: t.fecha, valor: Number(t.valor), referencia: t.referencia, tecnicoId: t.tecnico_id, docBanco: normRef(t.banco_documento) || null, fila: t });
 
 // Todo lo necesario para la pantalla. Instalaciones: desde 15 días antes de la primera transferencia.
 export async function cargarConciliacion() {
@@ -102,18 +102,36 @@ export async function cruzarPendientes(userId) {
 // Guarda las filas nuevas del archivo (las que ya estaban no se repiten) y cruza.
 export async function cargarExtracto({ filas, archivo, tecnicos, userId }) {
   const todas = await todo("tv_transferencias", "fecha");
-  const nuevas = filasNuevas(filas, todas.filter((t) => !t.anulada));
   // El nombre que ya se asignó a mano en un cargue anterior se reutiliza.
   const alias = new Map(todas.filter((t) => t.tecnico_id && !t.anulada).map((t) => [t.usuario.toUpperCase(), t.tecnico_id]));
+  const tecnicoDe = (usuario) => alias.get(usuario.toUpperCase()) || buscarTecnico(usuario, tecnicos);
+  const nuevas = filasNuevas(filas, todas.filter((t) => !t.anulada), tecnicoDe);
   if (nuevas.length) {
     const { error } = await supabase.from("tv_transferencias").insert(nuevas.map((f) => ({
       fecha: f.fecha, valor: f.valor, usuario: f.usuario, referencia: f.referencia, archivo, anulada: false, otro_concepto: null,
-      tecnico_id: alias.get(f.usuario.toUpperCase()) || buscarTecnico(f.usuario, tecnicos), cargado_por: userId,
+      tecnico_id: tecnicoDe(f.usuario), cargado_por: userId,
     })));
     if (error) throw falta(error);
   }
   const cruce = await cruzarPendientes(userId);
   return { nuevas: nuevas.length, repetidas: filas.length - nuevas.length, ...cruce };
+}
+
+// Reporte del banco: completa las transferencias ya cargadas (cédula y documento), guarda solo las que faltaban y cruza.
+export async function cargarReporteBanco({ movimientos, archivo, tecnicos, userId }) {
+  const todas = await todo("tv_transferencias", "fecha");
+  const plan = integrarBanco(movimientos, todas.filter((t) => !t.anulada), tecnicos, archivo);
+  for (const parte of trozos(plan.actualizar, 10)) {
+    const res = await Promise.all(parte.map((a) => supabase.from("tv_transferencias").update(a.patch).eq("id", a.id)));
+    const error = (res.find((r) => r.error) || {}).error;
+    if (error) throw falta(error);
+  }
+  if (plan.insertar.length) {
+    const { error } = await supabase.from("tv_transferencias").insert(plan.insertar.map((f) => ({ ...f, anulada: false, otro_concepto: null, cargado_por: userId })));
+    if (error) throw falta(error);
+  }
+  const cruce = await cruzarPendientes(userId);
+  return { confirmadas: plan.actualizar.length, nuevas: plan.insertar.length, repetidas: plan.repetidas, sinIdentificar: plan.insertar.filter((f) => !f.tecnico_id).length, ...cruce };
 }
 
 // Calcula la huella de los soportes que aún no la tienen. Detecta el MISMO archivo cargado en dos servicios.

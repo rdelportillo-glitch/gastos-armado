@@ -12,6 +12,9 @@
 //   6) el técnico envió de más (hasta SALDO_MAX): queda conciliado con saldo a favor, si no hay otra posibilidad de ningún lado.
 // Las instalaciones que se descontaron por nómina quedan de últimas y no entran en las sumas (4 y 5).
 // Si la transferencia y la instalación tienen referencias distintas, no se cruzan solas. Todo lo demás queda para revisión manual.
+//
+// El reporte del banco (pagos a la llave) trae la cédula de quien pagó y un número de documento del banco. No es otra plata:
+// completa las transferencias que ya estaban cargadas y agrega solo las que faltaban (ver integrarBanco).
 
 export const DIAS_ANTES = 1;
 export const DIAS_DESPUES = 7;
@@ -87,11 +90,116 @@ export function leerExtracto(filas, hoy) {
 }
 
 // Solo lo que aún no está cargado. Dos transferencias iguales el mismo día son válidas: se compara cuántas veces aparece cada una.
+// Las que entraron primero por el reporte del banco se reconocen por técnico, valor y fecha (tecnicoDe: nombre del archivo → id).
 const claveFila = (t) => [t.fecha, Number(t.valor), plano(t.usuario), normRef(t.referencia)].join("|");
-export function filasNuevas(filas, yaCargadas) {
-  const hay = new Map();
-  (yaCargadas || []).forEach((t) => hay.set(claveFila(t), (hay.get(claveFila(t)) || 0) + 1));
-  return filas.filter((t) => { const k = claveFila(t), n = hay.get(k) || 0; if (n > 0) { hay.set(k, n - 1); return false; } return true; });
+export function filasNuevas(filas, yaCargadas, tecnicoDe = () => null) {
+  const libres = [...(yaCargadas || [])];
+  const gastar = (cumple) => { const k = libres.findIndex(cumple); if (k < 0) return false; libres.splice(k, 1); return true; };
+  const resto = filas.filter((f) => !gastar((t) => claveFila(t) === claveFila(f))).map((f) => ({ f, tec: tecnicoDe(f.usuario) }));
+  const delBanco = libres.filter((t) => t.banco_archivo && t.archivo === t.banco_archivo);
+  const ya = emparejar(resto, delBanco, (x) => Number(x.f.valor), (x, e) => diasEntre(x.f.fecha, e.banco_fecha));
+  return resto.filter((x) => !ya.has(x)).map((x) => x.f);
+}
+
+// Une dos listas del mismo dinero (lo anotado y lo del banco), primero las parejas seguras.
+// xs: [{ tec }]; es: filas de tv_transferencias; dias(x, e): fecha del banco − fecha anotada.
+function emparejar(xs, es, valorDe, dias) {
+  const pareja = new Map(), libres = new Set(es);
+  const pases = [
+    (x, e, d) => d === 0 && x.tec && e.tecnico_id === x.tec,
+    (x, e, d) => enDiasDeBanco(d) && x.tec && e.tecnico_id === x.tec,
+    (x, e, d) => d === 0 && (!x.tec || !e.tecnico_id),
+    (x, e, d) => enDiasDeBanco(d) && (!x.tec || !e.tecnico_id),
+    (x, e, d) => d === 0, // pagó otra persona
+  ];
+  pases.forEach((cumple) => xs.forEach((x) => {
+    if (pareja.has(x)) return;
+    const c = [...libres].filter((e) => Number(e.valor) === valorDe(x) && cumple(x, e, dias(x, e)))
+      .sort((a, b) => Math.abs(dias(x, a)) - Math.abs(dias(x, b)))[0];
+    if (c) { pareja.set(x, c); libres.delete(c); }
+  }));
+  return pareja;
+}
+
+/* ------------------------------ Reporte del banco ------------------------------ */
+
+// La fecha de sistema del banco puede ir desde un día antes hasta tres después de la que se anotó (fines de semana).
+const enDiasDeBanco = (d) => d >= -1 && d <= 3;
+const soloDigitos = (v) => String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+const CAB_BANCO = { fecha: "FECHA DE SISTEMA", documento: "DOCUMENTO", motivo: "DESCRIPCION MOTIVO", transaccion: "TRANSACCION", pagador: "ID ORIGEN/DESTINO", valor: "VALOR TOTAL" };
+const encabezadoBanco = (filas) => (filas || []).findIndex((f) => { const c = (f || []).map(plano); return c.includes(CAB_BANCO.fecha) && c.includes(CAB_BANCO.pagador); });
+export const esReporteBanco = (filas) => encabezadoBanco(filas) >= 0;
+
+// Solo entran los pagos recibidos por la llave (notas crédito); lo demás se cuenta como omitido.
+export function leerReporteBanco(filas, hoy) {
+  const encabezado = encabezadoBanco(filas);
+  if (encabezado < 0) throw new Error("No es el reporte de movimientos del banco.");
+  const cab = filas[encabezado].map(plano);
+  const col = Object.fromEntries(Object.entries(CAB_BANCO).map(([k, nombre]) => [k, cab.indexOf(nombre)]));
+  if (col.documento < 0 || col.valor < 0) throw new Error("Al reporte del banco le faltan las columnas Documento o Valor Total.");
+  const out = [], errores = [];
+  let omitidas = 0;
+  filas.slice(encabezado + 1).forEach((f, i) => {
+    const dato = (c) => (c < 0 ? "" : (f || [])[c] ?? "");
+    if ((f || []).every((x) => String(x ?? "").trim() === "")) return;
+    if ((col.transaccion >= 0 && !plano(dato(col.transaccion)).includes("CREDITO")) || (col.motivo >= 0 && !plano(dato(col.motivo)).includes("LLAVE"))) { omitidas++; return; }
+    const fecha = leerFecha(dato(col.fecha), hoy), valor = leerValor(dato(col.valor)), documento = soloDigitos(dato(col.documento));
+    const falta = !fecha ? "la fecha" : !(valor > 0) ? "el valor" : !documento ? "el documento" : "";
+    if (falta) return errores.push(`Fila ${encabezado + i + 2}: no se entiende ${falta}.`);
+    out.push({ fecha, valor, documento, pagador: soloDigitos(dato(col.pagador)) });
+  });
+  return { filas: out, errores, omitidas };
+}
+
+// Persona de Personal con ese documento (si está repetido, la activa). null si no hay una sola.
+export function tecnicoPorDocumento(documento, tecnicos) {
+  const d = soloDigitos(documento);
+  if (!d) return null;
+  let m = (tecnicos || []).filter((t) => soloDigitos(t.document) === d);
+  if (m.length > 1) m = m.filter((t) => t.status === "Activo");
+  return m.length === 1 ? m[0] : null;
+}
+
+const claveBanco = (fecha, valor, documento, pagador) => [fecha, Number(valor), soloDigitos(documento), soloDigitos(pagador)].join("|");
+
+// movs: lo leído del reporte. existentes: filas de tv_transferencias sin anular.
+// Devuelve { actualizar: [{ id, patch }], insertar: [filas], repetidas }.
+export function integrarBanco(movs, existentes, tecnicos, archivo) {
+  const vistas = new Set(existentes.filter((e) => e.banco_documento).map((e) => claveBanco(e.banco_fecha, e.valor, e.banco_documento, e.banco_pagador)));
+  const nuevos = movs.filter((m) => { const k = claveBanco(m.fecha, m.valor, m.documento, m.pagador); if (vistas.has(k)) return false; vistas.add(k); return true; })
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  // Cédulas que no están en Personal pero ya se sabe de quién son (por cargues anteriores).
+  const aprendidos = new Map();
+  const aprender = (pagador, tec) => { if (pagador && tec) aprendidos.set(pagador, aprendidos.has(pagador) && aprendidos.get(pagador) !== tec ? null : tec); };
+  existentes.forEach((e) => aprender(e.banco_pagador, e.tecnico_id));
+  const lista = nuevos.map((m) => { const persona = tecnicoPorDocumento(m.pagador, tecnicos); return { m, persona, tec: (persona && persona.id) || aprendidos.get(m.pagador) || null, e: null }; });
+
+  // Cada pago del banco busca la transferencia que ya estaba cargada.
+  const pareja = emparejar(lista, existentes.filter((e) => !e.banco_documento), (x) => x.m.valor, (x, e) => diasEntre(e.fecha, x.m.fecha));
+  lista.forEach((x) => { x.e = pareja.get(x) || null; });
+  lista.forEach((x) => { if (x.e && !x.persona) aprender(x.m.pagador, x.e.tecnico_id); });
+
+  const banco = (m) => ({ banco_documento: m.documento, banco_pagador: m.pagador || null, banco_fecha: m.fecha, banco_archivo: archivo });
+  const nombres = new Map((tecnicos || []).map((t) => [t.id, String(t.name || "").replace(/_/g, " ").trim()]));
+  return {
+    // El técnico que ya tenía no se cambia; si no tenía, lo pone la cédula.
+    actualizar: lista.filter((x) => x.e).map((x) => ({ id: x.e.id, patch: { ...banco(x.m), ...(!x.e.tecnico_id && x.tec ? { tecnico_id: x.tec } : {}) } })),
+    insertar: lista.filter((x) => !x.e).map((x) => {
+      const tec = x.tec || aprendidos.get(x.m.pagador) || null;
+      return { fecha: x.m.fecha, valor: x.m.valor, usuario: (tec && nombres.get(tec)) || (x.m.pagador ? `CC ${x.m.pagador}` : `Documento ${x.m.documento}`), referencia: null, tecnico_id: tec, archivo, ...banco(x.m) };
+    }),
+    repetidas: movs.length - nuevos.length,
+  };
+}
+
+// Transferencias cargadas que el banco no trae, dentro de las fechas que cubre cada reporte (por archivo y mes).
+export function sinConfirmarEnBanco(transferencias) {
+  const rangos = new Map();
+  transferencias.filter((t) => t.banco_archivo && t.banco_fecha).forEach((t) => {
+    const k = `${t.banco_archivo}|${t.banco_fecha.slice(0, 7)}`, r = rangos.get(k) || { desde: t.banco_fecha, hasta: t.banco_fecha };
+    rangos.set(k, { desde: t.banco_fecha < r.desde ? t.banco_fecha : r.desde, hasta: t.banco_fecha > r.hasta ? t.banco_fecha : r.hasta });
+  });
+  return transferencias.filter((t) => !t.banco_documento && [...rangos.values()].some((r) => t.fecha >= r.desde && t.fecha <= r.hasta));
 }
 
 /* ------------------------------ Nombre → técnico ------------------------------ */
@@ -174,6 +282,13 @@ export function cruzar(transferencias, instalaciones, vetados = new Set()) {
     if (ts.length !== 1 || !is.length || (is.length > 1 && !mismoTecnico(is))) return;
     if (Number(ts[0].valor) === sumar(is) && !is.some((i) => vetado(ts[0], i))) is.forEach((i) => unir(ts[0], i));
   });
+  // La referencia registrada es el número de documento del banco (solo suma: si no coincide, no impide otro cruce).
+  transferencias.forEach((t) => {
+    if (usadasT.has(t.id) || !t.docBanco) return;
+    const is = (porRefI.get(t.docBanco) || []).filter((i) => !usadasI.has(i.id));
+    if (!is.length || (is.length > 1 && !mismoTecnico(is))) return;
+    if (Number(t.valor) === sumar(is) && !is.some((i) => vetado(t, i))) is.forEach((i) => unir(t, i));
+  });
 
   // 2) Mismo comprobante en varias instalaciones y una transferencia del técnico por la suma.
   comprobantesCompartidos(instalaciones.filter((i) => !usadasI.has(i.id))).forEach((is) => {
@@ -248,7 +363,8 @@ export function sugerencias(t, transferenciasLibres, instalacionesLibres) {
   const out = [];
   const cerca = (i) => Math.abs(diasEntre(i.fecha, t.fecha)) <= 15;
   const ref = normRef(t.referencia);
-  if (ref) instalacionesLibres.filter((i) => normRef(i.referencia) === ref).forEach((i) => out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Misma referencia, pero el valor no coincide" }));
+  const refs = [ref, t.docBanco].filter(Boolean);
+  if (refs.length) instalacionesLibres.filter((i) => refs.includes(normRef(i.referencia))).forEach((i) => out.push({ transferencias: [t.id], instalaciones: [i.id], motivo: "Misma referencia, pero el valor no coincide" }));
   // Un valor como 70 o 100 en la app casi siempre es 70.000 o 100.000 mal digitado.
   const pesos = (i) => (Number(i.valor) > 0 && Number(i.valor) < 1000 ? Number(i.valor) * 1000 : Number(i.valor));
   const delTec = instalacionesLibres.filter((i) => t.tecnicoId && i.tecnicoId === t.tecnicoId && cerca(i));
