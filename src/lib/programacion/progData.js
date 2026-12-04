@@ -5,6 +5,7 @@ import { supabase } from "../supabaseClient";
 import { fetchAll } from "../maestrosApi";
 import * as E from "../asignacion/engine.js";
 import { rowsToServiceRecords, existingForUnit } from "../asignacion/data";
+import { esParticular } from "../tv/tvText";
 
 export const TIPOS_SOLICITUD = ["Ruta Critica", "Particular", "IGS", "IKEA", "Instalación de Tv"];
 // Tipos de solicitud que son a la vez la empresa del servicio.
@@ -103,6 +104,8 @@ export function ordenAFilas(order, masters) {
     "NOMBRE PRODUCTO": p.name, CODIGO: p.code, LINEA: p.line || "", SUBLINEA: p.subline || "",
     "Productos.TIEMPOS": p.minutes || null, "Tiempo ARMADO": (p.minutes || 0) * (p.quantity || 1),
     CLIENTEREPORTA: order.customer_report || "", Cantidad: p.quantity || 1, Prioridad: esCritica(order.request_type) ? "Prioridad 1" : undefined,
+    CLIENTE: order.customer_document || "", // documento del cliente (para Consulta de cliente); solo las órdenes que lo traen
+    "Tipo de Servicio": esParticular(order.service_number) ? "Instalación de TV" : undefined,
     _origen: "Programación",
   }));
   return E.enrichBase(rows, masters.M, masters.idx).map((r) => ({ ...r, tipoSolicitud: order.request_type, ordenId: order.id }));

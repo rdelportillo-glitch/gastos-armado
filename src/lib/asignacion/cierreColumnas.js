@@ -1,7 +1,7 @@
 // Columnas de cierre de la plantilla de Carga (CONSOLIDADO, columnas U a AC): ARMADO?, CAUSALES, SUBCAUSALES, NOTAS, GARANTIA, SOLUCION,
 // AUDITORIA, PRIMER PISO y VALOR INSTALACION DE TV. Se calculan a partir de la causal y el diagnóstico del registro (los mismos de Extreme que se
 // auditan en Carga); NOTAS, SOLUCION y PRIMER PISO los escribe la persona al editar el registro (se guardan en asig).
-import { loadOffersByServicio, loadTvConfig, esProductoTv } from "../tv/tvData";
+import { loadOffersByServicio, loadTvConfig, esProductoTv, esParticular } from "../tv/tvData";
 import { valorACobrar } from "../tv/tvCobro";
 
 export const CIERRE_HEADERS = ["ARMADO?", "CAUSALES", "SUBCAUSALES", "NOTAS", "GARANTIA", "SOLUCION", "AUDITORIA", "PRIMER PISO", "VALOR INSTALACION DE TV"];
@@ -148,7 +148,7 @@ export async function cargarValoresTv(services) {
     const usados = new Set();
     return (s) => {
       const k = String(s.servicioExterno);
-      if (!valorDe.has(k) || usados.has(k) || !esProductoTv(s.asig, cfg)) return "";
+      if (!valorDe.has(k) || usados.has(k) || !(esProductoTv(s.asig, cfg) || esParticular(k))) return "";
       usados.add(k);
       return valorDe.get(k);
     };

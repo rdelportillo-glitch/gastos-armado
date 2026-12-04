@@ -8,6 +8,7 @@ import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import { mensajeCliente } from "./lib/tv/mensajeWsp";
 import { subirCatalogo, urlCatalogo } from "./lib/tv/catalogoPdf";
 import ConciliacionTv from "./ConciliacionTv";
+import Particulares from "./InstalacionTVParticulares";
 import { referenciaValida, esNomina } from "./lib/tv/conciliacion";
 import ExportMenu from "./ExportMenu";
 import { clasificarOtra } from "./lib/tv/objeciones";
@@ -26,7 +27,7 @@ import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinador
    La asignación lee las ofertas Aceptó / Indeciso para marcar el servicio, sumar tiempo y avisar al técnico.
 ============================================================================ */
 
-const ESTADO_COLOR = { "Por llamar": "gray", Rellamar: "amber", "Aceptó": "green", Indeciso: "blue", "No aceptó": "red", "No contactado": "gray", Retirado: "red" };
+const ESTADO_COLOR = { "Por llamar": "gray", Rellamar: "amber", "Aceptó": "green", Indeciso: "blue", "No aceptó": "red", "No contactado": "gray", Retirado: "red", Cancelado: "gray" };
 const RESULTADOS_NO_CONTACTO = ["No contesta", "Ocupado", "Buzón", "Número errado"];
 // Resultados que retiran el servicio de la asignación (igual que en Gestión preventiva): resultado de la llamada → resultado de la preventiva (causal PREVENTIVA y aviso a quienes asignan).
 const RETIRA_TV = { "Cliente cancela": "Cancela", "Cliente arma": "Cliente arma" };
@@ -68,7 +69,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
-  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
+  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "particulares", label: "Particulares" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
   return (
     <div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
@@ -79,6 +80,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
       {loading && !cfg && <div style={{ color: "var(--text-faint)" }}>Cargando...</div>}
 
       {cfg && tab === "agenda" && <Agenda zona={zona} queue={queue} offerBy={offerBy} cfg={cfg} canEdit={canEdit} ui={ui} usuarios={usuarios} onOpen={setSel} onReload={recargar} loading={loading} db={db} persist={persist} addAudit={addAudit} session={session} onMsg={setMsg} onError={setError} />}
+      {cfg && tab === "particulares" && !esTecnico && <Particulares cfg={cfg} db={db} session={session} canEdit={canEdit} ui={ui} persist={persist} addAudit={addAudit} onMsg={setMsg} onChanged={recargar} />}
       {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} />}
       {cfg && tab === "conciliacion" && isAdmin && <ConciliacionTv db={db} session={session} ui={ui} />}
       {cfg && tab === "auditorias" && !esTecnico && <AuditoriasTv cfg={cfg} offers={offers} technicians={db.technicians}session={session} canEdit={canEdit} ui={ui} onMsg={setMsg} />}
@@ -705,11 +707,12 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
           {vis.map((o) => (
             <div key={o.id} className="amg-card" style={{ padding: 12, fontSize: 13 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                <div><span className="amg-mono" style={{ fontWeight: 700 }}>{o.servicio}</span> <span className="amg-mono" style={{ fontSize: 12, color: "var(--text-dim)" }}>· {ui.fmtDate(o.fecha_prog)}</span></div>
+                <div><span className="amg-mono" style={{ fontWeight: 700 }}>{o.servicio}</span> <span className="amg-mono" style={{ fontSize: 12, color: "var(--text-dim)" }}>· {ui.fmtDate(o.fecha_prog)}</span>{T.esParticular(o.servicio) && <span style={{ marginLeft: 6 }}><ui.Badge text="Particular" color="blue" /></span>}</div>
                 <ui.Badge text={ejecDe(o)} color={EJEC_COLOR[ejecDe(o)]} />
               </div>
               <div style={{ fontWeight: 600 }}>{o.cliente}</div>
               <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 6 }}>{[o.ciudad, o.direccion].filter(Boolean).join(" · ")}</div>
+              {T.esParticular(o.servicio) && T.telefonosDe(o.telefonos).map((n) => <div key={n} style={{ fontSize: 12.5, marginBottom: 6 }}><a href={`tel:${n}`}><Phone size={12} /> {n}</a></div>)}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }}>
                 <ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} />
                 <span className="amg-mono" style={{ fontWeight: 600 }}>{o.pulgadas ? `${o.pulgadas}" · ` : ""}Cobrar {T.fmtCOP(valorACobrar(o))}</span>
@@ -737,7 +740,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
           <tbody>
             {vis.map((o) => (
               <tr key={o.id}>
-                <td className="amg-mono">{o.servicio}</td>
+                <td className="amg-mono">{o.servicio}{T.esParticular(o.servicio) && <div><ui.Badge text="Particular" color="blue" /></div>}</td>
                 <td>{o.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.ciudad}</div></td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(o.fecha_prog)}</td>
                 <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}</td>
@@ -1253,7 +1256,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Clientes contactados" value={t.contactados} sub={`${t.aceptaron} aceptaron · ${t.indecisos} indecisos`} />
-        <ui.StatCard label="Instalaciones programadas" value={t.programadas} sub={`${t.pendientes} sin resultado`} />
+        <ui.StatCard label="Instalaciones programadas" value={t.programadas} sub={`${t.pendientes} sin resultado${t.particulares ? ` · ${t.particulares} de particulares (no cuentan como gestiones)` : ""}`} />
         <ui.StatCard label="Realizadas" value={t.realizadas} sub={`${t.noRealizadas} no realizadas · ${t.reprogramadas} reprogramadas`} accent />
         <ui.StatCard label="Concreción de las gestiones" value={t.gestiones ? pct1(t.concrecionGestor) : "-"} sub={`aceptaron + indecisos ÷ ${t.gestiones} gestiones`} />
         <ui.StatCard label="Concreción del técnico" value={pct1(t.concrecionTecnico)} sub="realizadas ÷ programadas" />
