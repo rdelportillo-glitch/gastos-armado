@@ -1,4 +1,4 @@
-// Instalación de TV → Conciliación: se carga el archivo de las transferencias recibidas y se cruza con las instalaciones realizadas. Solo administrador.
+// Instalación de TV → Conciliación: se carga el reporte del banco (o el archivo de las transferencias recibidas) y se cruza con las instalaciones realizadas. Solo administrador.
 import { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { AlertTriangle, Check, Download, Paperclip, RefreshCw, Upload, Camera } from "lucide-react";
@@ -46,14 +46,26 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   };
 
   const cargar = (file) => file && hacer("Cargando el archivo...", async () => {
-    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    // raw: en un CSV las fechas quedan como texto (día/mes/año) y no se leen al revés.
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", raw: true });
     const hoja = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+    const verFechas = (fechas) => { setDesde(`${fechas[0].slice(0, 7)}-01`); setHasta(finDeMes(fechas[fechas.length - 1])); setVista("inst"); setFiltro(""); };
+    const noCargadas = (errores) => (errores.length ? ` No se cargaron ${errores.length} fila(s): ${errores.slice(0, 3).join(" ")}` : "");
+    if (C.esReporteBanco(hoja)) {
+      const { filas, errores, omitidas } = C.leerReporteBanco(hoja, ui.todayISO());
+      if (!filas.length) throw new Error(errores[0] || "El reporte no trae pagos recibidos por la llave.");
+      const fechas = filas.map((f) => f.fecha).sort();
+      // El nombre lleva las fechas: el banco descarga cada mes un archivo con el mismo nombre.
+      const nombre = `${file.name} (${ui.fmtDate(fechas[0])} a ${ui.fmtDate(fechas[fechas.length - 1])})`;
+      const r = await D.cargarReporteBanco({ movimientos: filas, archivo: nombre, tecnicos: db.technicians, userId: session.id });
+      verFechas(fechas);
+      return `Reporte del banco: ${filas.length} pago(s). Confirman ${r.confirmadas} que ya estaban cargadas, ${r.nuevas} nueva(s)${r.repetidas ? `, ${r.repetidas} ya venían de un reporte anterior` : ""}. Conciliadas solas: ${r.conciliadas}. Por nómina: ${r.nomina}.${r.sinIdentificar ? ` Sin identificar el técnico: ${r.sinIdentificar}.` : ""}${omitidas ? ` Omitidos ${omitidas} movimiento(s) que no son pagos a la llave.` : ""}${noCargadas(errores)}`;
+    }
     const { filas, errores } = C.leerExtracto(hoja, ui.todayISO());
     if (!filas.length) throw new Error(errores[0] || "El archivo no trae transferencias.");
     const r = await D.cargarExtracto({ filas, archivo: file.name, tecnicos: db.technicians, userId: session.id });
-    const fechas = filas.map((f) => f.fecha).sort();
-    setDesde(`${fechas[0].slice(0, 7)}-01`); setHasta(finDeMes(fechas[fechas.length - 1])); setVista("inst"); setFiltro("");
-    return `${file.name}: ${r.nuevas} transferencia(s) nueva(s)${r.repetidas ? `, ${r.repetidas} ya estaban cargadas` : ""}. Conciliadas solas: ${r.conciliadas}. Por nómina: ${r.nomina}.${errores.length ? ` No se cargaron ${errores.length} fila(s): ${errores.slice(0, 3).join(" ")}` : ""}`;
+    verFechas(filas.map((f) => f.fecha).sort());
+    return `${file.name}: ${r.nuevas} transferencia(s) nueva(s)${r.repetidas ? `, ${r.repetidas} ya estaban cargadas` : ""}. Conciliadas solas: ${r.conciliadas}. Por nómina: ${r.nomina}.${noCargadas(errores)}`;
   });
 
   const m = useMemo(() => {
@@ -132,6 +144,14 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   if (!m) return <div style={{ color: "var(--text-faint)" }}>Cargando...</div>;
 
   const nombreDe = (id) => tecNombre[id] || "sin técnico";
+  // Lo que dice el banco de una transferencia (fila de tv_transferencias): quién pagó, según su cédula.
+  const pagadorDe = (t) => (t.banco_pagador ? C.tecnicoPorDocumento(t.banco_pagador, db.technicians) : null);
+  const textoPagador = (t) => { const p = pagadorDe(t); return p ? p.name : t.banco_pagador ? `CC ${t.banco_pagador}` : ""; };
+  const pagoOtro = (t) => { const p = pagadorDe(t); return p && t.tecnico_id && p.id !== t.tecnico_id ? p : null; };
+  const notaBanco = (t) => (t.banco_documento ? (
+    <div className="amg-conc-banco" style={{ fontSize: 10.5, color: "var(--green)" }}>✓ en el banco · doc. {t.banco_documento}
+      {pagoOtro(t) && <span style={{ color: "var(--accent)" }}> · pagó {pagoOtro(t).name}</span>}</div>
+  ) : null);
   const reciente = (i) => m.ultima && C.diasEntre(i.fecha, m.ultima) < 3;
   const verSoporte = async (o) => { try { window.open(await T.urlSoporte(o.soporte_pago_path), "_blank", "noopener"); } catch (e) { setError(`No se pudo abrir el soporte: ${e.message}`); } };
   const botonSoporte = (o) => (o.soporte_pago_path ? <button className="amg-btn ghost" style={chico} onClick={() => verSoporte(o)}><Paperclip size={11} /> Ver soporte</button> : <span style={{ color: "var(--red)", fontSize: 11.5 }}>Sin soporte</span>);
@@ -157,13 +177,14 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
   const textoEstado = (i) => (i.grupo && i.grupo.problema ? `Conciliada con novedad: ${i.grupo.problema}` : i.grupo && i.grupo.saldo ? "Conciliada con saldo a favor" : i.estado === "sin" && reciente(i) ? "Sin transferencia (reciente)" : ESTADO[i.estado]);
   const exportar = () => {
     const filaT = (ts) => (ts.length ? [ts.map((t) => ui.fmtDate(t.fecha)).join(" + "), suma(ts), ts.map((t) => t.usuario).join(" + "), ts.map((t) => t.referencia || "").filter(Boolean).join(" + ")] : ["", "", "", ""]);
+    const filaB = (ts) => [ts.map((t) => t.banco_documento || "").filter(Boolean).join(" + "), ts.map(textoPagador).filter(Boolean).join(" + ")];
     const filas = [
       // El saldo es del pago: se escribe una sola vez por conciliación para que la suma de la columna cuadre.
-      ...m.instalaciones.map((i, k) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), i.grupo && i.grupo.saldo && m.instalaciones.findIndex((x) => x.grupo === i.grupo) === k ? i.grupo.saldo : "", !i.soporte ? "No" : i.soporteDe.id === i.id ? "Sí" : `Compartido con ${i.soporteDe.servicio}`, ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || ""]),
-      ...m.revisar.map((t) => ["", "", nombreDe(t.tecnicoId), "", "Transferencia sin instalación", "", "", ...filaT([t.fila]), "", ""]),
-      ...m.otros.map((t) => ["", "", nombreDe(t.tecnico_id), "", `Otro concepto: ${t.otro_concepto}`, "", "", ...filaT([t]), "", ""]),
+      ...m.instalaciones.map((i, k) => [i.oferta.servicio, ui.fmtDate(i.fecha), nombreDe(i.tecnicoId), i.valor, textoEstado(i), i.grupo && i.grupo.saldo && m.instalaciones.findIndex((x) => x.grupo === i.grupo) === k ? i.grupo.saldo : "", !i.soporte ? "No" : i.soporteDe.id === i.id ? "Sí" : `Compartido con ${i.soporteDe.servicio}`, ...filaT(i.grupo ? i.grupo.t : []), i.oferta.comprobante_ref || "", i.oferta.ejecucion_nota || "", ...filaB(i.grupo ? i.grupo.t : [])]),
+      ...m.revisar.map((t) => ["", "", nombreDe(t.tecnicoId), "", "Transferencia sin instalación", "", "", ...filaT([t.fila]), "", "", ...filaB([t.fila])]),
+      ...m.otros.map((t) => ["", "", nombreDe(t.tecnico_id), "", `Otro concepto: ${t.otro_concepto}`, "", "", ...filaT([t]), "", "", ...filaB([t])]),
     ];
-    ui.downloadCSV(`conciliacion_tv_${desde || "todo"}_${hasta || ui.todayISO()}.csv`, ["Servicio", "Fecha servicio", "Técnico", "Valor a recibir", "Estado", "Saldo a favor", "Soporte", "Fecha transferencia", "Valor recibido", "Usuario", "Referencia recibida", "Referencia registrada", "Observación"], filas);
+    ui.downloadCSV(`conciliacion_tv_${desde || "todo"}_${hasta || ui.todayISO()}.csv`, ["Servicio", "Fecha servicio", "Técnico", "Valor a recibir", "Estado", "Saldo a favor", "Soporte", "Fecha transferencia", "Valor recibido", "Usuario", "Referencia recibida", "Referencia registrada", "Observación", "Documento banco", "Pagó (según banco)"], filas);
   };
   const deshacer = (g) => window.confirm(`¿Deshacer esta conciliación${g.i.length > 1 ? ` (incluye ${g.i.map((i) => i.oferta.servicio).join(" y ")})` : ""}? Vuelve a quedar pendiente.`) && hacer("Deshaciendo...", async () => { await D.deshacerEnlaces(g.enlaces.map((l) => l.id)); return "Conciliación deshecha."; });
   const sinSoporte = m.instalaciones.filter((i) => !i.soporte && i.estado !== "nomina");
@@ -192,7 +213,11 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
       : c.variosTecnicos ? "son de técnicos distintos" : `se pagaron con ${c.pagos} transferencias distintas`;
     return { rojo: c.descubierto || c.variosTecnicos, titulo: `${que} está en ${c.items.length} servicios: ${motivo}`, detalle: servicios(c.items.map((i) => i.oferta)) };
   };
+  const noEnBanco = C.sinConfirmarEnBanco(m.recibidas);
+  const deOtro = m.recibidas.filter(pagoOtro);
   const alertas = [
+    noEnBanco.length && { rojo: true, titulo: `${noEnBanco.length} transferencia(s) cargadas no aparecen en el reporte del banco: ${T.fmtCOP(suma(noEnBanco))}`, detalle: noEnBanco.slice(0, 12).map((t) => `${ui.fmtDate(t.fecha)} ${t.usuario} ${T.fmtCOP(t.valor)}`).join(" · ") },
+    deOtro.length && { titulo: `${deOtro.length} pago(s) hechos con la cédula de otra persona`, detalle: deOtro.slice(0, 12).map((t) => `${ui.fmtDate(t.fecha)} ${T.fmtCOP(t.valor)}: anotado a ${nombreDe(t.tecnico_id)}, pagó ${pagoOtro(t).name}`).join(" · ") },
     ...m.compartidos.map(alertaComprobante).filter(Boolean),
     ...m.refTransf.map((g) => ({ rojo: true, titulo: `La referencia ${g.items[0].referencia} aparece ${g.items.length} veces en lo cargado`, detalle: g.items.map((t) => `${ui.fmtDate(t.fecha)} ${t.usuario} ${T.fmtCOP(t.valor)}`).join(" · ") })),
     m.sinPago.length && { rojo: true, titulo: `${m.sinPago.length} instalación(es) realizadas sin pago recibido: ${T.fmtCOP(suma(m.sinPago))}`, detalle: porTecnico.slice(0, 8).map(([n, g]) => `${n}: ${g.n} (${T.fmtCOP(g.valor)})`).join(" · ") },
@@ -212,7 +237,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
     <div className="amg-conciliacion">
       <div className="amg-card" style={{ padding: 12, marginBottom: 12 }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <label className="amg-btn primary" style={{ cursor: "pointer" }}><Upload size={14} /> Cargar transferencias recibidas
+          <label className="amg-btn primary" style={{ cursor: "pointer" }}><Upload size={14} /> Cargar reporte del banco o transferencias
             <input className="amg-input-extracto" type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }} disabled={!!ocupado} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; cargar(f); }} /></label>
           <button className="amg-btn" disabled={!!ocupado || !datos.transferencias.length} title="Cruza otra vez lo pendiente (por si ya registraron más instalaciones)" onClick={() => hacer("Cruzando...", async () => { const r = await D.cruzarPendientes(session.id); return `Conciliadas ahora: ${r.conciliadas}. Por nómina: ${r.nomina}.`; })}><RefreshCw size={14} /> Volver a cruzar</button>
           <button className="amg-btn" disabled={!!ocupado || !m.sinRevisar} onClick={() => hacer("Revisando fotos...", async () => {
@@ -224,7 +249,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
           <button className="amg-btn" disabled={!datos.transferencias.length} onClick={exportar}><Download size={14} /> Exportar (CSV)</button>
           {ocupado && <span style={{ fontSize: 12.5, color: "var(--accent)" }}>{ocupado}</span>}
         </div>
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Archivo de Excel con las columnas <b>FECHA</b>, <b>VALOR</b>, <b>USUARIO</b> y, opcional, <b>REFERENCIA</b>. Se compara con el «valor enviado a Biver» de las instalaciones realizadas. Cargar el mismo archivo otra vez no duplica nada.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Sube el <b>reporte de movimientos de la llave</b> tal como lo descarga el banco (identifica al técnico por la cédula de quien pagó) o tu archivo con <b>FECHA</b>, <b>VALOR</b>, <b>USUARIO</b> y, opcional, <b>REFERENCIA</b>. Se compara con el «valor enviado a Biver» de las instalaciones realizadas. Cargar lo mismo otra vez no duplica nada.</div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10, fontSize: 12.5 }}>
           <label>Desde <input type="date" className="amg-input amg-conc-desde" style={{ width: 145 }} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
           <label>hasta <input type="date" className="amg-input amg-conc-hasta" style={{ width: 145 }} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
@@ -277,7 +302,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
                             <option value="">¿Qué técnico es?</option>{[...db.technicians].sort((a, b) => a.name.localeCompare(b.name, "es")).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                           </select>}
                     </td>
-                    <td className="amg-mono">{t.referencia || "-"}</td>
+                    <td className="amg-mono">{t.referencia || "-"}{notaBanco(t.fila)}</td>
                     <td style={{ minWidth: 260 }}>
                       {sug.length === 0 && <span style={{ color: "var(--text-faint)" }}>Sin sugerencias</span>}
                       {sug.map((s, k) => {
@@ -327,7 +352,7 @@ export default function ConciliacionTv({ db, session, ui, onMsg }) {
                       {i.estado === "sin" && i.oferta.comprobante_ok && <div style={{ fontSize: 10.5, color: "var(--red)" }}>marcado como verificado</div>}
                     </td>
                     <td style={{ fontSize: 11.5 }}>
-                      {i.grupo ? i.grupo.t.map((t) => <div key={t.id}>{ui.fmtDate(t.fecha)} · {t.usuario} · {T.fmtCOP(t.valor)}{t.referencia ? ` · ref. ${t.referencia}` : ""}</div>) : "-"}
+                      {i.grupo ? i.grupo.t.map((t) => <div key={t.id}>{ui.fmtDate(t.fecha)} · {t.usuario} · {T.fmtCOP(t.valor)}{t.referencia ? ` · ref. ${t.referencia}` : ""}{notaBanco(t)}</div>) : "-"}
                       {i.grupo && <div style={{ color: "var(--text-faint)" }}>{i.grupo.manual ? "cruce manual" : "cruce automático"}{i.grupo.i.length > 1 ? ` · compartida con ${i.grupo.i.filter((x) => x.id !== i.id).map((x) => x.oferta.servicio).join(", ")}` : ""}</div>}
                       {i.enlaceNomina && <div style={{ color: "var(--text-faint)" }}>{i.enlaceNomina.tipo === "manual" ? "marcado a mano" : "según la observación"}{(usuarios[i.oferta.ejecucion_by] || {}).name ? ` · registró: ${usuarios[i.oferta.ejecucion_by].name}` : ""}</div>}
                     </td>
@@ -406,7 +431,7 @@ function CruceManual({ inicial, transferencias, instalaciones, nombreDe, ui, ocu
       footer={<><button className="amg-btn" onClick={onClose}>Cancelar</button><button className="amg-btn primary amg-conc-guardar" disabled={ocupado || !t.size || !i.size} onClick={() => onGuardar([...t], [...i])}><Check size={14} /> Conciliar</button></>}>
       <input className="amg-input" style={{ width: "100%", marginBottom: 8 }} placeholder="Buscar por técnico, servicio, cliente o valor..." value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        {lista("Transferencias sin conciliar", transferencias, t, setT, (x) => `${ui.fmtDate(x.fecha)} · ${x.fila.usuario} · ${T.fmtCOP(x.valor)}${x.referencia ? ` · ref. ${x.referencia}` : ""}`, "amg-conc-lista-t")}
+        {lista("Transferencias sin conciliar", transferencias, t, setT, (x) => `${ui.fmtDate(x.fecha)} · ${x.fila.usuario} · ${T.fmtCOP(x.valor)}${x.referencia ? ` · ref. ${x.referencia}` : ""}${x.fila.banco_documento ? ` · doc. banco ${x.fila.banco_documento}` : ""}`, "amg-conc-lista-t")}
         {lista("Instalaciones sin pago", instalaciones, i, setI, (x) => `${x.oferta.servicio} · ${nombreDe(x.tecnicoId)} · ${ui.fmtDate(x.fecha)} · ${T.fmtCOP(x.valor)} · ${x.oferta.cliente || ""}`, "amg-conc-lista-i")}
       </div>
       <div style={{ marginTop: 8, fontSize: 13 }}>Recibido <b>{T.fmtCOP(totalT)}</b> · debía llegar <b>{T.fmtCOP(totalI)}</b>{diferencia}</div>
