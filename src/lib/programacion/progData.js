@@ -219,7 +219,7 @@ export function asignarDirecto(services, order, tech, helper, { fecha, usuario }
   const list = (services || []).map((s) => {
     if (!esDeOrden(s, order) || !s.asig || s.asig.cancelada || !["Pendiente", "En gestión"].includes(s.estadoGestion)) return s;
     n++;
-    const { devueltoFecha, ...resto } = s.asig;
+    const { devueltoFecha, porAsignar, ...resto } = s.asig;
     return { ...s, technicianId: tech.id, tecnico2Nombre: tech.name, tecnico3Nombre: helper ? helper.name : "", rutaOrden: ruta, estadoGestion: "En gestión", date: fecha, fechaProg: fecha,
       asig: { ...resto, asignacionDirecta: { por: usuario, el: new Date().toISOString() } } };
   });

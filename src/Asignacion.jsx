@@ -26,11 +26,10 @@ const MapaRutasModal = lazy(() => import("./MapaRutas")); // el mapa (Leaflet) s
 ============================================================================ */
 
 const SIN_COORD = "__sin_coordinador";
-const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [] };
+const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [], modo: "servicios", regiones: {} };
 
 const fmt = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? "–" : Number(n).toLocaleString("es-CO"));
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
-const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const okBox ={ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 
 export default function AsignacionModule({ db, persist, addAudit, session, ui }) {
@@ -38,7 +37,8 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   const isAdmin = session.role === "admin";
   const [step, setStepRaw] = useState(draft.step);
   const [fecha, setFechaRaw] = useState(draft.fecha || ui.todayISO());
-  const [desde, setDesdeRaw] = useState(draft.desde || addDays(draft.fecha || ui.todayISO(), -7));
+  const [desde, setDesdeRaw] = useState(draft.desde || D.diaAnterior(draft.fecha || ui.todayISO()));
+  const [modo, setModoRaw] = useState(draft.modo);
   const [incluirAsignados, setIncluirAsignadosRaw] = useState(draft.incluirAsignados);
   const [excluded, setExcludedRaw] = useState(draft.excluded);
   const [masters, setMasters] = useState({ status: "loading" });
@@ -63,7 +63,14 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   };
 
   const setStep = (s) => { draft.step = s; setStepRaw(s); };
-  const setFecha = (f) => { draft.fecha = f; setFechaRaw(f); setDesdeRaw(addDays(f, -7)); draft.desde = addDays(f, -7); };
+  const setFecha = (f) => { draft.fecha = f; setFechaRaw(f); setDesdeRaw(D.diaAnterior(f)); draft.desde = D.diaAnterior(f); };
+  // Servicios a domicilio y armados en almacén se asignan aparte: cambiar de uno a otro descarta el plan en pantalla.
+  const setModo = (m) => {
+    if (m === modo) return;
+    if (draft.plan && !window.confirm("Cambiar entre servicios y armados en almacén descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
+    draft.modo = m; draft.plan = null; draft.locks = {}; draft.excluded = new Set();
+    setModoRaw(m); setExcludedRaw(draft.excluded);
+  };
   const setDesde = (v) => { draft.desde = v; setDesdeRaw(v); };
   const setIncluirAsignados = (v) => { draft.incluirAsignados = v; setIncluirAsignadosRaw(v); };
   const setExcluded = (s) => { draft.excluded = s; setExcludedRaw(s); };
@@ -119,11 +126,15 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
     return m;
   }, [masters]);
 
-  const pool = useMemo(() => D.poolServices(db.services, { fecha, desde, incluirAsignados }).filter((s) => !(s.asig && (excluidos.has(s.asig.solicitudId) || excluidos.has(s.asig.ordenId))))
-    .filter((s) => deCoord((s.asig && s.asig.depto) || s.departamentoExterno)), [db.services, fecha, desde, incluirAsignados, excluidos, coord, coordEf]);
+  // El coordinador de un servicio es el del departamento que lo atiende (Caucasia, de Antioquia, se trabaja con Córdoba).
+  const deptoDe = (s) => { const a = s.asig || {}; return D.deptoAtencion({ ...a, depto: a.depto || s.departamentoExterno }, masters.status === "ready" ? masters : null); };
+  const poolDe = (m) => D.poolServices(db.services, { fecha, desde, incluirAsignados, modo: m }).filter((s) => !(s.asig && (excluidos.has(s.asig.solicitudId) || excluidos.has(s.asig.ordenId))))
+    .filter((s) => deCoord(deptoDe(s)));
+  const pool = useMemo(() => poolDe(modo), [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters]);
+  const otroModo = useMemo(() => new Set(poolDe(modo === "almacen" ? "servicios" : "almacen").map((s) => s.servicioExterno)).size, [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters]);
   const selectedPool = useMemo(() => pool.filter((s) => !excluded.has(s.servicioExterno)), [pool, excluded]);
 
-  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord };
+  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord };
 
   const STEPS = [{ key: "carga", label: "1 · Carga del día" }, { key: "tecnicos", label: "2 · Técnicos" }, { key: "asignacion", label: "3 · Asignación" }, { key: "criterios", label: "Criterios" }];
   return (
@@ -179,7 +190,7 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
 
 /* ----------------------------- 1 · Carga del día ----------------------------- */
 
-function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, masters, fecha, setFecha, desde, setDesde, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, pool, reloadMasters, deCoord, coord }) {
+function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, masters, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, pool, reloadMasters, deCoord, coord }) {
   const [byKind, setByKind] = useState({});
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -188,7 +199,7 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
   const [guardando, setGuardando] = useState(false);
   // Con un coordinador elegido, de las bases subidas solo se revisan y se guardan los productos de sus departamentos.
   const todas = useMemo(() => [...(byKind.jamar || []), ...(byKind.tugo || [])], [byKind]);
-  const rows = useMemo(() => todas.filter((r) => deCoord(r.depto)), [todas, coord, deCoord]);
+  const rows = useMemo(() => todas.filter((r) => deCoord(D.deptoAtencion(r, masters))), [todas, coord, deCoord, masters]);
   const val = useMemo(() => (rows.length ? D.validateRows(rows) : null), [rows, tick]);
 
   const onFile = async (kind, file) => {
@@ -287,7 +298,8 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
   const grupos = useMemo(() => {
     const m = new Map();
     pool.forEach((s) => {
-      const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre, ciudad: s.ciudadExterna, fecha: s.date, productos: 0, min: 0, prio: false, estado: s.estadoGestion, region: s.asig?.region, origen: s.asig?.origen || "Base" };
+      const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre, ciudad: s.ciudadExterna, fecha: s.date, productos: 0, min: 0, prio: false, estado: s.estadoGestion, region: s.asig?.region, origen: s.asig?.origen || "Base", porAsignar: false };
+      if (D.esPorAsignar(s)) g.porAsignar = true;
       g.productos += s.quantity || 1; g.min += s.tiempoMin || 0; if (s.asig?.prioridad === "Prioridad 1") g.prio = true; if (s.date < g.fecha) g.fecha = s.date;
       m.set(s.servicioExterno, g);
     });
@@ -305,7 +317,8 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
     (db.services || []).forEach((s) => {
       const o = s.asig && s.asig.origen;
       if (!s.asig || s.asig.cancelada || s.asig.armadoAlmacen || excluidos.has(s.asig.solicitudId) || excluidos.has(s.asig.ordenId) || s.estadoGestion !== "Pendiente" || (o !== "Programación" && o !== "Almacén")) return;
-      const destino = s.date > fecha ? fut : desde && s.date < desde ? antiguos : null;
+      if ((o === "Almacén") !== (modo === "almacen")) return;
+      const destino = s.date > fecha ? fut : modo !== "almacen" && !D.esPorAsignar(s) && desde && s.date < desde ? antiguos : null;
       if (!destino) return;
       const e = destino.get(s.date) || { fecha: s.date, servicios: new Set(), porOrigen: {} };
       if (!e.servicios.has(s.servicioExterno)) { e.servicios.add(s.servicioExterno); e.porOrigen[o] = (e.porOrigen[o] || 0) + 1; }
@@ -313,7 +326,7 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
     });
     const lista = (m) => [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
     return { futuros: lista(fut), antiguos: lista(antiguos) };
-  }, [db.services, fecha, desde, excluidos]);
+  }, [db.services, fecha, desde, modo, excluidos]);
   const txtOrigen = (e) => Object.entries(e.porOrigen).map(([k, v]) => `${k} ${v}`).join(" · ");
 
   // Órdenes de Programación (por ejemplo solicitudes de un cliente) que todavía no se enviaron a Asignación: no tienen servicios aquí.
@@ -338,7 +351,7 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
         <div style={{ fontWeight: 600, marginBottom: 6 }}>Subir las bases del día</div>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 12, lineHeight: 1.6 }}>
           Sube la <b>Base de Asignación</b> (Jamar, hoja <i>Hoja139</i>) y/o la <b>Base TUGO</b>. Cada producto se cruza con los maestros (zona, tiempo, complejidad) y, al guardar, queda en Carga como <b>Pendiente</b>.
-          Los pendientes de días anteriores y los servicios programados para esta fecha entran solos a la asignación (abajo).
+          Los pendientes del día anterior, lo que quedó por asignar y lo programado para esta fecha entran solos a la asignación (abajo). Los armados en almacén se asignan aparte.
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <label className={`amg-btn ${canEdit ? "primary" : ""}`} style={{ cursor: canEdit ? "pointer" : "not-allowed" }}>
@@ -388,15 +401,21 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
       {sel.length > 0 && <SobrecargaAsignacion items={SB.itemsDePool(pool, excluded)} fecha={fecha} ui={ui} />}
 
       <div className="amg-card" style={{ padding: 16 }}>
-        <div style={{ fontWeight: 600, marginBottom: 6 }}>Servicios que entran a la asignación del {ui.fmtDate(fecha)}</div>
+        <div style={{ fontWeight: 600, marginBottom: 6 }}>{modo === "almacen" ? "Armados en almacén" : "Servicios"} que entran a la asignación del {ui.fmtDate(fecha)}</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10, fontSize: 12.5 }}>
+          <span className="amg-label" style={{ margin: 0 }}>Qué asignar</span>
+          <button className={`amg-btn amg-modo-servicios ${modo === "servicios" ? "primary" : ""}`} onClick={() => setModo("servicios")}>Servicios a domicilio</button>
+          <button className={`amg-btn amg-modo-almacen ${modo === "almacen" ? "primary" : ""}`} onClick={() => setModo("almacen")}>Armados en almacén</button>
+          {otroModo > 0 && <span className="amg-otro-modo" style={{ color: "var(--text-faint)" }}>{modo === "almacen" ? `Hay ${fmt(otroModo)} servicio(s) a domicilio pendientes: se asignan aparte.` : `Hay ${fmt(otroModo)} servicio(s) de armados en almacén pendientes: se asignan aparte.`}</span>}
+        </div>
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 10, fontSize: 13 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 6 }}>Pendientes desde <input type="date" className="amg-input" style={{ width: 150 }} value={desde} onChange={(e) => e.target.value && setDesde(e.target.value)} /></label>
+          {modo !== "almacen" && <label style={{ display: "flex", alignItems: "center", gap: 6 }}>Pendientes desde <input type="date" className="amg-input amg-desde" style={{ width: 150 }} value={desde} onChange={(e) => e.target.value && setDesde(e.target.value)} /></label>}
           <label style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={incluirAsignados} onChange={(e) => setIncluirAsignados(e.target.checked)} /> Incluir los ya asignados de esta fecha (para reasignar)</label>
           <span style={{ color: "var(--text-dim)" }}>Seleccionados: <b>{fmt(sel.length)}</b> de {fmt(grupos.length)} servicios · {fmt(sel.reduce((s, g) => s + g.productos, 0))} productos · {fmt(sel.reduce((s, g) => s + g.min, 0))} min
             {(() => {
               const suma = (lista) => lista.reduce((s, g) => s + g.min, 0);
-              const alm = sel.filter((g) => g.origen === "Almacén"), prog = sel.filter((g) => g.origen === "Programación"), ant = sel.filter((g) => g.origen !== "Almacén" && g.origen !== "Programación" && g.fecha < fecha);
-              const partes = [[alm, "de armados en almacén"], [prog, "de Programación"], [ant, `de días anteriores (pendientes desde el ${ui.fmtDate(desde)})`]].filter(([l]) => l.length);
+              const prog = sel.filter((g) => g.origen === "Programación"), porA = sel.filter((g) => g.porAsignar && g.origen !== "Programación"), ant = sel.filter((g) => !g.porAsignar && g.origen !== "Almacén" && g.origen !== "Programación" && g.fecha < fecha);
+              const partes = [[porA, "que quedaron por asignar"], [prog, "de Programación"], [ant, `de días anteriores (pendientes desde el ${ui.fmtDate(desde)})`]].filter(([l]) => l.length);
               return partes.length ? <> · Incluye: {partes.map(([l, t]) => `${fmt(suma(l))} min ${t} (${fmt(l.length)} servicios)`).join(" · ")}</> : null;
             })()}</span>
         </div>
@@ -426,7 +445,7 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
         )}
         {fueraDeRango.antiguos.length > 0 && (
           <div className="amg-alert" style={{ marginBottom: 10, background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <AlertTriangle size={13} /> Hay {fueraDeRango.antiguos.reduce((s, e) => s + e.servicios.size, 0)} servicio(s) de Programación o armados en almacén más antiguos que "Pendientes desde" ({ui.fmtDate(desde)}).
+            <AlertTriangle size={13} /> Hay {fueraDeRango.antiguos.reduce((s, e) => s + e.servicios.size, 0)} servicio(s) de Programación más antiguos que "Pendientes desde" ({ui.fmtDate(desde)}).
             <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11.5 }} onClick={() => setDesde(fueraDeRango.antiguos[0].fecha)}>Incluirlos</button>
           </div>
         )}
@@ -438,12 +457,12 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
                 <tr key={g.servicio} style={excluded.has(g.servicio) ? { opacity: 0.45 } : undefined}>
                   <td><input type="checkbox" checked={!excluded.has(g.servicio)} onChange={() => toggle(g.servicio)} /></td>
                   <td className="amg-mono">{g.servicio}{g.prio && <span style={{ marginLeft: 6 }}><ui.Badge text="P1" color="red" /></span>}</td>
-                  <td><ui.Badge text={g.origen} color={g.origen === "Programación" ? "blue" : g.origen === "Almacén" ? "green" : "gray"} /></td>
+                  <td><ui.Badge text={g.origen} color={g.origen === "Programación" ? "blue" : g.origen === "Almacén" ? "green" : "gray"} />{g.porAsignar && <span style={{ marginLeft: 4 }}><ui.Badge text="Por asignar" color="amber" /></span>}</td>
                   <td>{g.cliente}</td><td>{g.ciudad}</td><td className="amg-mono">{ui.fmtDate(g.fecha)}</td><td className="amg-mono">{g.productos}</td><td className="amg-mono">{fmt(g.min)}</td>
                   <td><ui.Badge text={g.estado} color={g.estado === "Pendiente" ? "amber" : "blue"} /></td>
                 </tr>
               ))}
-              {grupos.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios pendientes para esta fecha. Sube una base arriba.</td></tr>}
+              {grupos.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{modo === "almacen" ? "No hay armados en almacén pendientes para esta fecha." : "No hay servicios pendientes para esta fecha. Sube una base arriba."}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -644,6 +663,8 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
       selectedPool.forEach((s) => { const k = String(s.servicioExterno); if (!tvMap.has(k) && esProductoTv(s.asig, cfgTv) && !sinMontajeTv(s.asig)) tvMap.set(k, { estado: "Por llamar" }); });
     } catch (e) { /* sin instalación de TV */ }
     const rows = D.poolToEngineRows(selectedPool, fecha, tvMap, masters);
+    // Regiones cambiadas a mano en este paso: se respetan al volver a asignar.
+    rows.forEach((r) => { const reg = draft.regiones[r.servicio]; if (reg !== undefined) { r.region = reg; r.regionManual = true; } });
     try {
       const L = keepLocks ? { ...locks } : {};
       if (!keepLocks) setLocks({});
@@ -703,6 +724,13 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   };
   // Motivo con el que se devuelve un servicio sin asignar (ALMACEN, SOBRECARGA o EMPAQUE COLCHONES): lo decide el usuario en el paso 3 y viaja a Carga y al documento de Cambio de técnico.
   const setMotivoDev = (ids, v) => { ids.forEach((id) => { const s = svcById(id); if (s) s.motivoDev = v; }); setPlan(Object.assign({}, plan)); };
+  // Cambiar a mano la región que atiende un servicio sin asignar: la lista de técnicos pasa a ser la de esa región.
+  const setRegion = (id, v) => {
+    const s = svcById(id); if (!s || v === "") return;
+    s.region = Number(v); draft.regiones[s.servicio] = s.region;
+    s.rows.forEach((r) => { r.region = s.region; r.regionManual = true; });
+    setPlan(Object.assign({}, plan));
+  };
   const toggleLock = (id) => {
     const s = svcById(id); const L = { ...locks };
     if (L[s.servicio]) delete L[s.servicio]; else L[s.servicio] = { tech: s.tech, helpers: s.helpers };
@@ -712,11 +740,11 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const confirmar = async () => {
     const r = D.applyPlanToServices(db.services, plan, techs, fecha);
     let next = { ...db, services: r.services };
-    next = addAudit(next, { userId: session.id, action: "Asignación de servicios", record: fecha, oldValue: "-", newValue: `${r.asignados} registros asignados a ${new Set(plan.services.filter((s) => s.tech).map((s) => s.tech)).size} técnicos${r.sinTecnico ? `, ${r.sinTecnico} sin técnico enviados a Carga` : ""}` });
+    next = addAudit(next, { userId: session.id, action: "Asignación de servicios", record: fecha, oldValue: "-", newValue: `${r.asignados} registros asignados a ${new Set(plan.services.filter((s) => s.tech).map((s) => s.tech)).size} técnicos${r.sinTecnico ? `, ${r.sinTecnico} sin técnico enviados a Carga` : ""}${r.porAsignar ? `, ${r.porAsignar} quedaron por asignar` : ""}` });
     setConfirm(false); setMsg("Guardando la asignación...");
     const ok = await persist(next);
     setMsg(ok
-      ? `Asignación enviada a Carga: ${r.asignados} registros quedaron "En gestión" con fecha ${ui.fmtDate(fecha)}${r.sinTecnico ? ` y ${r.sinTecnico} quedaron en Carga sin técnico, para asignarlos allá` : ""}.`
+      ? `Asignación enviada a Carga: ${r.asignados} registros quedaron "En gestión" con fecha ${ui.fmtDate(fecha)}${r.sinTecnico ? ` y ${r.sinTecnico} quedaron en Carga sin técnico, para asignarlos allá` : ""}.${r.porAsignar ? ` ${r.porAsignar} registros quedaron en Carga → Por asignar: si no se asignan en el día, entran solos a la siguiente asignación.` : ""}`
       : "");
     if (!ok) setError("No se guardó la asignación. Puedes volver a pulsar \"Confirmar y enviar a Carga\": el plan sigue en pantalla.");
   };
@@ -917,14 +945,14 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
         <div className="amg-card" style={{ padding: 14, marginBottom: 14, borderColor: "var(--red)" }}>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
             <div style={{ fontWeight: 600, color: "var(--red)" }}>Sin asignar ({UN.length})</div>
-            <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Se envían a Carga sin técnico. Si se devuelven, elige por qué; si lo dejas vacío, van sin motivo.</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Se envían a Carga sin técnico. Si se devuelven, elige por qué; si lo dejas vacío, van sin motivo. Con <b>SIN ASIGNAR</b> no se devuelven: quedan en Carga → Por asignar.</span>
             <select className="amg-select" style={{ width: 230, padding: "3px 4px", fontSize: 12 }} disabled={!canEdit} value="" onChange={(e) => { if (e.target.value) setMotivoDev(UN.map((s) => s.id), e.target.value === "__ninguno" ? "" : e.target.value); }}>
-              <option value="">Devolver todos por…</option>{D.MOTIVOS_DEVOLUCION.map((m) => <option key={m} value={m}>Todos por {m}</option>)}<option value="__ninguno">Quitar el motivo a todos</option>
+              <option value="">Devolver todos por…</option>{D.OPCIONES_DEVOLVER.map((m) => <option key={m} value={m}>Todos por {m}</option>)}<option value="__ninguno">Quitar el motivo a todos</option>
             </select>
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="amg-table" style={{ fontSize: 12.5 }}>
-              <thead><tr><th>Servicio</th><th>Ciudad / zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Motivo</th><th>Devolver por</th><th>Asignar a</th></tr></thead>
+              <thead><tr><th>Servicio</th><th>Ciudad / zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Motivo</th><th>Devolver por</th><th>Región que atiende</th><th>Asignar a</th></tr></thead>
               <tbody>{UN.map((s) => (
                 <tr key={s.id}>
                   <td className="amg-mono">{s.servicio}{s.prio ? <span style={{ marginLeft: 6 }}><ui.Badge text="P1" color="red" /></span> : null}</td>
@@ -936,7 +964,13 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
                   <td style={{ color: "var(--text-dim)" }}>{s.reason}</td>
                   <td>
                     <select className="amg-select" style={{ width: 215, padding: "3px 4px", fontSize: 12 }} disabled={!canEdit} value={s.motivoDev || ""} onChange={(e) => setMotivoDev([s.id], e.target.value)}>
-                      <option value=""></option>{D.MOTIVOS_DEVOLUCION.map((m) => <option key={m} value={m}>{m}</option>)}
+                      <option value=""></option>{D.OPCIONES_DEVOLVER.map((m) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    <select className="amg-select amg-region-atiende" style={{ width: 150, padding: "3px 4px", fontSize: 12 }} disabled={!canEdit} value={s.region ?? ""} title="La lista de técnicos de la derecha es la de esta región" onChange={(e) => setRegion(s.id, e.target.value)}>
+                      {(s.region === null || s.region === undefined) && <option value="">Sin región</option>}
+                      {Object.keys(regionName).map(Number).sort((a, b) => a - b).map((r) => <option key={r} value={r}>R{r} · {regionName[r]}</option>)}
                     </select>
                   </td>
                   <td><MoveSel s={s} /></td>
@@ -1019,7 +1053,10 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
 
       {confirm && (
         <ui.ConfirmModal title="Enviar la asignación a Carga" confirmLabel="Confirmar y enviar" onConfirm={confirmar} onClose={() => setConfirm(false)}
-          message={`Se asignarán ${asg.length} servicios a ${new Set(asg.map((s) => s.tech)).size} técnicos para el ${ui.fmtDate(fecha)}. Quedarán en Carga como "En gestión", con su técnico, apoyo y orden de ruta. ${P.unassigned.length ? `${P.unassigned.length} servicios sin asignar también se envían a Carga, sin técnico y como devueltos (ALMACEN, SOBRECARGA o EMPAQUE COLCHONES, según elegiste), para asignarlos allá.` : ""}`} />
+          message={`Se asignarán ${asg.length} servicios a ${new Set(asg.map((s) => s.tech)).size} técnicos para el ${ui.fmtDate(fecha)}. Quedarán en Carga como "En gestión", con su técnico, apoyo y orden de ruta. ${(() => {
+            const por = P.unassigned.filter((s) => s.motivoDev === D.SIN_ASIGNAR).length, dev = P.unassigned.filter((s) => s.motivoDev && s.motivoDev !== D.SIN_ASIGNAR).length, sinMotivo = P.unassigned.length - por - dev;
+            return [dev ? `${dev} van a Carga como devueltos, con el motivo elegido.` : "", sinMotivo ? `${sinMotivo} van a Carga sin técnico y sin motivo, para asignarlos allá.` : "", por ? `${por} quedan en Carga → Por asignar (no se devuelven); si no se asignan en el día, entran a la siguiente asignación.` : ""].filter(Boolean).join(" ");
+          })()}`} />
       )}
     </div>
   );
