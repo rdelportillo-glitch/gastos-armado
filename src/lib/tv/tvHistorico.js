@@ -5,6 +5,7 @@
 //   · Técnico: el de la instalación; si no quedó, el que tuvo el servicio en el histórico. "Sin técnico" no suma a nadie. En pareja, los minutos son del titular.
 //   · Día: el del servicio en el histórico; si el servicio no está en el histórico, su fecha programada (solo días ya pasados).
 import { supabase } from "../supabaseClient";
+import { esParticular } from "./tvText";
 
 export const TIPO_TV = "Instalación de TV";
 export const MINUTOS_TV = 30;
@@ -52,7 +53,8 @@ export async function cargarTvEfectivas({ from, to, technicians, hoy = diaLocal(
     ofertas.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
-  const utiles = ofertas.filter((o) => !o.sin_tecnico);
+  // Las particulares (INSTV-) ya entran al histórico con su servicio y sus minutos: aquí se contarían dos veces.
+  const utiles = ofertas.filter((o) => !o.sin_tecnico && !esParticular(o.servicio));
   const servicios = [...new Set(utiles.map((o) => String(o.servicio)))];
   const porServicio = new Map();
   for (let i = 0; i < servicios.length; i += 50) {

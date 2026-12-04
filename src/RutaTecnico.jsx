@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Phone, MessageCircle, MapPin, Check, RotateCcw, AlertTriangle, RefreshCw } from "lucide-react";
 import * as R from "./lib/ruta";
+import { loadOffersByServicio } from "./lib/tv/tvData";
+import { tvTexto, esParticular } from "./lib/tv/tvText";
 
 /* ============================================================================
    MI RUTA DEL DÍA (técnico)
@@ -42,6 +44,15 @@ export default function RutaTecnico({ db, session, ui }) {
   }, [techId, fecha, recarga]);
 
   const grupos = useMemo(() => R.agruparPorServicio(registros), [registros]);
+  // Instalaciones de TV a particulares de la ruta: lo que se debe cobrar sale de su registro en Instalación de TV.
+  const [tvDe, setTvDe] = useState(() => new Map());
+  const particulares = grupos.map((g) => g.servicio).filter(esParticular).join("|");
+  useEffect(() => {
+    if (!particulares) { setTvDe(new Map()); return undefined; }
+    let alive = true;
+    loadOffersByServicio(particulares.split("|")).then((l) => { if (alive) setTvDe(new Map(l.map((o) => [String(o.servicio), o]))); }).catch(() => {});
+    return () => { alive = false; };
+  }, [particulares, recarga]);
   const repDe = (servicio) => reportes.find((r) => r.servicio === servicio && r.done);
   const hechos = grupos.filter((g) => repDe(g.servicio)).length;
   const productos = grupos.reduce((s, g) => s + g.productos.reduce((x, p) => x + p.n, 0), 0);
@@ -112,6 +123,13 @@ export default function RutaTecnico({ db, session, ui }) {
                   {g.reporta && <div><b>Cliente reporta:</b> {g.reporta}</div>}
                   {g.tipo && <div style={{ fontSize: 12, color: "var(--text-dim)" }}>Tipo de servicio: {g.tipo}</div>}
                 </div>
+
+                {esParticular(g.servicio) && (
+                  <div className="amg-ruta-tv" style={{ marginTop: 10, padding: 10, borderRadius: 6, fontSize: 13, background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)" }}>
+                    <b>Cliente particular</b>{tvDe.get(g.servicio) ? <> · {tvTexto(tvDe.get(g.servicio))}</> : null}
+                    <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: 3 }}>Registra el resultado y el cobro en Instalación de TV → Ejecución y cobro.</div>
+                  </div>
+                )}
 
                 <div style={{ marginTop: 10, padding: 10, background: "var(--panel-2)", borderRadius: 6 }}>
                   <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 4 }}>Productos ({g.productos.reduce((s, p) => s + p.n, 0)})</div>

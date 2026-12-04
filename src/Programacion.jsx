@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Check, AlertTriangle, Plus, Paperclip, Download, Eye, Pencil, Ban, Send, X, RotateCcw, UserPlus, Upload } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import * as P from "./lib/programacion/progData";
+import { esParticular } from "./lib/tv/tvText";
 import * as maestrosApi from "./lib/maestrosApi";
 import ProductoManual from "./ProductoManual";
 import CargaMasivaModal from "./CargaMasivaModal";
@@ -272,6 +273,7 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
             {rows.slice(0, 300).map((o) => {
               const sg = esCliente ? seg.get(o.id) : null;
               const est = esCliente ? (sg ? { texto: sg.estado, color: P.COLOR_SEGUIMIENTO[sg.estado] || "gray" } : { texto: o.status === "Cancelada" ? "Cancelada" : "Programada", color: o.status === "Cancelada" ? "gray" : "green" }) : P.estadoOrden(o, db.services);
+              const particularTv = esParticular(o.service_number); // se edita y cancela en Instalación de TV → Particulares, para que no se descuadre con la instalación
               return (
                 <tr key={o.id} style={o.status === "Cancelada" ? { opacity: 0.55 } : undefined}>
                   <td className="amg-mono" style={{ whiteSpace: "nowrap" }}><b>{o.order_no}</b>{o.service_number && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }} title="Número de servicio">Serv. {o.service_number}</div>}{(usuariosRol[o.created_by] === "cliente") && <span style={{ marginLeft: 6 }}><ui.Badge text="Cliente" color="blue" /></span>}</td>
@@ -285,11 +287,12 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
                   {!esCliente && <td style={{ fontSize: 12 }}>{tecnicosDe(o).join(", ") || "-"}</td>}
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button className="amg-btn ghost" style={{ padding: 4 }} title="Ver detalle" onClick={() => { setDetail(o); recargarSeg(); }}><Eye size={13} /></button>
-                    {canEdit && o.status !== "Cancelada" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Editar" onClick={() => setForm({ order: o })}><Pencil size={13} /></button>}
+                    {particularTv && <span style={{ fontSize: 11, color: "var(--text-faint)", marginRight: 4 }} title="Se edita, reprograma o cancela en Instalación de TV → Particulares">Instalación de TV</span>}
+                    {canEdit && !particularTv && o.status !== "Cancelada" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Editar" onClick={() => setForm({ order: o })}><Pencil size={13} /></button>}
                     {canEdit && est.texto === "Sin enviar a Asignación" && <button className="amg-btn ghost" style={{ padding: "2px 6px", fontSize: 11 }} disabled={busyId === o.id} title="Crea los servicios pendientes de esta orden en Asignación" onClick={() => reenviar(o)}><Send size={12} /> Enviar a Asignación</button>}
                     {canEdit && P.puedeAsignarDirecto(o, db.services) && <button className="amg-btn ghost" style={{ padding: "2px 6px", fontSize: 11 }} disabled={!masters} title="Envía los servicios a Carga ya con técnico (sin pasar por el motor de Asignación)" onClick={() => setAsignar(o)}><UserPlus size={12} /> Enviar a Carga y asignar</button>}
-                    {canEdit && P.puedeReabrir(o, db.services) && <button className="amg-btn ghost" style={{ padding: "2px 6px", fontSize: 11 }} title="Reabre la orden: sus servicios vuelven a Pendiente en Asignación" onClick={() => setReabrir(o)}><RotateCcw size={12} /> Reabrir</button>}
-                    {canEdit && o.status !== "Cancelada" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Cancelar la orden" onClick={() => setCancelar(o)}><Ban size={13} color="var(--red)" /></button>}
+                    {canEdit && !particularTv && P.puedeReabrir(o, db.services) && <button className="amg-btn ghost" style={{ padding: "2px 6px", fontSize: 11 }} title="Reabre la orden: sus servicios vuelven a Pendiente en Asignación" onClick={() => setReabrir(o)}><RotateCcw size={12} /> Reabrir</button>}
+                    {canEdit && !particularTv && o.status !== "Cancelada" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Cancelar la orden" onClick={() => setCancelar(o)}><Ban size={13} color="var(--red)" /></button>}
                   </td>
                 </tr>
               );

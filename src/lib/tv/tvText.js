@@ -3,6 +3,9 @@ import { valorACobrar } from "./tvCobro.js";
 
 export const fmtCOP = (n) => "$ " + Math.round(Number(n) || 0).toLocaleString("es-CO");
 
+// Instalaciones a clientes particulares (no vienen de Jamar): número de servicio con consecutivo propio, INSTV-0001.
+export const esParticular = (servicio) => /^INSTV-\d+$/i.test(String(servicio ?? "").trim());
+
 // Cómo se ve la instalación en los PDF de rutas y en la asignación (lo que el técnico debe saber).
 export function tvTexto(o) {
   if (!o) return "";
@@ -21,6 +24,7 @@ export function tvTexto(o) {
   if (o.estado === "No aceptó") return `TV: el cliente no aceptó${o.objecion ? ` (${o.objecion})` : ""}`;
   if (o.estado === "Rellamar" || o.estado === "No contactado") return `TV: el cliente no contestó (${veces})`;
   if (o.estado === "Por llamar") return "TV: sin gestionar";
+  if (o.estado === "Cancelado") return "TV: instalación cancelada";
   return "";
 }
 

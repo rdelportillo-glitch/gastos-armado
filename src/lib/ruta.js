@@ -2,6 +2,7 @@
 import { supabase } from "./supabaseClient";
 import { rowToService } from "./mapping";
 import { numerosDeTelefono, urlLlamada, telefonoWsp, urlWsp } from "./whatsapp";
+import { esParticular } from "./tv/tvText";
 
 export const sumarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -45,7 +46,8 @@ export function enlaceWhatsappCliente(numero, { cliente, tecnico, servicio, prod
   const tel = telefonoWsp(numero);
   if (!tel) return null;
   const lista = productos.map((p) => `${p.nombre}${p.n > 1 ? ` (x${p.n})` : ""}`).join(", ");
-  const texto = `Buen día${cliente ? ` ${cliente}` : ""}. Soy ${tecnico || "el técnico"} de BIVER, empresa encargada de los servicios de JAMAR. ${fechaTexto} voy a realizar el servicio ${servicio} (${lista})${direccion ? ` en ${direccion}` : ""}. ¿Me confirma que estará disponible? Gracias.`;
+  const empresa = esParticular(servicio) ? "BIVER" : "BIVER, empresa encargada de los servicios de JAMAR";
+  const texto = `Buen día${cliente ? ` ${cliente}` : ""}. Soy ${tecnico || "el técnico"} de ${empresa}. ${fechaTexto} voy a realizar el servicio ${servicio} (${lista})${direccion ? ` en ${direccion}` : ""}. ¿Me confirma que estará disponible? Gracias.`;
   return urlWsp(tel, texto);
 }
 

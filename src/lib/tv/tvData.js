@@ -4,7 +4,8 @@ import { fmtCOP, tvTexto, sinMontajeTv } from "./tvText.js";
 import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
 import { MENSAJES_WSP_DEFAULT, mensajesGuardados } from "./mensajeWsp.js";
 import { valorACobrar } from "./tvCobro.js";
-export { fmtCOP, tvTexto, sinMontajeTv };
+import { esParticular } from "./tvText.js";
+export { fmtCOP, tvTexto, sinMontajeTv, esParticular };
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 
@@ -399,8 +400,11 @@ const pctDe = (a, b) => (b ? (a / b) * 100 : 0);
 //   Cobro sobre lo programado = valor cobrado de las realizadas ÷ valor acordado de todas las programadas
 //   Cumplimiento           = realizadas ÷ (realizadas + no realizadas + reprogramadas)  (meta ≥ 95 %)
 export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new Date() } = {}) {
+  offers = offers.filter((o) => o.estado !== "Cancelado"); // instalaciones particulares anuladas
   const grupo = (lista) => {
-    const contactados = lista.filter((o) => ["Aceptó", "Indeciso", "No aceptó"].includes(o.estado));
+    // A los particulares no se les llama para ofrecerles la instalación: no cuentan como gestiones (concreción del gestor), sí como programadas, ejecución y cobro.
+    const gestionadas = lista.filter((o) => !esParticular(o.servicio));
+    const contactados = gestionadas.filter((o) => ["Aceptó", "Indeciso", "No aceptó"].includes(o.estado));
     const programadas = lista.filter((o) => o.estado === "Aceptó" || o.estado === "Indeciso");
     const realizadas = programadas.filter((o) => o.ejecucion === "Realizada");
     const noRealizadas = programadas.filter((o) => o.ejecucion === "No realizada");
@@ -412,20 +416,21 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
     const cobrado = sum(realizadas, (o) => o.valor_cobrado), esperado = sum(realizadas, valorACobrar); // con el descuento ya restado
     const facturado = sum(realizadas, (o) => o.valor_facturado), sinFacturar = realizadas.filter((o) => !(Number(o.valor_facturado) > 0)).length;
     const valorProgramado = sum(programadas, valorACobrar);
-    const aceptaron = lista.filter((o) => o.estado === "Aceptó").length;
+    const aceptaron = gestionadas.filter((o) => o.estado === "Aceptó").length;
     return {
-      gestiones: lista.length, facturado, sinFacturar, valorProgramado, cobroSobreProgramado: pctDe(cobrado, valorProgramado),
-      contactados: contactados.length, aceptaron: lista.filter((o) => o.estado === "Aceptó").length, indecisos: indecisos.length, noAceptaron: lista.filter((o) => o.estado === "No aceptó").length,
+      particulares: programadas.filter((o) => esParticular(o.servicio)).length,
+      gestiones: gestionadas.length, facturado, sinFacturar, valorProgramado, cobroSobreProgramado: pctDe(cobrado, valorProgramado),
+      contactados: contactados.length, aceptaron, indecisos: indecisos.length, noAceptaron: lista.filter((o) => o.estado === "No aceptó").length,
       programadas: programadas.length, realizadas: realizadas.length, noRealizadas: noRealizadas.length, reprogramadas: reprogramadas.length, pendientes: programadas.length - conResultado,
-      convertidos: convertidos.length, concrecionGestor: pctDe(aceptaron + indecisos.length, lista.length), concrecionTecnico: pctDe(realizadas.length, programadas.length),
+      convertidos: convertidos.length, concrecionGestor: pctDe(aceptaron + indecisos.length, gestionadas.length), concrecionTecnico: pctDe(realizadas.length, programadas.length),
       cumplimiento: pctDe(realizadas.length, conResultado), conversionCasa: pctDe(convertidos.length, indecisos.length),
       cobrado, esperado, diferencia: cobrado - esperado,
       comprobantesPendientes: realizadas.filter((o) => !o.comprobante_ok).length, reclamos: lista.filter((o) => o.reclamo).length,
     };
   };
-  const agrupar = (keyFn) => {
+  const agrupar = (keyFn, origen = offers) => {
     const m = new Map();
-    offers.forEach((o) => { const k = keyFn(o); m.set(k, [...(m.get(k) || []), o]); });
+    origen.forEach((o) => { const k = keyFn(o); m.set(k, [...(m.get(k) || []), o]); });
     return [...m.entries()].map(([clave, lista]) => ({ clave, ...grupo(lista) })).sort((a, b) => b.programadas - a.programadas || b.contactados - a.contactados);
   };
 
@@ -444,7 +449,7 @@ export function calcConcrecion(offers, { usuarios = {}, tecnicos = {}, hoy = new
 
   return {
     total: grupo(offers),
-    porGestor: agrupar((o) => (o.gestor_id && usuarios[o.gestor_id]) || "Sin gestor"),
+    porGestor: agrupar((o) => (o.gestor_id && usuarios[o.gestor_id]) || "Sin gestor", offers.filter((o) => !esParticular(o.servicio))),
     // Por técnico solo cuentan las instalaciones programadas (los que no aceptaron no tienen técnico)
     porTecnico: agrupar((o) => (o.tecnico_id && tecnicos[o.tecnico_id]) || "Sin técnico").filter((g) => g.programadas > 0),
     porDepartamento: agrupar((o) => o.departamento || "Sin departamento"),
