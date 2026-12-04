@@ -3,6 +3,7 @@ import { Upload, Check, AlertTriangle, Download, RotateCcw, Lock, Unlock, Save, 
 import ExportMenu from "./ExportMenu";
 import { cargarComentariosConfirmacion, comentarioConfirmacion } from "./lib/preventiva";
 import * as D from "./lib/asignacion/data";
+import * as B from "./lib/asignacion/borrador";
 import { sincronizar as sincronizarArmadosAsignacion } from "./lib/armados/armadosSync";
 import * as P from "./lib/programacion/progData";
 import { supabase } from "./lib/supabaseClient";
@@ -26,7 +27,8 @@ const MapaRutasModal = lazy(() => import("./MapaRutas")); // el mapa (Leaflet) s
 ============================================================================ */
 
 const SIN_COORD = "__sin_coordinador";
-const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [], modo: "servicios", regiones: {}, deptos: [] };
+const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [], modo: "servicios", regiones: {}, deptos: [], firma: null };
+const horaDe = (iso) => { try { return new Date(iso).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
 
 const fmt = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? "–" : Number(n).toLocaleString("es-CO"));
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -61,14 +63,14 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   const setDeptos = (lista) => {
     if (draft.plan && !window.confirm("Cambiar los departamentos descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
     draft.deptos = lista; draft.plan = null; draft.locks = {};
-    setDeptosRaw(lista);
+    setDeptosRaw(lista); setHayPlan(false);
   };
   const deptosDeCoord = useMemo(() => (coordEf && coord !== "Todos" && coord !== SIN_COORD ? (coordEf.asignaciones || []).filter((a) => coordinadorDe(coordEf, a.depto) === coord).map((a) => a.depto) : []), [coordEf, coord]);
   const setCoord = (c) => {
     if (c === coord) return;
     if (draft.plan && !window.confirm("Cambiar de coordinador descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
     draft.coord = c; draft.plan = null; draft.locks = {}; draft.deptos = [];
-    setCoordRaw(c); setDeptosRaw([]);
+    setCoordRaw(c); setDeptosRaw([]); setHayPlan(false);
   };
 
   const setStep = (s) => { draft.step = s; setStepRaw(s); };
@@ -78,7 +80,7 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
     if (m === modo) return;
     if (draft.plan && !window.confirm("Cambiar entre servicios y armados en almacén descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
     draft.modo = m; draft.plan = null; draft.locks = {}; draft.excluded = new Set();
-    setModoRaw(m); setExcludedRaw(draft.excluded);
+    setModoRaw(m); setExcludedRaw(draft.excluded); setHayPlan(false);
   };
   const setDesde = (v) => { draft.desde = v; setDesdeRaw(v); };
   const setIncluirAsignados = (v) => { draft.incluirAsignados = v; setIncluirAsignadosRaw(v); };
@@ -89,7 +91,24 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
     D.loadMasters().then((m) => setMasters({ status: "ready", ...m })).catch((e) => setMasters({ status: "error", error: e.message }));
   };
   useEffect(() => { loadMasters(); D.loadRules().then(setRules).catch(() => setRules(D.DEFAULT_RULES)); }, []);
-  useEffect(() => { D.loadAvailability(fecha).then((a) => { setAvailability(a); setAvailDirty(false); }).catch(() => {}); }, [fecha]);
+  const [availFecha, setAvailFecha] = useState(null); // fecha cuya disponibilidad ya se leyó
+  useEffect(() => { D.loadAvailability(fecha).then((a) => { setAvailability(a); setAvailDirty(false); setAvailFecha(fecha); }).catch(() => setAvailFecha(fecha)); }, [fecha]);
+
+  // Borradores del paso 3 (autoguardado): asignaciones que quedaron sin enviar, por ejemplo si la página se cayó o se actualizó.
+  const [borradores, setBorradores] = useState([]);
+  const [borradorError, setBorradorError] = useState("");
+  const [hayPlan, setHayPlan] = useState(!!draft.plan);
+  const [porRestaurar, setPorRestaurar] = useState(null);
+  const recargarBorradores = () => B.listar(D.diaAnterior(ui.todayISO())).then((r) => { setBorradores(r.filas); setBorradorError(r.error); }).catch(() => {});
+  useEffect(() => {
+    if (!canEdit) return undefined;
+    B.limpiarViejos(ui.todayISO()).then(() => B.subirPendientes()).then(recargarBorradores);
+    const volver = () => B.subirPendientes().then(recargarBorradores);
+    window.addEventListener("online", volver);
+    const t = setInterval(() => B.subirPendientes(), 30000);
+    return () => { window.removeEventListener("online", volver); clearInterval(t); };
+  }, [canEdit]);
+  useEffect(() => { if (canEdit && !hayPlan) recargarBorradores(); }, [hayPlan, step]);
 
   // Armados en almacén: las unidades que faltan por armar de las solicitudes abiertas entran aquí y bajan al registrarse los armados.
   // Se sincroniza al abrir Asignación (solo admin y operador) y con el botón.
@@ -158,7 +177,24 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   }, [masters, poolCoord, techsCoord, coord, coordEf]);
   const selectedPool = useMemo(() => pool.filter((s) => !excluded.has(s.servicioExterno)), [pool, excluded]);
 
-  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord, deptos };
+  // Deja la pantalla como estaba cuando se guardó el borrador y pide al paso 3 que rearme el plan.
+  const recuperar = (data) => {
+    if (data.fecha !== fecha) setFecha(data.fecha);
+    draft.coord = data.coord; setCoordRaw(data.coord);
+    draft.deptos = data.deptos || []; setDeptosRaw(draft.deptos);
+    draft.modo = data.modo; setModoRaw(data.modo);
+    setDesde(data.desde); setIncluirAsignados(!!data.incluirAsignados); setExcluded(new Set(data.excluded || []));
+    draft.plan = null; draft.locks = {}; draft.firma = null;
+    setPorRestaurar({ ...data }); setStep("asignacion"); // copia nueva: permite volver varias veces a la misma versión
+  };
+  const descartar = async (b) => {
+    if (!window.confirm("¿Descartar esta asignación sin enviar? Se borra el borrador y su versión guardada; los servicios no cambian.")) return;
+    await B.borrar(b.fecha, b.alcance);
+    recargarBorradores();
+  };
+  const listoParaRecuperar = !!coordCfg && availFecha === fecha && masters.status === "ready" && !!rules;
+
+  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord, deptos, borradores, recargarBorradores, porRestaurar, setPorRestaurar, recuperar, availFecha, setHayPlan };
 
   const STEPS = [{ key: "carga", label: "1 · Carga del día" }, { key: "tecnicos", label: "2 · Técnicos" }, { key: "asignacion", label: "3 · Asignación" }, { key: "criterios", label: "Criterios" }];
   return (
@@ -195,6 +231,19 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
             : <span style={{ color: "var(--text-faint)" }}>Sin marcar ninguno entran todos.</span>}
         </div>
       )}
+      {canEdit && !hayPlan && !porRestaurar && step !== "criterios" && borradores.map((b) => {
+        const data = b.plan_auto || b.plan_guardado, r = B.resumenDe(data);
+        return (
+          <div key={`${b.fecha}|${b.alcance}`} className="amg-alert amg-borrador" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8, fontSize: 12.5, background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)" }}>
+            <Save size={14} />
+            <span><b>Asignación sin enviar</b> del {ui.fmtDate(b.fecha)} · {B.textoAlcance(data)} · {b.updated_by_name || "otro usuario"}, {horaDe(b.updated_at)} · {r.conTecnico} de {r.total} servicios con técnico</span>
+            <button className="amg-btn primary amg-recuperar" style={{ padding: "2px 10px" }} disabled={!listoParaRecuperar} onClick={() => recuperar(data)}>Recuperar</button>
+            {b.plan_guardado && <button className="amg-btn amg-recuperar-version" style={{ padding: "2px 10px" }} disabled={!listoParaRecuperar} onClick={() => recuperar(b.plan_guardado)}>Recuperar versión guardada ({horaDe(b.guardado_at)})</button>}
+            <button className="amg-btn ghost amg-descartar" style={{ padding: "2px 8px" }} onClick={() => descartar(b)}>Descartar</button>
+          </div>
+        );
+      })}
+      {canEdit && borradorError && <div style={{ fontSize: 12, color: "var(--red)", marginBottom: 8 }}>El autoguardado no puede leer la base ({borradorError}). ¿Corriste el SQL 91?</div>}
       {deptos.length > 0 && (
         <div className="amg-alert amg-solo-deptos" style={{ display: "block", marginBottom: 10, background: "var(--panel-2)", fontSize: 12.5 }}>
           Trabajando solo con <b>{opcionesDepto.filter((o) => deptos.includes(o.llave)).map((o) => o.nombre).join(", ")}</b>. Los pendientes, los técnicos y lo que subas de los demás departamentos no entran.
@@ -689,7 +738,7 @@ function StepTecnicos({ db, persist, addAudit, session, ui, canEdit, techs, regi
 
 const occClass = (p, rules) => { const r = p.used / (p.cap || 1); return r > 1 + (rules.tolerancia || 0) + 0.001 ? "over" : r < 0.6 ? "low" : ""; };
 
-function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, rules, fecha, techs, selectedPool, regionName }) {
+function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, rules, fecha, techs, selectedPool, regionName, modo, coord, deptos, desde, incluirAsignados, excluded, borradores, recargarBorradores, porRestaurar, setPorRestaurar, recuperar, availFecha, setHayPlan }) {
   const [plan, setPlanRaw] = useState(draft.plan);
   const [locks, setLocksRaw] = useState(draft.locks);
   const [error, setError] = useState("");
@@ -705,10 +754,34 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const setPlan = (p) => { draft.plan = p; draft.techNames = techs; setPlanRaw(p); };
   const setLocks = (l) => { draft.locks = l; setLocksRaw(l); };
 
-  const run = async (keepLocks) => {
-    setError(""); setMsg("");
-    if (!selectedPool.length) { setError("No hay servicios seleccionados. Ve al paso 1 y revisa los pendientes."); return; }
-    if (!techs.some((t) => t.activo)) { setError("No hay técnicos disponibles ese día. Revisa el paso 2."); return; }
+  /* ---- Borrador: autoguardado, versión guardada y recuperación ---- */
+  const alcance = B.alcanceDe({ modo, coord, deptos });
+  const actual = borradores.find((b) => b.fecha === fecha && b.alcance === alcance);
+  const datosBorrador = () => B.extraer(plan, locks, { fecha, modo, coord, deptos, desde, incluirAsignados, excluded: [...excluded], fechaEjec: ejecRaw && ejecRaw.base === fecha ? ejecRaw.f : null });
+  const [estadoB, setEstadoB] = useState(null);
+  useEffect(() => B.escucharEstado(setEstadoB), []);
+  useEffect(() => {
+    setHayPlan(!!plan);
+    if (!canEdit || !plan || porRestaurar) return;
+    const data = datosBorrador(), firma = JSON.stringify(data);
+    if (firma === draft.firma) return;
+    draft.firma = firma;
+    B.autoguardar(fecha, alcance, data, session);
+  }, [plan, locks, ejecRaw]);
+  const guardarPunto = async () => {
+    const data = datosBorrador(); draft.firma = JSON.stringify(data);
+    const ok = await B.guardarVersion(fecha, alcance, data, session);
+    await recargarBorradores();
+    setMsg(ok ? `Versión guardada a las ${horaDe(new Date().toISOString())}. Con "Volver a la versión guardada" regresas a este punto.` : "La versión quedó guardada en este equipo; se subirá a la base cuando se pueda.");
+  };
+  const volverAVersion = () => {
+    if (!actual || !actual.plan_guardado) return;
+    if (!window.confirm(`¿Volver a la versión guardada a las ${horaDe(actual.guardado_at)}? Se pierden los cambios hechos después.`)) return;
+    recuperar(actual.plan_guardado);
+  };
+
+  // Arma el plan con el motor a partir de los servicios seleccionados.
+  const construir = async (fijados, ejec) => {
     // Instalaciones de TV aceptadas o indecisas: marcan el servicio y suman minutos. Si el módulo aún no está listo, se asigna normal.
     let tvMap = new Map();
     try {
@@ -720,14 +793,47 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
     const rows = D.poolToEngineRows(selectedPool, fecha, tvMap, masters);
     // Regiones cambiadas a mano en este paso: se respetan al volver a asignar.
     rows.forEach((r) => { const reg = draft.regiones[r.servicio]; if (reg !== undefined) { r.region = reg; r.regionManual = true; } });
+    return E.assign(rows, techs.map((t) => ({ ...t })), { ...rules, M: masters.M, sector: masters.M.sector, fechaEjec: ejec }, fijados);
+  };
+  const puedeArmar = () => {
+    if (!selectedPool.length) { setError("No hay servicios seleccionados. Ve al paso 1 y revisa los pendientes."); return false; }
+    if (!techs.some((t) => t.activo)) { setError("No hay técnicos disponibles ese día. Revisa el paso 2."); return false; }
+    return true;
+  };
+  const run = async (keepLocks) => {
+    setError(""); setMsg("");
+    if (!puedeArmar()) return;
+    if (!plan && actual && !window.confirm(`Hay una asignación sin enviar de ${actual.updated_by_name || "otro usuario"} (${horaDe(actual.updated_at)}). Si asignas de nuevo se reemplaza su autoguardado. ¿Continuar?`)) return;
     try {
       const L = keepLocks ? { ...locks } : {};
       if (!keepLocks) setLocks({});
-      const P = E.assign(rows, techs.map((t) => ({ ...t })), { ...rules, M: masters.M, sector: masters.M.sector, fechaEjec }, L);
+      const P = await construir(L, fechaEjec);
       // Con servicios fijados (técnico y apoyo puestos a mano) se recalculan los minutos de cada técnico, incluido el apoyo.
       setPlan(Object.keys(L).length ? E.recompute(P, techs) : P);
     } catch (e) { setError(`El motor falló: ${e.message}`); }
   };
+  const restaurar = async (data) => {
+    setError(""); setMsg("");
+    try {
+      if (puedeArmar()) {
+        draft.regiones = {};
+        (data.servicios || []).filter((x) => x.rm).forEach((x) => { draft.regiones[x.s] = x.r; });
+        const ejec = data.fechaEjec ? { base: fecha, f: data.fechaEjec } : null;
+        draft.ejec = ejec; setEjecRaw(ejec);
+        const r = B.aplicar(await construir({}, data.fechaEjec || fecha), data, techs);
+        setLocks(data.locks || {}); setPlan(Object.assign({}, r.plan));
+        const notas = [r.nuevos && `${r.nuevos} servicio(s) nuevos quedaron sin asignar`, r.yaNoEstan && `${r.yaNoEstan} ya no están pendientes`, r.sinSuTecnico && `${r.sinSuTecnico} quedaron sin asignar porque su técnico ya no está disponible`].filter(Boolean);
+        setMsg(`Asignación recuperada.${notas.length ? ` ${notas.join("; ")}.` : ""}`);
+      }
+    } catch (e) { setError(`No se pudo recuperar la asignación: ${e.message}`); }
+    setPorRestaurar(null);
+  };
+  const restaurando = useRef(null);
+  useEffect(() => {
+    if (!porRestaurar || porRestaurar.fecha !== fecha || availFecha !== fecha || restaurando.current === porRestaurar) return;
+    restaurando.current = porRestaurar;
+    restaurar(porRestaurar);
+  }, [porRestaurar, availFecha, fecha]);
 
   const svcById = (id) => plan.services.find((s) => s.id === id);
   const moveService = (id, to) => {
@@ -798,6 +904,8 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
     next = addAudit(next, { userId: session.id, action: "Asignación de servicios", record: fecha, oldValue: "-", newValue: `${r.asignados} registros asignados a ${new Set(plan.services.filter((s) => s.tech).map((s) => s.tech)).size} técnicos${r.sinTecnico ? `, ${r.sinTecnico} sin técnico enviados a Carga` : ""}${r.porAsignar ? `, ${r.porAsignar} quedaron por asignar` : ""}` });
     setConfirm(false); setMsg("Guardando la asignación...");
     const ok = await persist(next);
+    // Ya está en Carga: el borrador deja de ser necesario.
+    if (ok) { draft.firma = JSON.stringify(datosBorrador()); await B.borrar(fecha, alcance); recargarBorradores(); setEstadoB(null); }
     setMsg(ok
       ? `Asignación enviada a Carga: ${r.asignados} registros quedaron "En gestión" con fecha ${ui.fmtDate(fecha)}${r.sinTecnico ? ` y ${r.sinTecnico} quedaron en Carga sin técnico, para asignarlos allá` : ""}.${r.porAsignar ? ` ${r.porAsignar} registros quedaron en Carga → Por asignar: si no se asignan en el día, entran solos a la siguiente asignación.` : ""}`
       : "");
@@ -963,8 +1071,15 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
           ...regiones.map((g) => ({ label: `PDF · ${g.nombre} (R${g.region}) · ${g.asignados}/${g.servicios} serv.`, onClick: () => descargarPdf(g) })),
         ]} nota="Los PDF reflejan lo que ves en pantalla, incluidos tus movimientos manuales. Si cambias algo, vuelve a descargarlos." />
         <button className="amg-btn" title="Mapa con la ruta de cada técnico según el plan actual (un color por técnico). Con clic en un punto puedes reasignar sus servicios" onClick={() => setMapaOpen(true)}><MapPin size={14} /> Mapa de rutas</button>
+        <button className="amg-btn amg-guardar-version" disabled={!canEdit} title="Marca este punto para poder volver a él. Los cambios además se guardan solos." onClick={guardarPunto}><Save size={14} /> Guardar versión</button>
+        <button className="amg-btn amg-volver-version" disabled={!canEdit || !actual || !actual.plan_guardado} title="Deja la asignación como estaba la última vez que pulsaste Guardar versión" onClick={volverAVersion}><RotateCcw size={14} /> Volver a la versión guardada{actual && actual.plan_guardado ? ` (${horaDe(actual.guardado_at)})` : ""}</button>
         <button className="amg-btn primary" disabled={!canEdit} onClick={() => setConfirm(true)}><Save size={14} /> Confirmar y enviar a Carga</button>
       </div>
+      {canEdit && estadoB && (
+        <div className="amg-autoguardado" style={{ fontSize: 12, marginBottom: 10, color: estadoB.ok ? "var(--text-faint)" : "var(--red)" }}>
+          {estadoB.ok ? `✓ Autoguardado a las ${horaDe(estadoB.hora)}` : `No se pudo guardar en la base (${estadoB.error}). Queda copia en este equipo y se sube sola cuando se pueda.`}
+        </div>
+      )}
       {mapaOpen && (
         <Suspense fallback={null}>
           <MapaRutasModal ui={ui} titulo={`Mapa de rutas · asignación del ${ui.fmtDate(fecha)}`} rows={registrosMapa} regionOf={(s) => s.asig.region} regionLabel={(r) => regionName[r] ? `Región ${r} (${regionName[r]})` : `Región ${r}`}
