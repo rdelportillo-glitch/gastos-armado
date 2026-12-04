@@ -3,7 +3,7 @@ import { Plus, Pencil, Ban, Send, AlertTriangle, Save, MessageCircle, Download }
 import * as X from "./lib/tv/particulares";
 import * as T from "./lib/tv/tvData";
 import TvLista from "./TvLista";
-import { valorACobrar, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
+import { valorACobrar, descuentoAlCliente, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
 import * as P from "./lib/programacion/progData";
 import { loadMasters, isRouteTech } from "./lib/asignacion/data";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
@@ -235,9 +235,9 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
         <TvLista lista={f.tvs} cfg={cfg} defs={defs} clasePulgadas="amg-p-pulgadas" onChange={(tvs) => set({ tvs })} />
       </div>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 12.5 }}>
-        <label style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(DESCUENTO_CLIENTE)})</label>
+        <label style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(descuentoAlCliente({ televisores: f.tvs }))}{f.tvs.length > 1 ? `: ${T.fmtCOP(DESCUENTO_CLIENTE)} por televisor` : ""})</label>
       </div>
-      <div className="amg-p-resumen" style={{ fontSize: 12.5, marginTop: 8 }}>Se cobra al cliente: <b>{Number(valor) > 0 ? T.fmtCOP(valorACobrar({ valor_total: Number(valor), descuento_cliente: f.descuento })) : "-"}</b> · tiempo en la ruta: <b>{precio.minutos} min</b></div>
+      <div className="amg-p-resumen" style={{ fontSize: 12.5, marginTop: 8 }}>Se cobra al cliente: <b>{Number(valor) > 0 ? T.fmtCOP(valorACobrar({ valor_total: Number(valor), descuento_cliente: f.descuento, televisores: f.tvs })) : "-"}</b> · tiempo en la ruta: <b>{precio.minutos} min</b></div>
 
       <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)", margin: "16px 0 8px", borderTop: "1px solid var(--border)", paddingTop: 12 }}>Técnico (opcional)</div>
       {asignado && <div style={{ fontSize: 12.5, marginBottom: 8 }}>Asignada a <b>{(db.technicians.find((t) => t.id === asignado.id) || {}).name}</b>{asignado.apoyo ? ` con apoyo ${asignado.apoyo}` : ""}.{cambiaFecha ? " Al cambiar la fecha queda sin técnico: elígelo aquí o déjala para Asignación." : ""}</div>}

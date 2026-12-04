@@ -16,7 +16,7 @@ import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
 import TvLista from "./TvLista";
-import { valorACobrar, valorBiver, DESCUENTO_CLIENTE, DESCUENTO_BIVER } from "./lib/tv/tvCobro";
+import { valorACobrar, valorBiver, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 
@@ -375,7 +375,7 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
 
   // WhatsApp al cliente: según lo que respondió en esta llamada o, si se vuelve a abrir, según como quedó la oferta.
   const respuestaWsp = f.resultado ? (contacto ? f.decision : "") : (offer && ["Aceptó", "Indeciso", "No aceptó"].includes(offer.estado) ? offer.estado : "");
-  const valorCliente = f.resultado ? (Number(valor) > 0 ? valorACobrar({ valor_total: valor, descuento_cliente: f.descuento }) : 0) : (offer && Number(offer.valor_total) > 0 ? valorACobrar(offer) : 0);
+  const valorCliente = f.resultado ? (Number(valor) > 0 ? valorACobrar({ valor_total: valor, descuento_cliente: f.descuento, televisores: f.tvs }) : 0) : (offer && Number(offer.valor_total) > 0 ? valorACobrar(offer) : 0);
 
   return (
     <ui.Modal title={`Gestión de llamada · Servicio ${cand.servicio}`} onClose={busy ? () => {} : onClose} width={980}
@@ -473,8 +473,8 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
                       <select className="amg-select" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select>
                       {f.formaPago === "Transferencia" && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Envía la cuenta: {cfg.cuenta}</div>}</div>
                     <label className="amg-descuento-llamada" style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}>
-                      <input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(DESCUENTO_CLIENTE)})
-                      {f.descuento && Number(valor) > 0 ? <b>· el cliente paga {T.fmtCOP(valorACobrar({ valor_total: valor, descuento_cliente: true }))}</b> : null}
+                      <input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(descuentoAlCliente({ televisores: f.tvs }))}{f.tvs.length > 1 ? `: ${T.fmtCOP(DESCUENTO_CLIENTE)} por televisor` : ""})
+                      {f.descuento && Number(valor) > 0 ? <b>· el cliente paga {T.fmtCOP(valorACobrar({ valor_total: valor, descuento_cliente: true, televisores: f.tvs }))}</b> : null}
                     </label>
                     <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "var(--text-dim)" }}>Suma <b>{T.minutosOferta(cfg, offer, f.tvs, f.decision)} min</b> a la ruta del técnico.</div>
                   </div>
@@ -1057,13 +1057,13 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
         <div className="amg-card" style={{ padding: 10, marginBottom: 12 }}>
           <b>{offer.cliente}</b> · {offer.direccion}, {offer.ciudad}<br />
           Oferta: <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /> {T.televisoresDe(offer) ? `${T.televisoresDe(offer).length} TV (${T.detalleTvs(offer)}) · ` : offer.pulgadas ? `${offer.pulgadas}" · ` : ""}<b>{T.fmtCOP(offer.valor_total)}</b> · pago acordado: {offer.forma_pago || "-"}
-          <div className="amg-a-cobrar" style={{ marginTop: 4 }}>Cobrar al cliente: <b>{T.fmtCOP(valorACobrar(conDescuento))}</b>{f.descuento ? <span style={{ color: "var(--accent)" }}> (con descuento de {T.fmtCOP(DESCUENTO_CLIENTE)})</span> : null}</div>
+          <div className="amg-a-cobrar" style={{ marginTop: 4 }}>Cobrar al cliente: <b>{T.fmtCOP(valorACobrar(conDescuento))}</b>{f.descuento ? <span style={{ color: "var(--accent)" }}> (con descuento de {T.fmtCOP(descuentoAlCliente(offer))})</span> : null}</div>
           {indeciso && <div style={{ color: "var(--accent)", marginTop: 4 }}>Cliente indeciso: el técnico lo conversa en casa. Si acepta allá y se instala, marca Realizada.</div>}
         </div>
 
         {!esTecnico && (
           <label className="amg-descuento-resultado" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
-            <input type="checkbox" checked={f.descuento} onChange={(e) => ponerDescuento(e.target.checked)} /> Aplica descuento al cliente ({T.fmtCOP(DESCUENTO_CLIENTE)}; a Biver se envían {T.fmtCOP(DESCUENTO_BIVER)} menos)
+            <input type="checkbox" checked={f.descuento} onChange={(e) => ponerDescuento(e.target.checked)} /> Aplica descuento al cliente ({T.fmtCOP(descuentoAlCliente(offer))}; a Biver se envían {T.fmtCOP(descuentoABiver(offer))} menos)
           </label>
         )}
 

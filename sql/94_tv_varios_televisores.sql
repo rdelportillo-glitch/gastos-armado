@@ -3,8 +3,9 @@
 --
 --  1) Columna nueva tv_offers.televisores: solo se llena cuando son dos o más (pulgadas, tarifa y adicionales de cada uno).
 --     Las columnas de siempre (valor_total, valor_base, valor_adicionales, tiempo_min) guardan la suma.
---  2) Valor a Biver fijo con varios televisores: la suma de lo de cada uno ($40.000 el de $100.000 y $60.000 el de $140.000),
---     y $10.000 menos si la instalación lleva descuento (una sola vez).
+--  2) El descuento va por cada televisor: con descuento, cada uno se cobra $20.000 menos y a Biver se envían $10.000 menos
+--     (el de $100.000 queda en $80.000). A Biver va la suma de lo de cada uno ($40.000 el de $100.000 y $60.000 el de $140.000).
+--  3) Los controles de la base (valor cobrado y valor a Biver) usan esas reglas.
 --
 -- Requiere el sql 86. No borra ni modifica datos existentes. Se puede correr más de una vez.
 -- Ejecutar ANTES de publicar la versión de la app que lo usa.
@@ -23,7 +24,7 @@ create or replace function public.tv_valor_biver(p_total numeric, p_base numeric
     else (
       select case
         when count(*) = count(x.parte) and (p_total = coalesce(p_base, 0) or p_total = coalesce(p_base, 0) + coalesce(p_adic, 0))
-          then sum(x.parte) - case when p_desc then 10000 else 0 end
+          then sum(x.parte) - case when p_desc then 10000 * count(*) else 0 end
       end::numeric
       from (
         select case (t ->> 'base')::numeric when 100000 then 40000 when 140000 then 60000 end as parte
@@ -32,6 +33,26 @@ create or replace function public.tv_valor_biver(p_total numeric, p_base numeric
     )
   end
 $$;
+
+-- Valor que se le cobra al cliente según los televisores (null: sin valor acordado).
+create or replace function public.tv_valor_a_cobrar(p_total numeric, p_desc boolean, p_tvs jsonb) returns numeric language sql immutable as $$
+  select case when p_total > 0 then greatest(p_total - case when p_desc then 20000 *
+    case when coalesce(jsonb_typeof(p_tvs), '') = 'array' then greatest(jsonb_array_length(p_tvs), 1) else 1 end else 0 end, 0) end::numeric
+$$;
+
+-- Operador y técnico: el valor cobrado solo puede ser el que corresponde (igual que en el sql 86, contando los televisores).
+create or replace function public.tv_offers_guard_cobro() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.current_role() in ('operador', 'tecnico')
+     and new.valor_cobrado is distinct from old.valor_cobrado
+     and new.valor_cobrado is not null
+     and new.valor_cobrado is distinct from public.tv_valor_a_cobrar(new.valor_total, new.descuento_cliente, new.televisores) then
+    raise exception 'Solo el administrador puede modificar el valor cobrado.';
+  end if;
+  return new;
+end;
+$$;
+-- El disparador trg_tv_offers_guard_cobro (sql 86) ya apunta a esta función: no hay que recrearlo.
 
 -- Técnico: igual que en el sql 86, con el valor a Biver que tiene en cuenta los televisores. televisores no está en las columnas permitidas.
 create or replace function public.tv_offers_guard_tecnico() returns trigger language plpgsql security definer set search_path = public as $$
@@ -62,5 +83,6 @@ $$;
 
 notify pgrst, 'reload schema';
 
--- Comprobación (opcional): debe salir 80000 (dos televisores de $100.000)
--- select public.tv_valor_biver(200000, 200000, 0, false, '[{"base":100000},{"base":100000}]'::jsonb);
+-- Comprobación (opcional): dos televisores de $100.000 con descuento → debe salir 160000 y 60000
+-- select public.tv_valor_a_cobrar(200000, true, '[{"base":100000},{"base":100000}]'::jsonb) as cobrar,
+--        public.tv_valor_biver(200000, 200000, 0, true, '[{"base":100000},{"base":100000}]'::jsonb) as biver;
