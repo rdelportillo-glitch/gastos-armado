@@ -10,7 +10,7 @@ import * as E from "./lib/asignacion/engine";
 import * as maestrosApi from "./lib/maestrosApi";
 import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv } from "./lib/tv/tvData";
 import { tvTexto, tvLlevaInstalacion } from "./lib/tv/tvText";
-import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
+import { loadCoordinadores, coordinadorDe, cfgEfectiva, llaveDepto } from "./lib/coordinadores";
 import { regionsOfPlan, buildRegionPdf, buildSummaryWorkbook, buildSummaryPdf, buildAssignmentCsv, downloadBlob, downloadWorkbook } from "./lib/asignacion/outputs";
 import CambioTecnicoModal from "./CambioTecnicoModal";
 import SobrecargaAsignacion from "./SobrecargaAsignacion";
@@ -26,7 +26,7 @@ const MapaRutasModal = lazy(() => import("./MapaRutas")); // el mapa (Leaflet) s
 ============================================================================ */
 
 const SIN_COORD = "__sin_coordinador";
-const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [], modo: "servicios", regiones: {} };
+const draft = { step: "carga", coord: "Todos", ejec: null, fecha: null, excluded: new Set(), plan: null, locks: {}, desde: null, incluirAsignados: false, techNames: [], modo: "servicios", regiones: {}, deptos: [] };
 
 const fmt = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? "–" : Number(n).toLocaleString("es-CO"));
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -53,13 +53,22 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   const coordNombres = useMemo(() => ((coordCfg && coordCfg.coordinadores) || []).filter((c) => c.activo !== false).map((c) => c.nombre), [coordCfg]);
   // Departamento → coordinador: lo configurado en Maestros y, para los departamentos que allí no tienen coordinador, el que más se repite en Personal.
   const coordEf = useMemo(() => cfgEfectiva(coordCfg, db.technicians), [coordCfg, db.technicians]);
-  const deCoord = (depto) => coord === "Todos" || !coordEf || (coord === SIN_COORD ? !coordinadorDe(coordEf, depto) : coordinadorDe(coordEf, depto) === coord);
+  const enCoord = (depto) => coord === "Todos" || !coordEf || (coord === SIN_COORD ? !coordinadorDe(coordEf, depto) : coordinadorDe(coordEf, depto) === coord);
+  // Departamentos marcados (para repartir la asignación entre varias personas): sin marcar ninguno entran todos los del coordinador elegido.
+  const [deptos, setDeptosRaw] = useState(draft.deptos);
+  const marcado = (depto) => !deptos.length || deptos.includes(llaveDepto(depto));
+  const deCoord = (depto) => enCoord(depto) && marcado(depto);
+  const setDeptos = (lista) => {
+    if (draft.plan && !window.confirm("Cambiar los departamentos descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
+    draft.deptos = lista; draft.plan = null; draft.locks = {};
+    setDeptosRaw(lista);
+  };
   const deptosDeCoord = useMemo(() => (coordEf && coord !== "Todos" && coord !== SIN_COORD ? (coordEf.asignaciones || []).filter((a) => coordinadorDe(coordEf, a.depto) === coord).map((a) => a.depto) : []), [coordEf, coord]);
   const setCoord = (c) => {
     if (c === coord) return;
     if (draft.plan && !window.confirm("Cambiar de coordinador descarta el plan que tienes en pantalla (lo que ya enviaste a Carga no se toca). ¿Continuar?")) return;
-    draft.coord = c; draft.plan = null; draft.locks = {};
-    setCoordRaw(c);
+    draft.coord = c; draft.plan = null; draft.locks = {}; draft.deptos = [];
+    setCoordRaw(c); setDeptosRaw([]);
   };
 
   const setStep = (s) => { draft.step = s; setStepRaw(s); };
@@ -119,7 +128,8 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   };
   useEffect(() => { if (canEdit) cargarExcluidos(); }, [db.services, canEdit]);
 
-  const techs = useMemo(() => (masters.status === "ready" ? D.engineTechs(db.technicians, availability, masters.abbreviations, masters).filter((t) => deCoord(t.dep)) : []), [db.technicians, availability, masters, coord, coordEf]);
+  const techsCoord = useMemo(() => (masters.status === "ready" ? D.engineTechs(db.technicians, availability, masters.abbreviations, masters).filter((t) => enCoord(t.dep)) : []), [db.technicians, availability, masters, coord, coordEf]);
+  const techs = useMemo(() => techsCoord.filter((t) => marcado(t.dep)), [techsCoord, deptos]);
   const regionName = useMemo(() => {
     const m = {};
     (masters.abbreviations || []).filter((a) => a.level === "MUNICIPIO").forEach((a) => { m[a.region_id] = a.name; });
@@ -129,12 +139,26 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
   // El coordinador de un servicio es el del departamento que lo atiende (Caucasia, de Antioquia, se trabaja con Córdoba).
   const deptoDe = (s) => { const a = s.asig || {}; return D.deptoAtencion({ ...a, depto: a.depto || s.departamentoExterno }, masters.status === "ready" ? masters : null); };
   const poolDe = (m) => D.poolServices(db.services, { fecha, desde, incluirAsignados, modo: m }).filter((s) => !(s.asig && (excluidos.has(s.asig.solicitudId) || excluidos.has(s.asig.ordenId))))
-    .filter((s) => deCoord(deptoDe(s)));
-  const pool = useMemo(() => poolDe(modo), [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters]);
-  const otroModo = useMemo(() => new Set(poolDe(modo === "almacen" ? "servicios" : "almacen").map((s) => s.servicioExterno)).size, [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters]);
+    .filter((s) => enCoord(deptoDe(s)));
+  const poolCoord = useMemo(() => poolDe(modo), [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters]);
+  const pool = useMemo(() => poolCoord.filter((s) => marcado(deptoDe(s))), [poolCoord, deptos]);
+  const otroModo = useMemo(() => new Set(poolDe(modo === "almacen" ? "servicios" : "almacen").filter((s) => marcado(deptoDe(s))).map((s) => s.servicioExterno)).size, [db.services, fecha, desde, incluirAsignados, modo, excluidos, coord, coordEf, masters, deptos]);
+  // Casillas de departamento: los del maestro y los que traigan los pendientes o los técnicos, con cuántos servicios y técnicos disponibles tiene cada uno.
+  const opcionesDepto = useMemo(() => {
+    const m = new Map();
+    const dato = (nombre) => {
+      const k = llaveDepto(nombre);
+      if (!m.has(k)) m.set(k, { llave: k, nombre: k || "SIN DEPARTAMENTO", servicios: new Set(), tecnicos: 0 });
+      return m.get(k);
+    };
+    (masters.abbreviations || []).filter((a) => a.level === "MUNICIPIO" && enCoord(a.name)).forEach((a) => dato(a.name));
+    poolCoord.forEach((s) => dato(deptoDe(s)).servicios.add(s.servicioExterno));
+    techsCoord.forEach((t) => { const o = dato(t.dep); if (t.activo) o.tecnicos++; });
+    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [masters, poolCoord, techsCoord, coord, coordEf]);
   const selectedPool = useMemo(() => pool.filter((s) => !excluded.has(s.servicioExterno)), [pool, excluded]);
 
-  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord };
+  const ctx = { db, persist, addAudit, session, ui, canEdit, isAdmin, masters, rules, setRules, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, techs, regionName, availability, setAvailability, availDirty, setAvailDirty, pool, selectedPool, reloadMasters: loadMasters, deCoord, coord, deptos };
 
   const STEPS = [{ key: "carga", label: "1 · Carga del día" }, { key: "tecnicos", label: "2 · Técnicos" }, { key: "asignacion", label: "3 · Asignación" }, { key: "criterios", label: "Criterios" }];
   return (
@@ -153,6 +177,29 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
           {canEdit && <button className="amg-btn primary" onClick={() => setCambioOpen(true)} title="Un solo Excel y un solo correo con lo que enviaron todos los coordinadores a Carga para la fecha"><Download size={14} /> Cambio de técnico (Excel y correo)</button>}
         </div>
       </div>
+      {masters.status === "ready" && step !== "criterios" && opcionesDepto.length > 0 && (
+        <div className="amg-deptos" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 10, fontSize: 12.5 }}>
+          <span className="amg-label" style={{ margin: 0 }}>Departamentos</span>
+          {opcionesDepto.map((o) => {
+            const on = deptos.includes(o.llave);
+            return (
+              <label key={o.llave} className="amg-depto" style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer", padding: "3px 9px", borderRadius: 6, border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`, background: on ? "var(--panel-2)" : "transparent" }}>
+                <input type="checkbox" checked={on} onChange={() => setDeptos(on ? deptos.filter((k) => k !== o.llave) : [...deptos, o.llave])} />
+                <b>{o.nombre}</b>
+                <span style={{ color: "var(--text-faint)", fontSize: 11.5 }}>{o.servicios.size} serv · {o.tecnicos} téc</span>
+              </label>
+            );
+          })}
+          {deptos.length > 0
+            ? <button className="amg-btn ghost amg-deptos-todos" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setDeptos([])}>Quitar marcas (ver todos)</button>
+            : <span style={{ color: "var(--text-faint)" }}>Sin marcar ninguno entran todos.</span>}
+        </div>
+      )}
+      {deptos.length > 0 && (
+        <div className="amg-alert amg-solo-deptos" style={{ display: "block", marginBottom: 10, background: "var(--panel-2)", fontSize: 12.5 }}>
+          Trabajando solo con <b>{opcionesDepto.filter((o) => deptos.includes(o.llave)).map((o) => o.nombre).join(", ")}</b>. Los pendientes, los técnicos y lo que subas de los demás departamentos no entran.
+        </div>
+      )}
       {coord !== "Todos" && (
         <div className="amg-alert" style={{ marginBottom: 10, background: "var(--panel-2)", fontSize: 12.5 }}>
           Trabajando solo con {coord === SIN_COORD ? "los departamentos sin coordinador" : <>los departamentos de <b>{coord}</b>{deptosDeCoord.length ? `: ${deptosDeCoord.join(", ")}` : ""}</>}. Los pendientes y los técnicos de los demás departamentos no aparecen. Elige "Todos" para ver el proceso completo.
@@ -179,7 +226,7 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
         <>
           {step === "carga" && <StepCarga {...ctx} />}
           {step === "tecnicos" && <StepTecnicos {...ctx} />}
-          {step === "asignacion" && <StepAsignacion key={coord} {...ctx} />}
+          {step === "asignacion" && <StepAsignacion key={`${coord}|${deptos.join(",")}`} {...ctx} />}
           {step === "criterios" && <StepCriterios {...ctx} />}
           {cambioOpen && <CambioTecnicoModal ui={ui} db={db} fecha={fecha} onClose={() => setCambioOpen(false)} />}
         </>
@@ -190,16 +237,22 @@ export default function AsignacionModule({ db, persist, addAudit, session, ui })
 
 /* ----------------------------- 1 · Carga del día ----------------------------- */
 
-function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, masters, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, pool, reloadMasters, deCoord, coord }) {
+function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, masters, fecha, setFecha, desde, setDesde, modo, setModo, otroModo, incluirAsignados, setIncluirAsignados, excluded, setExcluded, excluidos, pool, reloadMasters, deCoord, coord, deptos }) {
   const [byKind, setByKind] = useState({});
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [tick, setTick] = useState(0);
   const guardandoRef = useRef(false); // evita guardar la misma carga dos veces (un segundo clic mientras se guarda dejaba cada unidad repetida)
   const [guardando, setGuardando] = useState(false);
-  // Con un coordinador elegido, de las bases subidas solo se revisan y se guardan los productos de sus departamentos.
+  // Con un coordinador o departamentos elegidos, de las bases subidas solo se revisan y se guardan sus productos.
   const todas = useMemo(() => [...(byKind.jamar || []), ...(byKind.tugo || [])], [byKind]);
-  const rows = useMemo(() => todas.filter((r) => deCoord(D.deptoAtencion(r, masters))), [todas, coord, deCoord, masters]);
+  const rows = useMemo(() => todas.filter((r) => deCoord(D.deptoAtencion(r, masters))), [todas, coord, deCoord, masters, deptos]);
+  // Qué departamentos del archivo quedan por fuera con el filtro actual.
+  const fuera = useMemo(() => {
+    const m = new Map();
+    todas.filter((r) => !deCoord(D.deptoAtencion(r, masters))).forEach((r) => { const d = D.deptoAtencion(r, masters) || "SIN DEPARTAMENTO"; m.set(d, (m.get(d) || 0) + 1); });
+    return [...m.entries()].map(([d, n]) => `${d} ${n}`).join(" · ");
+  }, [todas, coord, deCoord, masters, deptos]);
   const val = useMemo(() => (rows.length ? D.validateRows(rows) : null), [rows, tick]);
 
   const onFile = async (kind, file) => {
@@ -366,9 +419,11 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
         </div>
       </div>
 
+      {todas.length > 0 && rows.length === 0 && <div className="amg-alert danger"><AlertTriangle size={14} /> Ninguno de los {fmt(todas.length)} productos del archivo es de lo que tienes marcado ({fuera}). Cambia los departamentos o el coordinador.</div>}
+
       {val && (
         <div className="amg-card" style={{ padding: 16, marginBottom: 16 }}>
-          {rows.length < todas.length && <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 6 }}>Filtrado por coordinador: {fmt(rows.length)} de {fmt(todas.length)} productos del archivo. Solo estos se revisan y se guardan; el resto lo trabaja el otro coordinador (o elige "Todos").</div>}
+          {rows.length < todas.length && <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 6 }}>Filtrado: {fmt(rows.length)} de {fmt(todas.length)} productos del archivo. Solo estos se revisan y se guardan. Quedan sin guardar (los trabaja otra persona): {fuera}.</div>}
           <div style={{ fontWeight: 600, marginBottom: 8 }}>Revisión de la carga ({fmt(rows.length)} productos · {fmt(new Set(rows.map((r) => r.servicio)).size)} servicios · {fmt(rows.reduce((s, r) => s + (r.tiempo || 0), 0))} min)</div>
           {val.sinZona.length === 0 && val.sinTiempo.length === 0 && val.sinRegion === 0 && <div style={{ color: "var(--green)", fontSize: 13 }}>✓ Todos los productos tienen zona, región y tiempo.</div>}
 
