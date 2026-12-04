@@ -1,11 +1,14 @@
 // Instalación de TV (servicio adicional): configuración, cola de llamadas, ofertas y bitácora de llamadas.
 import { supabase } from "../supabaseClient";
-import { fmtCOP, tvTexto, sinMontajeTv } from "./tvText.js";
+import { fmtCOP, tvTexto, sinMontajeTv, textoPulgadas, detalleTvs } from "./tvText.js";
 import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
 import { MENSAJES_WSP_DEFAULT, mensajesGuardados } from "./mensajeWsp.js";
-import { valorACobrar } from "./tvCobro.js";
+import { valorACobrar, televisoresDe } from "./tvCobro.js";
 import { esParticular } from "./tvText.js";
-export { fmtCOP, tvTexto, sinMontajeTv, esParticular };
+export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
+
+export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
+const errorOferta = (e) => new Error(/televisores/i.test(e.message) ? FALTA_SQL_TVS : e.message);
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 
@@ -101,6 +104,49 @@ export function calcPrecio(cfg, pulgadas, acciones = {}) {
 }
 
 
+/* --------------------------- Varios televisores ---------------------------- */
+// Un cliente puede tener más de un televisor: en pantalla es una lista [{ pulgadas, acciones }] y la instalación sigue siendo una sola oferta.
+
+// Lista para el formulario a partir de lo que ya tiene la oferta (al menos un televisor).
+export function tvsDeOferta(o) {
+  const tvs = televisoresDe(o);
+  if (tvs) return tvs.map((t) => ({ pulgadas: t.pulgadas ? String(t.pulgadas) : "", acciones: Object.fromEntries((t.adicionales || []).map((a) => [a.key, true])) }));
+  return [{ pulgadas: o && o.pulgadas ? String(o.pulgadas) : "", acciones: accionesDeOferta(o) }];
+}
+
+// Posición (desde 1) del primer televisor sin pulgadas cuando son varios; 0 si no falta ninguno.
+export const tvSinPulgadas = (lista) => (lista.length > 1 ? lista.findIndex((t) => !(Number(t.pulgadas) > 0)) + 1 : 0);
+
+// Suma de las tarifas y minutos de cada televisor.
+export function calcPrecioTvs(cfg, lista) {
+  const partes = lista.map((t) => calcPrecio(cfg, t.pulgadas, t.acciones || {}));
+  const suma = (k) => partes.reduce((s, p) => s + p[k], 0);
+  return { base: suma("base"), adicionales: suma("adicionales"), total: suma("total"), minutos: suma("minutos"), partes };
+}
+
+// Columnas de la oferta que salen de los televisores. `televisores` solo se envía cuando son varios (o para limpiar una que los tenía).
+export function camposTvs(cfg, offer, lista) {
+  const defs = accionesDisponibles(cfg, offer);
+  const precio = calcPrecioTvs({ ...cfg, acciones: defs }, lista);
+  const detalle = lista.map((t, i) => ({
+    pulgadas: Number(t.pulgadas) || null, base: precio.partes[i].base, valor_adicionales: precio.partes[i].adicionales, minutos: precio.partes[i].minutos,
+    adicionales: defs.filter((a) => (t.acciones || {})[a.key]).map((a) => ({ key: a.key, nombre: a.nombre, valor: Number(a.valor) || 0, minutos: Number(a.minutos) || 0 })),
+  }));
+  const tiene = (k) => lista.some((t) => !!(t.acciones || {})[k]);
+  return {
+    pulgadas: detalle[0].pulgadas, valor_base: precio.base, valor_adicionales: precio.adicionales,
+    desmonte_tv: tiene("desmonte_tv"), organizar_cables: tiene("organizar_cables"), mover_punto: tiene("mover_punto"),
+    adicionales: [...new Map(detalle.flatMap((t) => t.adicionales).map((a) => [a.key, a])).values()], // cada adicional una vez
+    ...(lista.length > 1 || televisoresDe(offer) ? { televisores: lista.length > 1 ? detalle : null } : {}),
+  };
+}
+
+// Minutos que la instalación suma a la ruta del técnico según cómo quedó la oferta.
+export function minutosOferta(cfg, offer, lista, estado) {
+  if (estado === "Aceptó") return calcPrecioTvs({ ...cfg, acciones: accionesDisponibles(cfg, offer) }, lista).minutos;
+  return estado === "Indeciso" && cfg.sumarIndeciso ? (Number(cfg.minutosBase) || 0) * lista.length : 0;
+}
+
 /* ----------------------------- Cola de llamadas ----------------------------- */
 
 // ¿El producto es un panel de TV o centro de entretenimiento? (línea y sublínea de la base de Jamar)
@@ -192,7 +238,7 @@ export function estadoTrasLlamada(cfg, { resultado, decision, intentos }) {
 
 // Guarda una llamada: crea/actualiza la oferta del servicio y agrega la llamada a la bitácora.
 //   cand: entrada de la cola; offer: oferta existente o null; llamada: { telefono, resultado, decision, objecion, nota, proxima };
-//   datos: { pulgadas, acciones, valorTotal, formaPago } cuando hay decisión de aceptar / indeciso.
+//   datos: { tvs: [{ pulgadas, acciones }], valorTotal, formaPago, descuentoCliente } cuando hay decisión de aceptar / indeciso.
 export async function registrarLlamada({ cand, offer, cfg, llamada, datos, session }) {
   const intentos = (offer ? offer.intentos : 0) + 1;
   const estado = estadoTrasLlamada(cfg, { resultado: llamada.resultado, decision: llamada.decision, intentos });
@@ -212,24 +258,19 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
     });
   }
   if (datos && (estado === "Aceptó" || estado === "Indeciso")) {
-    const acc = datos.acciones || {};
-    const defs = accionesDisponibles(cfg, offer);
-    const precio = calcPrecio({ ...cfg, acciones: defs }, datos.pulgadas, acc);
+    const precio = calcPrecioTvs({ ...cfg, acciones: accionesDisponibles(cfg, offer) }, datos.tvs);
     Object.assign(row, {
-      pulgadas: Number(datos.pulgadas) || null, valor_base: precio.base,
-      desmonte_tv: !!acc.desmonte_tv, organizar_cables: !!acc.organizar_cables, mover_punto: !!acc.mover_punto,
-      adicionales: defs.filter((a) => acc[a.key]).map((a) => ({ key: a.key, nombre: a.nombre, valor: Number(a.valor) || 0, minutos: Number(a.minutos) || 0 })),
-      valor_adicionales: precio.adicionales,
+      ...camposTvs(cfg, offer, datos.tvs),
       valor_total: datos.valorTotal === "" || datos.valorTotal === null || datos.valorTotal === undefined ? precio.total : Number(datos.valorTotal),
       forma_pago: datos.formaPago || null,
       ...(datos.descuentoCliente === undefined ? {} : { descuento_cliente: !!datos.descuentoCliente }),
-      tiempo_min: estado === "Aceptó" ? precio.minutos : (cfg.sumarIndeciso ? Number(cfg.minutosBase) || 0 : 0),
+      tiempo_min: minutosOferta(cfg, offer, datos.tvs, estado),
     });
   }
   // Si el cliente ya no lleva instalación (no aceptó, no se le pudo contactar), no se suman minutos.
   if (estado !== "Aceptó" && estado !== "Indeciso") row.tiempo_min = 0;
   const { data: saved, error } = await supabase.from("tv_offers").upsert(row, { onConflict: "servicio" }).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw errorOferta(error);
   const { error: e2 } = await supabase.from("tv_calls").insert({
     offer_id: saved.id, servicio: String(cand.servicio), gestor_id: session.id, telefono: llamada.telefono || null, resultado: llamada.resultado,
     decision: llamada.resultado === "Contactado" ? llamada.decision : null, objecion: llamada.objecion || null, nota: llamada.nota || null, proxima_llamada: llamada.proxima || null,
@@ -301,7 +342,7 @@ export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, a
 
 export async function actualizarOferta(id, patch) {
   const { error } = await supabase.from("tv_offers").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw new Error(error.message);
+  if (error) throw errorOferta(error);
 }
 
 // Registra lo que pasó en campo (lo reporta el técnico; lo registra el operador).

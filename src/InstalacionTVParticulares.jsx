@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Plus, Pencil, Ban, Send, AlertTriangle, Save, MessageCircle, Download } from "lucide-react";
 import * as X from "./lib/tv/particulares";
 import * as T from "./lib/tv/tvData";
+import TvLista from "./TvLista";
 import { valorACobrar, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
 import * as P from "./lib/programacion/progData";
 import { loadMasters, isRouteTech } from "./lib/asignacion/data";
@@ -110,13 +111,13 @@ export default function Particulares({ cfg, db, session, canEdit, ui, persist, a
     const tel = String(r.order.phone || "").replace(/[\s.\-]/g, "").match(/3\d{9}/);
     const n = tel && telefonoWsp(tel[0]);
     if (!n || !r.offer) return null;
-    const texto = `Buen día ${r.order.customer_name}. Le escribimos de BIVER para confirmar la instalación de su televisor${r.offer.pulgadas ? ` de ${r.offer.pulgadas}"` : ""} (servicio ${r.order.service_number}) el ${ui.fmtDate(r.fecha)} en ${r.order.address}. Valor: ${T.fmtCOP(valorACobrar(r.offer))}${r.offer.forma_pago ? `, pago en ${r.offer.forma_pago.toLowerCase()}` : ""}. ¿Nos confirma que estará disponible? Gracias.`;
+    const texto = `Buen día ${r.order.customer_name}. Le escribimos de BIVER para confirmar la instalación de ${T.televisoresDe(r.offer) ? `sus ${T.textoPulgadas(r.offer).replace("TV:", "televisores:")}` : `su televisor${r.offer.pulgadas ? ` de ${r.offer.pulgadas}"` : ""}`} (servicio ${r.order.service_number}) el ${ui.fmtDate(r.fecha)} en ${r.order.address}. Valor: ${T.fmtCOP(valorACobrar(r.offer))}${r.offer.forma_pago ? `, pago en ${r.offer.forma_pago.toLowerCase()}` : ""}. ¿Nos confirma que estará disponible? Gracias.`;
     return urlWsp(n, texto);
   };
 
   const exportar = () => ui.downloadCSV(`instalaciones_tv_particulares_${hoy}.csv`,
     ["Servicio", "Fecha", "Cliente", "Documento", "Teléfono", "Departamento", "Ciudad", "Barrio", "Dirección", "Señas", "Pulgadas", "Adicionales", "Valor a cobrar", "Forma de pago", "Con descuento", "Técnico", "Apoyo", "Estado", "Valor cobrado", "Enviado a Biver", "Motivo cancelación", "Orden"],
-    vis.map((r) => { const o = r.order, of = r.offer || {}; return [o.service_number, ui.fmtDate(r.fecha), o.customer_name, o.customer_document || "", o.phone || "", o.department, o.city, o.neighborhood || "", o.address, o.notes || "", of.pulgadas || "", (of.adicionales || []).map((a) => a.nombre).join(", "), r.offer ? valorACobrar(of) : "", of.forma_pago || "", of.descuento_cliente ? "Sí" : "No", r.tecnico, r.apoyo, r.est.texto, of.valor_cobrado ?? "", of.valor_facturado ?? "", o.cancel_reason || "", o.order_no]; }));
+    vis.map((r) => { const o = r.order, of = r.offer || {}; return [o.service_number, ui.fmtDate(r.fecha), o.customer_name, o.customer_document || "", o.phone || "", o.department, o.city, o.neighborhood || "", o.address, o.notes || "", T.televisoresDe(of) ? T.textoPulgadas(of) : of.pulgadas || "", T.televisoresDe(of) ? T.detalleTvs(of) : (of.adicionales || []).map((a) => a.nombre).join(", "), r.offer ? valorACobrar(of) : "", of.forma_pago || "", of.descuento_cliente ? "Sí" : "No", r.tecnico, r.apoyo, r.est.texto, of.valor_cobrado ?? "", of.valor_facturado ?? "", o.cancel_reason || "", o.order_no]; }));
 
   return (
     <div>
@@ -149,7 +150,7 @@ export default function Particulares({ cfg, db, session, canEdit, ui, persist, a
                   <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(r.fecha)}</td>
                   <td>{o.customer_name}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.phone}{o.customer_document ? ` · ${o.customer_document}` : ""}</div></td>
                   <td>{o.address}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{[o.neighborhood, o.city].filter(Boolean).join(" · ")}</div></td>
-                  <td className="amg-mono">{of ? <>{of.pulgadas ? `${of.pulgadas}" · ` : ""}{T.fmtCOP(valorACobrar(of))}<div style={{ fontSize: 11 }}>{of.forma_pago || ""}{of.descuento_cliente ? " · con descuento" : ""}</div></> : "-"}</td>
+                  <td className="amg-mono">{of ? <>{T.textoPulgadas(of) ? `${T.textoPulgadas(of)} · ` : ""}{T.fmtCOP(valorACobrar(of))}<div style={{ fontSize: 11 }}>{of.forma_pago || ""}{of.descuento_cliente ? " · con descuento" : ""}</div></> : "-"}</td>
                   <td>{r.tecnico || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}{r.apoyo && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>apoyo {r.apoyo}</div>}</td>
                   <td><ui.Badge text={r.est.texto} color={r.est.color} />{cancelada && o.cancel_reason && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3, maxWidth: 220 }}>{o.cancel_reason}</div>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
@@ -180,11 +181,11 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
   const [f, setF] = useState(() => ({
     cliente: order?.customer_name || "", documento: order?.customer_document || "", telefono: order?.phone || "", department: order?.department || "", city: order?.city || "", neighborhood: order?.neighborhood || "",
     direccion: order?.address || "", senas: order?.notes || "", fecha: order ? X.fechaActual(db.services, order, offer) : ui.todayISO(),
-    pulgadas: offer?.pulgadas ? String(offer.pulgadas) : "", acciones: T.accionesDeOferta(offer), formaPago: offer?.forma_pago || "", descuento: !!offer?.descuento_cliente,
+    tvs: T.tvsDeOferta(offer), formaPago: offer?.forma_pago || "", descuento: !!offer?.descuento_cliente,
     valor: "", tecnicoId: "", apoyoId: "",
   }));
   // Un valor acordado distinto del calculado se conserva al editar.
-  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { pulgadas: offer.pulgadas, acciones: T.accionesDeOferta(offer) }).total ? String(offer.valor_total ?? "") : null));
+  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { tvs: T.tvsDeOferta(offer) }).total ? String(offer.valor_total ?? "") : null));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
@@ -226,13 +227,14 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
       <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)", margin: "16px 0 8px", borderTop: "1px solid var(--border)", paddingTop: 12 }}>Instalación</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
         {campo("fecha", "Fecha de la instalación", true, { type: "date" })}
-        {campo("pulgadas", "Pulgadas del TV", true, { type: "number", min: 1 })}
         <div>{lbl("Valor acordado", true)}<input type="number" min="0" className="amg-input amg-p-valor" value={valor} onChange={(e) => setValorEd(e.target.value)} />
           {valorEd !== null && precio.total > 0 && Number(valorEd) !== precio.total && <div style={{ fontSize: 11, color: "var(--accent)" }}>La tarifa es {T.fmtCOP(precio.total)} · <button className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setValorEd(null)}>usar tarifa</button></div>}</div>
         <div>{lbl("Forma de pago", true)}<select className="amg-select amg-p-formaPago" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select></div>
       </div>
+      <div style={{ marginTop: 10 }}>
+        <TvLista lista={f.tvs} cfg={cfg} defs={defs} clasePulgadas="amg-p-pulgadas" onChange={(tvs) => set({ tvs })} />
+      </div>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 12.5 }}>
-        {defs.map((a) => <label key={a.key} style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={!!f.acciones[a.key]} onChange={(e) => set({ acciones: { ...f.acciones, [a.key]: e.target.checked } })} /> {a.nombre}{Number(a.valor) ? ` (+${T.fmtCOP(a.valor)})` : ""}</label>)}
         <label style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(DESCUENTO_CLIENTE)})</label>
       </div>
       <div className="amg-p-resumen" style={{ fontSize: 12.5, marginTop: 8 }}>Se cobra al cliente: <b>{Number(valor) > 0 ? T.fmtCOP(valorACobrar({ valor_total: Number(valor), descuento_cliente: f.descuento })) : "-"}</b> · tiempo en la ruta: <b>{precio.minutos} min</b></div>

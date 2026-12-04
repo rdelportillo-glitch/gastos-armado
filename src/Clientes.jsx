@@ -97,7 +97,7 @@ export default function Clientes({ db, ui }) {
               <tbody>
                 {res.tv.map((o) => (
                   <tr key={o.id}>
-                    <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{o.fecha ? ui.fmtDate(String(o.fecha).slice(0, 10)) : "-"}</td><td className="amg-mono">{o.servicio}</td><td>{o.productos || "-"}{o.pulgadas ? ` · ${o.pulgadas}"` : ""}</td>
+                    <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{o.fecha ? ui.fmtDate(String(o.fecha).slice(0, 10)) : "-"}</td><td className="amg-mono">{o.servicio}</td><td>{o.productos || "-"}{o.tamano ? ` · ${o.tamano}` : ""}</td>
                     <td><ui.Badge text={o.estado} color={colorTv(o.estado)} />{o.objecion ? <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.objecion}</div> : null}</td>
                     <td>{o.ejecucion || "-"}</td>
                     <td className="amg-mono">{o.valorTotal !== null && o.valorTotal !== undefined ? fmtCOP(o.valorTotal) : "-"}</td>

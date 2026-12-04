@@ -15,6 +15,7 @@ import { clasificarOtra } from "./lib/tv/objeciones";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
+import TvLista from "./TvLista";
 import { valorACobrar, valorBiver, DESCUENTO_CLIENTE, DESCUENTO_BIVER } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
@@ -271,28 +272,30 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
 // Completa el valor a cobrar de una oferta que quedó sin él (pulgadas o valor), sin registrar una llamada nueva.
 function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
   const defs = T.accionesDisponibles(cfg, offer);
-  const [pulgadas, setPulgadas] = useState(offer.pulgadas ? String(offer.pulgadas) : "");
+  const [tvs, setTvs] = useState(() => T.tvsDeOferta(offer));
   const [valorEd, setValorEd] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const precio = T.calcPrecio({ ...cfg, acciones: defs }, pulgadas, T.accionesDeOferta(offer));
+  const precio = T.calcPrecioTvs({ ...cfg, acciones: defs }, tvs);
   const valor = valorEd === null ? precio.total : valorEd;
   const guardar = async () => {
     setError("");
-    if (!(Number(pulgadas) > 0) && !(Number(valor) > 0)) return setError("Escribe las pulgadas del TV o el valor a cobrar.");
+    const falta = T.tvSinPulgadas(tvs);
+    if (falta) return setError(`Escribe las pulgadas del televisor ${falta}, o quítalo.`);
+    if (!(Number(tvs[0].pulgadas) > 0) && !(Number(valor) > 0)) return setError("Escribe las pulgadas del TV o el valor a cobrar.");
     if (!(Number(valor) > 0)) return setError("El valor a cobrar debe ser mayor a cero.");
     setBusy(true);
     try {
-      await T.actualizarOferta(offer.id, { pulgadas: Number(pulgadas) || null, valor_base: precio.base, valor_adicionales: precio.adicionales, valor_total: Number(valor) });
+      await T.actualizarOferta(offer.id, { ...T.camposTvs(cfg, offer, tvs), valor_total: Number(valor), ...(T.esParticular(offer.servicio) ? {} : { tiempo_min: T.minutosOferta(cfg, offer, tvs, offer.estado) }) });
       await onSaved();
     } catch (e) { setError(e.message); setBusy(false); }
   };
   return (
-    <ui.Modal title={`Completar valor · Servicio ${offer.servicio}`} onClose={busy ? () => {} : onClose} width={520}
+    <ui.Modal title={`Completar valor · Servicio ${offer.servicio}`} onClose={busy ? () => {} : onClose} width={620}
       footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cancelar</button><button className="amg-btn primary" disabled={busy} onClick={guardar}><Save size={14} /> {busy ? "Guardando..." : "Guardar valor"}</button></>}>
       <div style={{ fontSize: 13, marginBottom: 10 }}>{offer.cliente} · <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /></div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <div><label className="amg-label">Pulgadas del TV *</label><input type="number" min="1" className="amg-input" value={pulgadas} onChange={(e) => { setPulgadas(e.target.value); setValorEd(null); }} /></div>
+      <TvLista lista={tvs} cfg={cfg} defs={defs} onChange={(l) => { setTvs(l); setValorEd(null); }} />
+      <div style={{ marginTop: 10, maxWidth: 260 }}>
         <div><label className="amg-label">Valor a cobrar *</label><input type="number" min="0" className="amg-input amg-mono" value={valor || ""} onChange={(e) => setValorEd(e.target.value === "" ? "" : Number(e.target.value))} />
           <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Calculado: {T.fmtCOP(precio.total)}</div></div>
       </div>
@@ -304,8 +307,7 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
 /* ------------------------------ Llamada guiada ------------------------------ */
 
 function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
-  const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", pulgadas: offer && offer.pulgadas ? String(offer.pulgadas) : "",
-    acciones: T.accionesDeOferta(offer),
+  const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
     valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "" };
   const [f, setF] = useState(vacio);
   const [paso, setPaso] = useState(0);
@@ -316,7 +318,7 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
   useEffect(() => { if (offer) T.loadCallsOfOffer(offer.id).then(setHistorial).catch(() => {}); }, [offer && offer.id]);
 
   const defsAcciones = T.accionesDisponibles(cfg, offer);
-  const precio = T.calcPrecio({ ...cfg, acciones: defsAcciones }, f.pulgadas, f.acciones);
+  const precio = T.calcPrecioTvs({ ...cfg, acciones: defsAcciones }, f.tvs);
   const valor = f.valorEditado === null ? precio.total : f.valorEditado;
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
   const sub = (t) => String(t || "").replace(/\{cliente\}/g, cand.cliente || "cliente").replace(/\{valorMenor\}/g, T.fmtCOP(cfg.valorMenor)).replace(/\{valorMayor\}/g, T.fmtCOP(cfg.valorMayor)).replace(/\{umbral\}/g, cfg.umbralPulgadas);
@@ -352,10 +354,12 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
     if (!f.resultado) return setError("Elige el resultado de la llamada.");
     if (retira) return retirar();
     if (contacto && !f.decision) return setError("Elige qué respondió el cliente: Aceptó, Indeciso o No aceptó.");
-    if (f.decision === "Aceptó" && !(Number(f.pulgadas) > 0)) return setError("Escribe las pulgadas del TV para calcular el valor.");
+    const falta = (f.decision === "Aceptó" || f.decision === "Indeciso") ? T.tvSinPulgadas(f.tvs) : 0;
+    if (contacto && falta) return setError(`Escribe las pulgadas del televisor ${falta}, o quítalo.`);
+    if (f.decision === "Aceptó" && !(Number(f.tvs[0].pulgadas) > 0)) return setError("Escribe las pulgadas del TV para calcular el valor.");
     if (f.decision === "Aceptó" && !f.formaPago) return setError("Elige la forma de pago (efectivo con el técnico o transferencia).");
     // Sin pulgadas o valor no hay recaudo real: un indeciso también debe quedar con un valor a cobrar.
-    if (f.decision === "Indeciso" && !(Number(f.pulgadas) > 0) && !(Number(valor) > 0)) return setError("Para un cliente indeciso registra las pulgadas del TV o el valor a cobrar: sin eso el recaudo no es real.");
+    if (f.decision === "Indeciso" && !(Number(f.tvs[0].pulgadas) > 0) && !(Number(valor) > 0)) return setError("Para un cliente indeciso registra las pulgadas del TV o el valor a cobrar: sin eso el recaudo no es real.");
     if ((f.decision === "Aceptó" || f.decision === "Indeciso") && !(Number(valor) > 0)) return setError("El valor a cobrar debe ser mayor a cero.");
     if (f.decision === "No aceptó" && !f.objecion) return setError("Elige la objeción principal del cliente.");
     setBusy(true);
@@ -363,7 +367,7 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
       await T.registrarLlamada({
         cand, offer, cfg, session,
         llamada: { telefono: f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null },
-        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { pulgadas: f.pulgadas, acciones: f.acciones, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento } : null,
+        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento } : null,
       });
       onSaved(`Llamada registrada: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -458,30 +462,21 @@ function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, pe
 
                 {(f.decision === "Aceptó" || f.decision === "Indeciso") && (
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                    <div><label className="amg-label">Pulgadas del TV * <span style={{ fontWeight: 400, color: "var(--text-faint)" }}>{f.decision === "Indeciso" ? "(o escribe el valor)" : ""}</span></label>
-                      <input type="number" min="1" className="amg-input" value={f.pulgadas} onChange={(e) => set({ pulgadas: e.target.value, valorEditado: null })} /></div>
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <TvLista lista={f.tvs} cfg={cfg} defs={defsAcciones} onChange={(tvs) => set({ tvs, valorEditado: null })}
+                        nota={f.decision === "Indeciso" ? <span style={{ fontWeight: 400, color: "var(--text-faint)" }}>(o escribe el valor)</span> : null} />
+                    </div>
                     <div><label className="amg-label">Valor a cobrar *</label>
                       <input type="number" min="0" className="amg-input amg-mono" value={valor || ""} onChange={(e) => set({ valorEditado: e.target.value === "" ? "" : Number(e.target.value) })} />
                       <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Calculado: {T.fmtCOP(precio.total)}{f.valorEditado !== null && f.valorEditado !== precio.total ? <span style={{ color: "var(--accent)", cursor: "pointer", marginLeft: 6 }} onClick={() => set({ valorEditado: null })}>restablecer</span> : null}</div></div>
+                    <div><label className="amg-label">Forma de pago{f.decision === "Aceptó" ? " *" : ""}</label>
+                      <select className="amg-select" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select>
+                      {f.formaPago === "Transferencia" && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Envía la cuenta: {cfg.cuenta}</div>}</div>
                     <label className="amg-descuento-llamada" style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}>
                       <input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(DESCUENTO_CLIENTE)})
                       {f.descuento && Number(valor) > 0 ? <b>· el cliente paga {T.fmtCOP(valorACobrar({ valor_total: valor, descuento_cliente: true }))}</b> : null}
                     </label>
-                    <div style={{ gridColumn: "1 / -1" }}>
-                      <label className="amg-label">Acciones adicionales</label>
-                      <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-                        {defsAcciones.map((a) => (
-                          <label key={a.key} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5 }}>
-                            <input type="checkbox" checked={!!f.acciones[a.key]} onChange={(e) => set({ acciones: { ...f.acciones, [a.key]: e.target.checked }, valorEditado: null })} />
-                            {a.nombre}{Number(a.valor) ? ` (+${T.fmtCOP(a.valor)})` : ""}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                    <div><label className="amg-label">Forma de pago{f.decision === "Aceptó" ? " *" : ""}</label>
-                      <select className="amg-select" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select>
-                      {f.formaPago === "Transferencia" && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Envía la cuenta: {cfg.cuenta}</div>}</div>
-                    <div style={{ fontSize: 12, color: "var(--text-dim)", alignSelf: "end" }}>Suma <b>{f.decision === "Aceptó" ? precio.minutos : (cfg.sumarIndeciso ? cfg.minutosBase : 0)} min</b> a la ruta del técnico.</div>
+                    <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "var(--text-dim)" }}>Suma <b>{T.minutosOferta(cfg, offer, f.tvs, f.decision)} min</b> a la ruta del técnico.</div>
                   </div>
                 )}
 
@@ -715,7 +710,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
               {T.esParticular(o.servicio) && T.telefonosDe(o.telefonos).map((n) => <div key={n} style={{ fontSize: 12.5, marginBottom: 6 }}><a href={`tel:${n}`}><Phone size={12} /> {n}</a></div>)}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }}>
                 <ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} />
-                <span className="amg-mono" style={{ fontWeight: 600 }}>{o.pulgadas ? `${o.pulgadas}" · ` : ""}Cobrar {T.fmtCOP(valorACobrar(o))}</span>
+                <span className="amg-mono" style={{ fontWeight: 600 }}>{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}Cobrar {T.fmtCOP(valorACobrar(o))}</span>
                 {o.descuento_cliente && <ui.Badge text="Con descuento" color="amber" />}
                 <span>Pago: {o.forma_pago || "-"}</span>
               </div>
@@ -744,7 +739,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td>{o.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.ciudad}</div></td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(o.fecha_prog)}</td>
                 <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}</td>
-                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{o.pulgadas ? `${o.pulgadas}" · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
+                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
                 <td>{o.forma_pago || "-"}</td>
                 <td><ui.Badge text={ejecDe(o)} color={EJEC_COLOR[ejecDe(o)]} />{o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
                   {o.reclamo && <div style={{ fontSize: 10.5, color: "var(--red)" }}>reclamo</div>}</td>
@@ -802,7 +797,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const conDesc = vis.filter((a) => a.aplica_descuento);
   const motivos = G.contarMotivos(vis);
-  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "" }; };
+  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, televisores: o.televisores ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "" }; };
   return (
     <div>
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudieron leer las auditorías ({error}). Falta correr los SQL sql/80 y sql/81 en Supabase.</div>}
@@ -1061,7 +1056,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
       <div style={{ fontSize: 13 }}>
         <div className="amg-card" style={{ padding: 10, marginBottom: 12 }}>
           <b>{offer.cliente}</b> · {offer.direccion}, {offer.ciudad}<br />
-          Oferta: <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /> {offer.pulgadas ? `${offer.pulgadas}" · ` : ""}<b>{T.fmtCOP(offer.valor_total)}</b> · pago acordado: {offer.forma_pago || "-"}
+          Oferta: <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /> {T.televisoresDe(offer) ? `${T.televisoresDe(offer).length} TV (${T.detalleTvs(offer)}) · ` : offer.pulgadas ? `${offer.pulgadas}" · ` : ""}<b>{T.fmtCOP(offer.valor_total)}</b> · pago acordado: {offer.forma_pago || "-"}
           <div className="amg-a-cobrar" style={{ marginTop: 4 }}>Cobrar al cliente: <b>{T.fmtCOP(valorACobrar(conDescuento))}</b>{f.descuento ? <span style={{ color: "var(--accent)" }}> (con descuento de {T.fmtCOP(DESCUENTO_CLIENTE)})</span> : null}</div>
           {indeciso && <div style={{ color: "var(--accent)", marginTop: 4 }}>Cliente indeciso: el técnico lo conversa en casa. Si acepta allá y se instala, marca Realizada.</div>}
         </div>
@@ -1503,7 +1498,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
 }
 
 // Lo que se le ofreció al cliente: respuesta, pulgadas, adicionales y forma de pago.
-const textoOferta = (o) => [o.estado, o.pulgadas ? `${o.pulgadas}"` : "", Array.isArray(o.adicionales) && o.adicionales.length ? `adicionales: ${o.adicionales.map((a) => a.nombre).join(", ")}` : "", o.forma_pago ? `pago: ${o.forma_pago}` : ""].filter(Boolean).join(" · ");
+const textoOferta = (o) => [o.estado, T.televisoresDe(o) ? `${T.televisoresDe(o).length} TV (${T.detalleTvs(o)})` : o.pulgadas ? `${o.pulgadas}"` : "", !T.televisoresDe(o) && Array.isArray(o.adicionales) && o.adicionales.length ? `adicionales: ${o.adicionales.map((a) => a.nombre).join(", ")}` : "", o.forma_pago ? `pago: ${o.forma_pago}` : ""].filter(Boolean).join(" · ");
 
 // Carta al técnico por sus instalaciones pendientes (las que dejan ver los filtros): PDF con cada servicio y su oferta, y el mensaje de WhatsApp.
 function CartaPendientesModal({ nombre, tecnico, items: todos, filtros, session, ui, onClose }) {
@@ -1848,7 +1843,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
           ))}</tbody>
         </table>
         {isAdmin && <button className="amg-btn" style={{ marginTop: 10 }} onClick={() => upd({ acciones: [...f.acciones, { key: `extra_${Date.now().toString(36)}`, nombre: "", valor: 0, minutos: 10, activo: true }] })}><Plus size={14} /> Agregar adicional</button>}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>El valor a cobrar = tarifa por pulgadas + el valor de cada acción elegida (el gestor puede ajustarlo). Los minutos de cada acción se suman a los minutos base.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>El valor a cobrar = tarifa por pulgadas + el valor de cada acción elegida, sumado por cada televisor (el gestor puede ajustarlo). Los minutos de cada acción se suman a los minutos base.</div>
       </div>
 
       <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>

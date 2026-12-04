@@ -31,7 +31,8 @@ export function filaTv(oferta, { dia, base }, technicians) {
   if (!id) return null;
   const t = (technicians || []).find((x) => x.id === id);
   const b = base || {};
-  const extras = (Array.isArray(oferta.adicionales) ? oferta.adicionales : []).map((a) => a.nombre).filter(Boolean);
+  const varios = Array.isArray(oferta.televisores) && oferta.televisores.length > 1 ? [`${oferta.televisores.length} TV`] : [];
+  const extras = [...varios, ...(Array.isArray(oferta.adicionales) ? oferta.adicionales : []).map((a) => a.nombre).filter(Boolean)];
   return {
     id: `tv-${oferta.id}`, esTv: true, origenId: b.id || null, day: dia, service_id: null, servicio: String(oferta.servicio),
     codigo: null, producto: `${TIPO_TV}${extras.length ? ` (${extras.join(", ")})` : ""}`, quantity: 1, tiempo_min: Number(oferta.tiempo_min) > 0 ? Number(oferta.tiempo_min) : MINUTOS_TV,

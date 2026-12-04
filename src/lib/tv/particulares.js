@@ -5,16 +5,19 @@ import { supabase } from "../supabaseClient";
 import * as P from "../programacion/progData";
 import { rowsToServiceRecords } from "../asignacion/data";
 import * as T from "./tvData";
-import { esParticular } from "./tvText";
+import { esParticular, unir } from "./tvText";
 
 export const EMPRESA = "PARTICULAR";
 export const TIPO_SOLICITUD = "Instalación de Tv";
 export const FALTA_SQL = "Falta correr el SQL de instalaciones particulares (sql/93) en Supabase.";
 
-export const nombreProducto = (pulgadas) => `Instalación de TV${pulgadas ? ` ${pulgadas}"` : ""}`;
+export const nombreProducto = (tvs) => {
+  const p = tvs.map((t) => Number(t.pulgadas) || 0);
+  return p.length > 1 ? `Instalación de ${p.length} TV (${unir(p.map((x) => `${x}"`))})` : `Instalación de TV${p[0] ? ` ${p[0]}"` : ""}`;
+};
 
-// Valor y minutos según pulgadas y adicionales (los de la configuración; al editar, lo que ya llevaba conserva su valor).
-export const precioDe = (cfg, offer, f) => T.calcPrecio({ ...cfg, acciones: T.accionesDisponibles(cfg, offer) }, f.pulgadas, f.acciones);
+// Valor y minutos según las pulgadas y adicionales de cada televisor (los de la configuración; al editar, lo que ya llevaba conserva su valor).
+export const precioDe = (cfg, offer, f) => T.calcPrecioTvs({ ...cfg, acciones: T.accionesDisponibles(cfg, offer) }, f.tvs);
 
 // Formulario → orden de Programación.
 export function ordenDe(f, precio) {
@@ -22,22 +25,17 @@ export function ordenDe(f, precio) {
     customer_name: f.cliente.trim(), phone: f.telefono.trim(), customer_document: f.documento.trim() || null,
     department: f.department, city: f.city, neighborhood: f.neighborhood || null, address: f.direccion.trim(), notes: f.senas.trim() || null, customer_report: null,
     scheduled_date: f.fecha, request_type: TIPO_SOLICITUD, company: EMPRESA,
-    products: [{ code: "INSTV", name: nombreProducto(Number(f.pulgadas)), quantity: 1, minutes: precio.minutos, persons: 1, line: "", subline: "" }],
+    products: [{ code: "INSTV", name: nombreProducto(f.tvs), quantity: 1, minutes: precio.minutos, persons: 1, line: "", subline: "" }],
     total_minutes: precio.minutos,
   };
 }
 
 // Formulario → datos de la oferta. tiempo_min va en 0: los minutos ya están en el servicio (si no, Asignación los sumaría dos veces).
 function datosOferta(f, cfg, offer, precio, region) {
-  const defs = T.accionesDisponibles(cfg, offer);
-  const acc = f.acciones || {};
   return {
     fecha_prog: f.fecha, cliente: f.cliente.trim(), telefonos: f.telefono.trim(), direccion: f.direccion.trim(), ciudad: f.city, departamento: f.department,
-    region: region ?? null, productos: nombreProducto(Number(f.pulgadas)),
-    pulgadas: Number(f.pulgadas) || null, valor_base: precio.base,
-    desmonte_tv: !!acc.desmonte_tv, organizar_cables: !!acc.organizar_cables, mover_punto: !!acc.mover_punto,
-    adicionales: defs.filter((a) => acc[a.key]).map((a) => ({ key: a.key, nombre: a.nombre, valor: Number(a.valor) || 0, minutos: Number(a.minutos) || 0 })),
-    valor_adicionales: precio.adicionales,
+    region: region ?? null, productos: nombreProducto(f.tvs),
+    ...T.camposTvs(cfg, offer, f.tvs),
     valor_total: f.valor === "" || f.valor === null || f.valor === undefined ? precio.total : Number(f.valor),
     forma_pago: f.formaPago || null, descuento_cliente: !!f.descuento, tiempo_min: 0,
   };
@@ -46,11 +44,13 @@ function datosOferta(f, cfg, offer, precio, region) {
 // Qué falta en el formulario ("" si está completo).
 export function faltaEn(f, barrios) {
   const campo = [["cliente", "Nombre del cliente"], ["telefono", "Teléfono"], ["department", "Departamento"], ["city", "Ciudad"], ["direccion", "Dirección"], ["fecha", "Fecha de la instalación"], ["pulgadas", "Pulgadas del TV"], ["formaPago", "Forma de pago"]]
-    .find(([k]) => !String(f[k] || "").trim());
+    .find(([k]) => !String((k === "pulgadas" ? f.tvs[0].pulgadas : f[k]) || "").trim());
   if (campo) return `Falta: ${campo[1]}.`;
+  const sin = f.tvs.length > 1 ? f.tvs.findIndex((t) => !String(t.pulgadas || "").trim()) : -1;
+  if (sin >= 0) return `Falta: Pulgadas del TV ${sin + 1} (o quítalo).`;
   if (!/\d{7,}/.test(f.telefono.replace(/[\s.\-]/g, ""))) return "Escribe un teléfono válido (mínimo 7 dígitos).";
   if (barrios.length > 0 && !f.neighborhood) return "Elige el barrio (la ciudad tiene barrios en el maestro).";
-  if (!(Number(f.pulgadas) > 0)) return "Las pulgadas deben ser un número mayor que cero.";
+  if (f.tvs.some((t) => !(Number(t.pulgadas) > 0))) return "Las pulgadas deben ser un número mayor que cero.";
   if (f.valor !== "" && f.valor !== null && f.valor !== undefined && !(Number(f.valor) > 0)) return "El valor a cobrar debe ser mayor que cero.";
   return "";
 }
@@ -82,6 +82,7 @@ export async function crearParticular({ f, cfg, masters, session }) {
     .insert({ servicio, estado: "Aceptó", intentos: 0, gestor_id: session.id, observacion: f.senas.trim() || null, ...datosOferta(f, cfg, null, precio, filas[0] && filas[0].region) })
     .select().single();
   if (error) {
+    if (/televisores/i.test(error.message)) error.message = T.FALTA_SQL_TVS;
     // La orden no se borra: se deja cancelada con el motivo.
     await P.updateOrder(order.id, { status: "Cancelada", cancel_reason: `No se pudo crear la instalación: ${error.message}`, updated_by: session.id, updated_at: new Date().toISOString() }).catch(() => {});
     throw new Error(error.message);

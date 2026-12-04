@@ -1,10 +1,27 @@
 // Textos de la instalación de TV (solo depende de las reglas de cobro, para usarlos también en los PDF de rutas).
-import { valorACobrar } from "./tvCobro.js";
+import { valorACobrar, televisoresDe } from "./tvCobro.js";
 
 export const fmtCOP = (n) => "$ " + Math.round(Number(n) || 0).toLocaleString("es-CO");
 
 // Instalaciones a clientes particulares (no vienen de Jamar): número de servicio con consecutivo propio, INSTV-0001.
 export const esParticular = (servicio) => /^INSTV-\d+$/i.test(String(servicio ?? "").trim());
+
+// "a, b y c"
+export const unir = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`);
+const adicionalesDe = (t) => (t.adicionales || []).map((a) => String(a.nombre || "").toLowerCase()).filter(Boolean);
+
+// Tamaño de lo que se instala: 55"  o, con varios televisores, 2 TV: 65" y 43".
+export function textoPulgadas(o) {
+  const tvs = televisoresDe(o);
+  if (!tvs) return o && o.pulgadas ? `${o.pulgadas}"` : "";
+  return `${tvs.length} TV: ${unir(tvs.map((t) => `${t.pulgadas}"`))}`;
+}
+
+// Con varios televisores, cada uno con sus adicionales: 65" + soporte de tv; 43". "" si es uno solo.
+export function detalleTvs(o) {
+  const tvs = televisoresDe(o);
+  return tvs ? tvs.map((t) => { const ad = adicionalesDe(t); return `${t.pulgadas}"${ad.length ? ` + ${ad.join(", ")}` : ""}`; }).join("; ") : "";
+}
 
 // Cómo se ve la instalación en los PDF de rutas y en la asignación (lo que el técnico debe saber).
 export function tvTexto(o) {
@@ -12,12 +29,13 @@ export function tvTexto(o) {
   const acciones = Array.isArray(o.adicionales) && o.adicionales.length
     ? o.adicionales.map((a) => String(a.nombre || "").toLowerCase()).filter(Boolean)
     : [o.desmonte_tv && "desmonte TV anterior", o.organizar_cables && "organizar cables", o.mover_punto && "mover punto eléctrico"].filter(Boolean);
+  const tvs = televisoresDe(o);
   if (o.estado === "Aceptó") {
-    return [`INSTALAR TV${o.pulgadas ? ` ${o.pulgadas}"` : ""}`, `cobrar ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""}`,
+    return [tvs ? `INSTALAR ${tvs.length} TV (${detalleTvs(o)})` : `INSTALAR TV${o.pulgadas ? ` ${o.pulgadas}"` : ""}`, `cobrar ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""}`,
       o.forma_pago ? `${o.forma_pago.toLowerCase()}${o.forma_pago === "Transferencia" && !o.comprobante_ok ? " (comprobante pendiente)" : ""}` : "",
-      acciones.length ? `+ ${acciones.join(", ")}` : ""].filter(Boolean).join(" · ");
+      !tvs && acciones.length ? `+ ${acciones.join(", ")}` : ""].filter(Boolean).join(" · ");
   }
-  if (o.estado === "Indeciso") return `TV INDECISO: conversar en casa${o.pulgadas ? ` (${o.pulgadas}")` : ""}${o.valor_total ? ` · ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""}` : ""}`;
+  if (o.estado === "Indeciso") return `TV INDECISO: conversar en casa${textoPulgadas(o) ? ` (${textoPulgadas(o)})` : ""}${o.valor_total ? ` · ${fmtCOP(valorACobrar(o))}${o.descuento_cliente ? " (con descuento)" : ""}` : ""}`;
   // Gestiones negativas o sin resultado: el técnico también las ve.
   const intentos = Number(o.intentos) || 0;
   const veces = `${intentos} intento${intentos === 1 ? "" : "s"}`;
