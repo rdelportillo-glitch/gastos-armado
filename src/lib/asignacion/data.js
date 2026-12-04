@@ -12,6 +12,36 @@ export const U = E.U;
 
 // Motivos con los que se devuelve un servicio sin asignar (paso 3 de Asignación). El primero es el predeterminado.
 export const MOTIVOS_DEVOLUCION = ["ALMACEN", "SOBRECARGA", "EMPAQUE COLCHONES", "CANCELACION EN PREVENTIVA"];
+// "SIN ASIGNAR" no es devolución: el servicio queda Pendiente en la hoja "Por asignar" (Carga) y, si no se asigna en el día, entra solo a la siguiente asignación.
+export const SIN_ASIGNAR = "SIN ASIGNAR";
+export const OPCIONES_DEVOLVER = [...MOTIVOS_DEVOLUCION, SIN_ASIGNAR];
+// La marca solo vale mientras el registro siga Pendiente con la misma fecha en que se dejó (si se reprograma o se vuelve a subir la base, deja de aplicar).
+export const esPorAsignar = (s) => !!(s && s.asig && s.asig.porAsignar && s.asig.porAsignar === s.date && s.estadoGestion === "Pendiente" && !s.asig.cancelada && !s.asig.anulada && !s.asig.armadoAlmacen);
+export const esArmadoEnAlmacen = (s) => !!(s && s.asig && s.asig.origen === "Almacén");
+// Día anterior para "Pendientes desde"; si cae domingo se toma el sábado (para que el lunes entre lo del fin de semana).
+export function diaAnterior(iso) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() - 1);
+  if (d.getDay() === 0) d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+// Región que atiende el servicio: si el municipio está en el maestro de barrios en UNA sola región, es esa aunque el departamento sea de otra
+// (Caucasia es de Antioquia y se visita desde Córdoba). Se respeta la zona o la región elegidas a mano.
+export function regionAtencion(a, masters) {
+  const actual = a && a.region !== undefined ? a.region : null;
+  if (!a || a.regionManual || a.zonaVia === "manual" || !masters || !masters.idx || !masters.idx.regMunicipio) return actual;
+  const r = masters.idx.regMunicipio.get(E.deaccent(U(a.ciudad)));
+  return r !== undefined && Number.isFinite(Number(r)) ? Number(r) : actual;
+}
+// Departamento que atiende (para el filtro por coordinador): el del servicio, salvo que lo atienda la región de otro departamento.
+export function deptoAtencion(a, masters) {
+  const depto = (a && a.depto) || "";
+  const r = regionAtencion(a, masters);
+  if (r === null || r === undefined || !masters || !masters.M || masters.M.region[E.deaccent(U(depto))] === r) return depto;
+  const ab = (masters.abbreviations || []).find((x) => x.level === "MUNICIPIO" && x.region_id === r);
+  return ab ? ab.name : depto;
+}
 
 /* ------------------------------ Maestros ------------------------------ */
 
@@ -221,11 +251,12 @@ export function existingForUnit(list, unidad) {
 }
 
 // Servicios pendientes (o ya asignados del mismo día, si se pide) que entran a la asignación de la fecha D.
-export function poolServices(services, { fecha, desde, incluirAsignados }) {
+// modo "servicios" (a domicilio) o "almacen" (armados en almacén, que se asignan aparte y no se limitan por "Pendientes desde").
+export function poolServices(services, { fecha, desde, incluirAsignados, modo = "servicios" }) {
   // `cancelada`: servicio de una orden de Programación o de un armado en almacén que se canceló / retiró.
   // `armadoAlmacen`: unidad de un armado en almacén que ya se armó (la solicitud "baja" de Asignación).
-  return (services || []).filter((s) => s.asig && !s.asig.cancelada && !s.asig.armadoAlmacen && (
-    (s.estadoGestion === "Pendiente" && s.date <= fecha && (!desde || s.date >= desde)) ||
+  return (services || []).filter((s) => s.asig && !s.asig.cancelada && !s.asig.armadoAlmacen && esArmadoEnAlmacen(s) === (modo === "almacen") && (
+    (s.estadoGestion === "Pendiente" && s.date <= fecha && (modo === "almacen" || esPorAsignar(s) || !desde || s.date >= desde)) ||
     (incluirAsignados && s.estadoGestion === "En gestión" && s.date === fecha)
   ));
 }
@@ -259,6 +290,7 @@ export function poolToEngineRows(list, fecha, tvMap, masters) {
     for (let i = 0; i < n; i++) {
       const r = { ...s.asig, fecha, fechaBase: (s.asig && s.asig.fecha) || s.fechaProg || s.date || fecha, _dbId: s.id };
       refrescarComplejidad(r, masters);
+      r.region = regionAtencion(r, masters);
       r.tiempoBase = r.tiempo; // tiempo del producto (maestros), antes de sumar los minutos de instalación de TV
       // Armados en almacén: si la meta de la solicitud es hoy o ya pasó, el servicio pasa a Prioridad 1 (se evalúa al asignar).
       if (r.metaFecha && String(r.metaFecha) <= String(fecha)) r.prioridad = "Prioridad 1";
@@ -278,18 +310,27 @@ export function applyPlanToServices(services, plan, techs, fecha) {
   const assigned = new Map(); // dbId -> { tech, helper, orden }
   const motivos = new Map(); // dbId -> ALMACEN | SOBRECARGA | EMPAQUE COLCHONES (de los servicios que quedan sin asignar)
   const seen = new Set();
+  const regiones = new Map(); // dbId -> { region, regionManual } con la que se asignó
   plan.services.forEach((s) => {
     s.rows.forEach((r) => {
       if (!r._dbId) return;
       seen.add(r._dbId);
-      if (!(s.tech && byName.get(s.tech))) motivos.set(r._dbId, MOTIVOS_DEVOLUCION.includes(s.motivoDev) ? s.motivoDev : ""); // sin motivo elegido: sale sin técnico, no es devolución
+      if (r.region !== null && r.region !== undefined) regiones.set(r._dbId, { region: r.region, ...(r.regionManual ? { regionManual: true } : {}) });
+      if (!(s.tech && byName.get(s.tech))) motivos.set(r._dbId, OPCIONES_DEVOLVER.includes(s.motivoDev) ? s.motivoDev : ""); // sin motivo elegido: sale sin técnico, no es devolución
       if (s.tech && byName.get(s.tech)) assigned.set(r._dbId, { tech: byName.get(s.tech), helper: s.helpers && s.helpers[0] ? byName.get(s.helpers[0]) : null, orden: s.orden || null });
     });
   });
   // Lo que quedó sin técnico también se envía a Carga ("En gestión", sin técnico, con la fecha de la asignación) para poder asignarlo allá.
-  let asignados = 0, liberados = 0, sinTecnico = 0;
-  const next = services.map((s) => {
-    if (!seen.has(s.id)) return s;
+  let asignados = 0, liberados = 0, sinTecnico = 0, porAsignar = 0;
+  const next = services.map((original) => {
+    if (!seen.has(original.id)) return original;
+    // Se guarda la región con la que se trabajó y se quita la marca "por asignar" anterior (se vuelve a poner si sigue sin asignar).
+    let s = original;
+    if (s.asig) {
+      const { porAsignar: marca, ...asig } = s.asig;
+      const reg = regiones.get(s.id);
+      s = { ...s, asig: { ...asig, ...(reg && (reg.region !== asig.region || reg.regionManual) ? reg : {}) } };
+    }
     const a = assigned.get(s.id);
     if (a) {
       asignados++;
@@ -297,6 +338,11 @@ export function applyPlanToServices(services, plan, techs, fecha) {
       const { devueltoFecha, ...asigSinMarca } = s.asig || {};
       // tecnicoOriginal: a quién se lo entregó Asignación; sirve para el cambio de técnico de Carga (lo que luego se reasigne allá).
       return { ...s, technicianId: a.tech.id, tecnico2Nombre: a.tech.n, tecnico3Nombre: a.helper ? a.helper.n : "", rutaOrden: a.orden, estadoGestion: "En gestión", date: fecha, fechaProg: fecha, asig: s.asig ? { ...asigSinMarca, tecnicoOriginal: { id: a.tech.id, nombre: a.tech.n } } : s.asig };
+    }
+    if (motivos.get(s.id) === SIN_ASIGNAR) {
+      porAsignar++;
+      const { devueltoFecha, motivoDevolucion, tecnicoOriginal, ...limpia } = s.asig || {};
+      return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "Pendiente", date: fecha, fechaProg: fecha, asig: { ...limpia, porAsignar: fecha } };
     }
     sinTecnico++;
     if (s.estadoGestion === "En gestión" && s.technicianId) liberados++; // estaba asignado y ahora quedó sin técnico
@@ -311,7 +357,7 @@ export function applyPlanToServices(services, plan, techs, fecha) {
     return { ...s, technicianId: null, tecnico2Nombre: motivo, tecnico3Nombre: "", rutaOrden: null, estadoGestion: "En gestión", estadoExtreme: "No realizado", causalAuditada: motivo,
       diagnostico: s.diagnostico || `Devuelto por ${motivo}`, date: fecha, fechaProg: fecha, asig: { ...(s.asig || {}), devueltoFecha: fecha, tecnicoOriginal: null, motivoDevolucion: motivo } };
   });
-  return { services: next, asignados, liberados, sinTecnico };
+  return { services: next, asignados, liberados, sinTecnico, porAsignar };
 }
 
 // Registros de Carga de una fecha cuyo técnico hoy es distinto del que entregó Asignación (reasignados durante la gestión), leídos de la base.

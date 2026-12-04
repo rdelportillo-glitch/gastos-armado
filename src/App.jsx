@@ -84,6 +84,7 @@ import PagosModule from "./Pagos";
 import ImportarBancarios from "./ImportarBancarios";
 import { ViaticosConfigPanel } from "./ViaticosPago";
 import { asigConOriginal, sinMarcaDevolucion } from "./lib/asignacion/cambioTecnico";
+import PorAsignar, { gruposPorAsignar } from "./PorAsignar";
 import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import ArmadosInforme from "./ArmadosInforme";
@@ -3984,12 +3985,15 @@ function CausalModal({ data, onSave, onClose }) {
 
 function CargaModule({ db, persist, addAudit, session, onGoTech }) {
   const [tab, setTab] = useState("auditoria");
+  const nPorAsignar = useMemo(() => gruposPorAsignar(db.services).length, [db.services]);
   return (
     <div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
         <div className={`amg-tab ${tab === "auditoria" ? "active" : ""}`} onClick={() => setTab("auditoria")}>Auditoría / Edición</div>
         <div className={`amg-tab ${tab === "extreme" ? "active" : ""}`} onClick={() => setTab("extreme")}>Cargar reporte Extreme</div>
+        <div className={`amg-tab amg-tab-por-asignar ${tab === "porasignar" ? "active" : ""}`} onClick={() => setTab("porasignar")}>Por asignar{nPorAsignar ? ` (${nPorAsignar})` : ""}</div>
       </div>
+      {tab === "porasignar" && <PorAsignar db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
       {tab === "extreme" && <ImportarExtreme db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tab === "auditoria" && <AuditoriaCarga db={db} persist={persist} addAudit={addAudit} session={session} onGoTech={onGoTech} />}
     </div>

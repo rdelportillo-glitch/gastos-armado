@@ -116,7 +116,7 @@ export function aplicarAsignacionCsv(services, items) {
     const x = porId.get(s.id);
     if (!x) return s;
     asignados++;
-    const { devueltoFecha, ...asigSinMarca } = s.asig || {};
+    const { devueltoFecha, porAsignar, ...asigSinMarca } = s.asig || {};
     return {
       ...s, technicianId: x.tecnico.id, tecnico2Nombre: x.tecnico.name, tecnico3Nombre: x.apoyo ? x.apoyo.name : (x.apoyoTxt || ""), rutaOrden: x.orden, estadoGestion: "En gestión", date: x.fecha, fechaProg: x.fecha,
       asig: s.asig ? { ...asigSinMarca, tecnicoOriginal: { id: x.tecnico.id, nombre: x.tecnico.name } } : s.asig,
