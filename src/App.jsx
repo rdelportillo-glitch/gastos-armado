@@ -4152,6 +4152,7 @@ function ImportarExtreme({ db, persist, addAudit, session }) {
             <span style={{ color: "var(--accent)" }}>{histCargando ? unmatched.length : sinNada} sin coincidencia</span>
           </div>
           {histError && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudo revisar el histórico de asignación ({histError}). Se actualizará solo Carga.</div>}
+          {histCambian.some((x) => x.patch.causal_auditada === "PENDIENTE") && <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 10 }}>En el histórico, lo que no se ha auditado queda con causal auditada <b>PENDIENTE</b> hasta que un administrador la corrija (Histórico de asignación → editar).</div>}
           <div className="amg-card" style={{ maxHeight: 420, overflow: "auto" }}>
             <table className="amg-table">
               <thead><tr><th>Fila</th><th>Servicio</th><th>Código</th><th>Estado</th><th>Causal</th><th>Diagnóstico</th><th></th></tr></thead>

@@ -2,8 +2,8 @@
 // Al cargar el reporte de Extreme en Carga solo se actualizan los servicios que siguen abiertos; los de un día ya finalizado quedaban "sin coincidencia" y el histórico se quedaba con lo que
 // Extreme había reportado hasta la hora del cierre (por ejemplo, hasta las 5 pm). Aquí esas filas se cruzan con el histórico (por servicio y código) y se actualizan la causal de Extreme,
 // el estado de Extreme y el diagnóstico, se iguala el resultado a lo que dice Extreme y se recalculan las columnas derivadas (ARMADO?, CAUSALES, GARANTIA, AUDITORIA...) y el CSV guardado,
-// con la misma lógica de «Editar registro» del Histórico. La causal AUDITADA corregida a mano no se toca; solo se quita la PENDIENTE que la plataforma pone sola al cerrar el día
-// cuando Extreme ahora trae resultado (realizado o una causal). No se toca lo que ya está en Carga ni los servicios que volvieron a Pendientes.
+// con la misma lógica de «Editar registro» del Histórico. La causal AUDITADA ya puesta no se toca (tampoco la PENDIENTE); si no hay ninguna y Extreme trae causal, queda PENDIENTE
+// hasta que se audite (nunca vacía). No se toca lo que ya está en Carga ni los servicios que volvieron a Pendientes.
 import { supabase } from "./supabaseClient";
 import { camposCierreDeHistorico, parcharFilaCsv } from "./asignacion/csvCarga";
 import { gestionDeCausal } from "./asignacion/cierreColumnas";
@@ -66,9 +66,8 @@ export function planHistoricoExtreme({ filas, historia, technicians, causales, d
     const estado = estadoDeExtreme(f.estado) || h.estado_extreme || null;
     const causalExt = String(f.causal || "").trim() || h.causal_extreme || null;
     const diag = String(f.diagnostico || "").trim() || h.diagnostico || null;
-    // La PENDIENTE que pone la plataforma al cerrar el día (literal «PENDIENTE») ya no aplica si Extreme dice que se realizó; lo auditado a mano no se toca.
-    // Se quita si Extreme ya trae un resultado (realizado o una causal); si el reporte viene vacío se deja.
-    const aud = h.causal_auditada === "PENDIENTE" && (estado === "Realizado" || String(f.causal || "").trim()) ? null : (h.causal_auditada || null);
+    // Lo que ya tiene causal auditada (incluida la PENDIENTE) se conserva; sin auditar y con causal de Extreme queda PENDIENTE. Los armados en almacén traen la suya.
+    const aud = String(h.causal_auditada || "").trim() ? h.causal_auditada : (causalExt && h.tipo !== "Armado en almacén" ? "PENDIENTE" : null);
     // Resultado: igual a lo que dice Extreme, salvo lo cancelado o devuelto (esa causal auditada manda).
     const protegido = ["Cancelado", "Devuelto"].includes(gestionDe(aud || ""));
     const resultado = protegido || !estado ? h.resultado : (estado === "Realizado" ? "Realizado" : "No realizado");
@@ -76,7 +75,7 @@ export function planHistoricoExtreme({ filas, historia, technicians, causales, d
     const cambios = ["estado_extreme", "causal_extreme", "diagnostico", "causal_auditada", "resultado"].filter((c) => (h[c] || null) !== (nuevo[c] || null));
     let patch = null;
     if (cambios.length) {
-      patch = { estado_extreme: nuevo.estado_extreme, causal_extreme: nuevo.causal_extreme, diagnostico: nuevo.diagnostico, causal_auditada: nuevo.causal_auditada, resultado: nuevo.resultado, ...camposCierreDeHistorico(nuevo) };
+      patch = { estado_extreme: nuevo.estado_extreme, causal_extreme: nuevo.causal_extreme, diagnostico: nuevo.diagnostico, causal_auditada: nuevo.causal_auditada, resultado: nuevo.resultado, ...camposCierreDeHistorico(nuevo, h) };
       if (Array.isArray(h.fila_csv)) patch.fila_csv = parcharFilaCsv(h.fila_csv, { ...nuevo, ...patch }, h, { technicians, causales });
     }
     items.push({ fila: f, hist: h, cambios, sinCambio: !cambios.length, patch });
