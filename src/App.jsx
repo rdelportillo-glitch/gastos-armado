@@ -4904,7 +4904,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
           <div className="amg-card" style={{ padding: 12, marginBottom: 12 }}>
             <div><b>{realizados.length}</b> registros realizados ({prod(realizados)} productos) → se archivan en el histórico y salen de Carga.</div>
             <div><b>{noRealizados.length}</b> registros sin realizar ({prod(noRealizados)} productos) → quedan en el histórico como <i>No realizado</i> y vuelven a Pendientes para reasignarse.</div>
-            {sinAsignar.length > 0 && <div className="amg-cierre-sin-asignar"><b>{sinAsignar.length}</b> registros que siguen en Por asignar ({prod(sinAsignar)} productos) → quedan en el histórico como <i>No realizado</i> con causal auditada <b>SIN ASIGNAR</b> y entran a la próxima asignación.</div>}
+            {sinAsignar.length > 0 && <div className="amg-cierre-sin-asignar"><b>{sinAsignar.length}</b> registros sin asignar, en Por asignar o en Carga sin técnico ({prod(sinAsignar)} productos) → quedan en el histórico como <i>No realizado</i> con causal auditada <b>SIN ASIGNAR</b> y entran a la próxima asignación.</div>}
             {reprogramados.length > 0 && <div><b>{reprogramados.length}</b> registros reprogramados ({prod(reprogramados)} productos) → quedan en el histórico como <i>No realizado</i>; ya están pendientes en su fecha nueva.</div>}
             {cancelados.length > 0 && <div><b>{cancelados.length}</b> registros cancelados por Jamar ({prod(cancelados)} productos) → quedan en el histórico como <i>No realizado</i> y no vuelven a Pendientes.</div>}
           </div>
