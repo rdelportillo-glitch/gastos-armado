@@ -56,7 +56,7 @@ function EditarHistoricoModal({ ui, db, row, onClose, onSave }) {
       const patch = {
         technician_id: nuevo.technician_id, technician_name: nuevo.technician_name, helper_name: nuevo.helper_name, resultado: nuevo.resultado, estado_extreme: nuevo.estado_extreme,
         causal_extreme: nuevo.causal_extreme, causal_auditada: nuevo.causal_auditada, diagnostico: nuevo.diagnostico, cliente: nuevo.cliente, direccion: nuevo.direccion, ciudad: nuevo.ciudad, barrio: nuevo.barrio,
-        notas: nuevo.notas, solucion: nuevo.solucion, primer_piso: nuevo.primer_piso, ...camposCierreDeHistorico(nuevo),
+        notas: nuevo.notas, solucion: nuevo.solucion, primer_piso: nuevo.primer_piso, ...camposCierreDeHistorico(nuevo, row),
       };
       if (Array.isArray(row.fila_csv)) patch.fila_csv = parcharFilaCsv(row.fila_csv, { ...nuevo, ...patch }, row, { technicians: db.technicians, causales: db.causales });
       const guardado = await updateHistoryRow(row.id, patch);

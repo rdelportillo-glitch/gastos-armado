@@ -76,11 +76,14 @@ export function registroDeHistorico(r, s) {
   };
 }
 
+// PENDIENTE que nadie auditó (la pone la plataforma sobre lo que estaba sin auditar): no es un SERVICIO MAL CERRADO. antes = el registro antes del cambio.
+const pendienteSinAuditar = (r, antes) => plano(r.causal_auditada) === "PENDIENTE" && !!antes && ["", "PENDIENTE"].includes(plano(antes.causal_auditada)) && !antes.auditoria;
+
 // Columnas de cierre (ARMADO?, CAUSALES, SUBCAUSALES, GARANTIA, AUDITORIA) de un registro del histórico, recalculadas con su causal, diagnóstico y notas.
-export function camposCierreDeHistorico(r) {
+export function camposCierreDeHistorico(r, antes) {
   const rec = { causalAuditada: r.causal_auditada, causalExtreme: r.causal_extreme, diagnostico: r.diagnostico, tecnico2Nombre: r.technician_name, asig: { notas: r.notas, solucion: r.solucion, primerPiso: r.primer_piso } };
   const x = calcularCierre(rec, r.valor_tv ?? "");
-  return { armado: x.armado || null, causales: x.causales || null, subcausales: x.subcausales || null, garantia: x.garantia || null, auditoria: x.auditoria || null };
+  return { armado: x.armado || null, causales: x.causales || null, subcausales: x.subcausales || null, garantia: x.garantia || null, auditoria: pendienteSinAuditar(r, antes) ? null : x.auditoria || null };
 }
 
 // Pone en la fila guardada del CSV (fila_csv) lo que se editó del registro, por nombre de columna. antes = el registro antes de editar.
@@ -96,6 +99,7 @@ export function parcharFilaCsv(fila, r, antes, { technicians, causales }) {
   // Las filas guardadas sin la columna valor_tv conservan el valor de TV que ya traía su CSV.
   const cierre = cierreAFila(calcularCierre(rec, r.valor_tv ?? f[CSV_CARGA_HEADERS.indexOf("VALOR INSTALACION DE TV")] ?? ""));
   CIERRE_HEADERS.forEach((h, k) => poner(h, cierre[k]));
+  if (pendienteSinAuditar(r, antes)) poner("AUDITORIA", "");
   poner("Causal auditada", r.causal_auditada); poner("Diagnóstico Extreme", r.diagnostico); poner("Causal Extreme", r.causal_extreme); poner("Estado Extreme", r.estado_extreme);
   poner("Gestión", r.resultado === "Realizado" ? "Realizado" : "En gestión");
   // El tipo de pago solo se recalcula si cambió la causal (el "Desplazamiento" de un servicio con varios productos va en uno solo y no se puede rehacer desde un registro suelto).

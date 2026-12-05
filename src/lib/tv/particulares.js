@@ -132,13 +132,14 @@ export async function cancelarParticular({ order, offer, motivo, session }) {
   await P.updateOrder(order.id, { status: "Cancelada", cancel_reason: motivo, updated_by: session.id, updated_at: new Date().toISOString() });
 }
 
+// La causal auditada queda CLIENTE CANCELA (como en la cancelación masiva de Jamar) para que no llegue vacía al histórico; el motivo escrito se guarda aparte.
 export function serviciosCancelados(services, order, motivo) {
   const hoy = new Date().toISOString().slice(0, 10);
   let n = 0;
   const lista = (services || []).map((s) => {
     if (!P.esDeOrden(s, order) || !s.asig || s.asig.cancelada || !abierto(s)) return s;
     n++;
-    return { ...s, asig: { ...s.asig, cancelada: true, canceladaMotivo: motivo, canceladaFecha: hoy, canceladaPor: "Instalación de TV" } };
+    return { ...s, causalAuditada: s.causalAuditada || "CLIENTE CANCELA", asig: { ...s.asig, cancelada: true, canceladaMotivo: motivo, canceladaFecha: hoy, canceladaPor: "Instalación de TV" } };
   });
   return { services: lista, cancelados: n };
 }
