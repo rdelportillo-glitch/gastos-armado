@@ -4,7 +4,7 @@ import { U, deaccent } from "./engine.js";
 
 // Códigos de departamento que trae la base de Jamar (columna DEPARTAMENTO).
 export const DEPTO_CODES = {
-  AN: "ANTIOQUIA", AT: "ATLANTICO", BO: "BOLIVAR", CO: "CORDOBA", CU: "CUNDINAMARCA", MA: "MAGDALENA", SD: "SANTANDER", SU: "SUCRE",
+  AN: "ANTIOQUIA", AT: "ATLANTICO", BO: "BOLIVAR", CO: "CORDOBA", CU: "CUNDINAMARCA", MA: "MAGDALENA", SD: "SANTANDER", SU: "SUCRE", TO: "TOLIMA",
 };
 
 // Municipios que la base de Jamar trae solo como código (columna CIUDAD) y sin "Nombre Ciudad": departamento|código → nombre.

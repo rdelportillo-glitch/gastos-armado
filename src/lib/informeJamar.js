@@ -3,6 +3,7 @@
 import { supabase } from "./supabaseClient";
 import { CSV_CARGA_HEADERS } from "./asignacion/csvCarga";
 import { DEPARTAMENTOS_CO } from "./colombiaData";
+import { DEPTO_CODES } from "./asignacion/masters";
 
 const KEY = "informe_jamar_email";
 export const INFORME_EMAIL_DEFAULT = {
@@ -22,7 +23,8 @@ export async function saveInformeEmailConfig(cfg, userId) {
 
 const plano = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 const H = Object.fromEntries(CSV_CARGA_HEADERS.map((h, i) => [h, i]));
-const bonito = (d) => { const p = plano(d); return d ? (DEPARTAMENTOS_CO.find((x) => plano(x) === p || plano(x).replace(/^LA /, "") === p) || d.charAt(0) + d.slice(1).toLowerCase()) : "Sin departamento"; };
+// Un registro guardado con el código de Jamar ("TO") en lugar del nombre se muestra y se agrupa con su departamento.
+const bonito = (v) => { const d = DEPTO_CODES[plano(v)] || v, p = plano(d); return d ? (DEPARTAMENTOS_CO.find((x) => plano(x) === p || plano(x).replace(/^LA /, "") === p) || d.charAt(0) + d.slice(1).toLowerCase()) : "Sin departamento"; };
 export const nombreDepartamento = (d) => bonito(d);
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 export const fmtPct = (n) => `${(Math.round((Number(n) || 0) * 10) / 10).toFixed(1)}%`;

@@ -3178,7 +3178,7 @@ function MaestroFormModal({ title, fields, initial, locked, onSave, onClose }) {
 // Valor del viático por departamento y municipio (Maestros → Viáticos por municipio). La lista inicial viene del SQL 43; se edita aquí.
 function MaestroViaticos({ db, persist, addAudit, session }) {
   const common = { db, persist, addAudit, session };
-  const DEPARTAMENTOS = ["ANTIOQUIA", "ATLANTICO", "BOLIVAR", "CORDOBA", "CUNDINAMARCA", "MAGDALENA", "SANTANDER", "SUCRE"];
+  const DEPARTAMENTOS = ["ANTIOQUIA", "ATLANTICO", "BOLIVAR", "CORDOBA", "CUNDINAMARCA", "MAGDALENA", "SANTANDER", "SUCRE", "TOLIMA"];
   const fields = [
     { key: "department", label: "Departamento", required: true, upper: true },
     { key: "kind", label: "Tipo", type: "select", options: ["MUNICIPIO", "BARRIO"], required: true },
