@@ -33,6 +33,13 @@ export function clasificarDia(services, day) {
 // Un día se puede cerrar en varias tandas (primero lo auditado, después lo que faltaba). Con lo que ya se guardó del día (previas):
 // cada registro toma un puesto libre en el orden del CSV, dejando libres los de lo que sigue sin auditar, y no se repiten el valor de la TV
 // ni el pago de Desplazamiento, que van una sola vez por servicio.
+function sinTvYaGuardada(valorTvDe, previas) {
+  const iTv = CSV_CARGA_HEADERS.indexOf("VALOR INSTALACION DE TV");
+  const tiene = (r) => !r.anulado && ((r.valor_tv !== null && r.valor_tv !== undefined) || (Array.isArray(r.fila_csv) && String(r.fila_csv[iTv] ?? "") !== ""));
+  const ya = new Set(previas.filter(tiene).map((r) => String(r.servicio)));
+  return (s) => (ya.has(String(s.servicioExterno)) ? "" : valorTvDe(s));
+}
+
 function filasDeLaTanda({ paraHistorico, retenidos, previas, technicians, causales, valorTvDe, regionLabelDe, coordDe }) {
   const techById = Object.fromEntries(technicians.map((t) => [t.id, t]));
   const cierran = new Set(paraHistorico.map((s) => s.id));
@@ -44,17 +51,12 @@ function filasDeLaTanda({ paraHistorico, retenidos, previas, technicians, causal
   const ordenados = todos.filter((s) => cierran.has(s.id));
   const filas = filasCsvCarga({ registros: ordenados, technicians, causales, valorTvDe, regionLabelDe, coordDe });
   const col = (h) => CSV_CARGA_HEADERS.indexOf(h);
-  const iServ = col("SERVICIO"), iTec = col("TECNICO"), iPago = col("TIPO DE PAGO"), iTv = col("VALOR INSTALACION DE TV");
+  const iServ = col("SERVICIO"), iTec = col("TECNICO"), iPago = col("TIPO DE PAGO");
   const esDesplazamiento = (v) => String(v || "").trim().toUpperCase() === "DESPLAZAMIENTO";
   const guardadas = previas.filter((r) => !r.anulado && Array.isArray(r.fila_csv)).map((r) => r.fila_csv);
-  const conTv = new Set(guardadas.filter((f) => String(f[iTv] ?? "") !== "").map((f) => String(f[iServ])));
   const conDesplazamiento = new Set(guardadas.filter((f) => esDesplazamiento(f[iPago])).map((f) => `${f[iServ]}|${f[iTec]}`));
   return new Map(ordenados.map((s, k) => {
-    const fila = filas[k].map((v, i) => {
-      if (i === iTv && conTv.has(String(filas[k][iServ]))) return "";
-      if (i === iPago && esDesplazamiento(v) && conDesplazamiento.has(`${filas[k][iServ]}|${filas[k][iTec]}`)) return "";
-      return v;
-    });
+    const fila = filas[k].map((v, i) => (i === iPago && esDesplazamiento(v) && conDesplazamiento.has(`${filas[k][iServ]}|${filas[k][iTec]}`) ? "" : v));
     return [s.id, { fila_csv: fila, csv_orden: puesto.get(s.id) }];
   }));
 }
@@ -66,9 +68,9 @@ export async function finalizarDiaCarga({ db, day, session, persist, addAudit, r
   const resumen = { realizados: realizados.length, noRealizados: noRealizados.length, cancelados: cancelados.length, retenidos: retenidos.length };
   if (!dayRows.length) return { ok: true, ...resumen };
   const paraHistorico = dayRows.filter((s) => !esDuplicado(s));
-  const valorTvDe = await cargarValoresTv(paraHistorico);
   const ids = new Set(dayRows.map((s) => s.id));
   const previas = (await fetchHistory({ from: day, to: day, incluirAnulados: true })).filter((r) => !ids.has(r.service_id));
+  const valorTvDe = sinTvYaGuardada(await cargarValoresTv(paraHistorico), previas);
   // Se guarda también la fila completa del CSV de Carga (con su orden), para que el CSV del histórico sea igual al de Carga.
   const extra = filasDeLaTanda({ paraHistorico, retenidos, previas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOfService(s)), coordDe });
   // Lo que no se realizó y no se auditó vuelve a pendientes: en el histórico queda con la causal auditada PENDIENTE (en la fila y en su CSV), no vacía.

@@ -134,6 +134,7 @@ export const cierreAFila = (c) => [c.armado, c.causales, c.subcausales, c.notas,
 
 // Valor de la instalación de TV por servicio: de la oferta del módulo TV ya realizada (valor facturado; si falta, el cobrado o el acordado).
 // Devuelve una función (registro) → valor; el valor se pone solo en la primera línea de TV de cada servicio para no repetirlo.
+// Preguntar otra vez por esa misma línea devuelve lo mismo: al finalizar el día se usa para el CSV y para la columna del histórico.
 export async function cargarValoresTv(services) {
   const vacia = () => "";
   try {
@@ -145,12 +146,12 @@ export async function cargarValoresTv(services) {
       const v = [o.valor_facturado, o.valor_cobrado, valorACobrar(o)].map(Number).find((x) => x > 0);
       if (v) valorDe.set(String(o.servicio), v);
     });
-    const usados = new Set();
+    const lineaDe = new Map(); // servicio → registro que lleva el valor
     return (s) => {
       const k = String(s.servicioExterno);
-      if (!valorDe.has(k) || usados.has(k) || !(esProductoTv(s.asig, cfg) || esParticular(k))) return "";
-      usados.add(k);
-      return valorDe.get(k);
+      if (!valorDe.has(k) || !(esProductoTv(s.asig, cfg) || esParticular(k))) return "";
+      if (!lineaDe.has(k)) lineaDe.set(k, s.id);
+      return lineaDe.get(k) === s.id ? valorDe.get(k) : "";
     };
   } catch (e) {
     return vacia; // sin módulo TV o sin permiso: la columna queda vacía, el resto no se afecta

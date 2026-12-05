@@ -93,7 +93,8 @@ export function parcharFilaCsv(fila, r, antes, { technicians, causales }) {
   poner("TECNICO", r.technician_name); poner("APOYO", r.helper_name); poner("USUARIO", tec ? tec.extremeUser : ""); poner("USUARIO2", apoyo ? apoyo.extremeUser : "");
   poner("NOMBRE CLIENTE", r.cliente); poner("DIRECCIÓN", r.direccion); poner("CIUDAD", r.ciudad); poner("BARRIO", r.barrio);
   const rec = { causalAuditada: r.causal_auditada, causalExtreme: r.causal_extreme, diagnostico: r.diagnostico, tecnico2Nombre: r.technician_name, asig: { notas: r.notas, solucion: r.solucion, primerPiso: r.primer_piso } };
-  const cierre = cierreAFila(calcularCierre(rec, r.valor_tv ?? ""));
+  // Las filas guardadas sin la columna valor_tv conservan el valor de TV que ya traía su CSV.
+  const cierre = cierreAFila(calcularCierre(rec, r.valor_tv ?? f[CSV_CARGA_HEADERS.indexOf("VALOR INSTALACION DE TV")] ?? ""));
   CIERRE_HEADERS.forEach((h, k) => poner(h, cierre[k]));
   poner("Causal auditada", r.causal_auditada); poner("Diagnóstico Extreme", r.diagnostico); poner("Causal Extreme", r.causal_extreme); poner("Estado Extreme", r.estado_extreme);
   poner("Gestión", r.resultado === "Realizado" ? "Realizado" : "En gestión");
