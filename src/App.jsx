@@ -8,7 +8,7 @@ import {
   UserCog, BarChart3, Settings, LogOut, Menu, Search, X, Pencil, Check,
   AlertTriangle, ChevronDown, ChevronRight, Paperclip, Filter, Download,
   Wrench, Ban, RotateCcw, Plus, ShieldAlert, CircleDot, Upload, FileDown,
-  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch,
+  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus,
 } from "lucide-react";
 import { inferirLineas } from "./lib/asignacion/lineaInfer";
 import { loadCoordinadores, saveCoordinadores, coordinadorDe, aplicarCoordinadores, sugerirAsignaciones, llaveDepto, COORDINADORES_DEFAULT } from "./lib/coordinadores";
@@ -86,6 +86,7 @@ import { ViaticosConfigPanel } from "./ViaticosPago";
 import { asigConOriginal, sinMarcaDevolucion } from "./lib/asignacion/cambioTecnico";
 import PorAsignar, { gruposPorAsignar } from "./PorAsignar";
 import { esFotoReprogramada } from "./lib/asignacion/reprogramar";
+import { motivoNoVaAPorAsignar, aPorAsignar } from "./lib/asignacion/enviarPorAsignar";
 import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import ArmadosInforme from "./ArmadosInforme";
@@ -4453,6 +4454,25 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
     setMasivo(null); setSel(new Set());
   };
 
+  // Enviar a la pestaña Por asignar (administrador y operador): quedan Pendientes y sin técnico, como los SIN ASIGNAR de Asignación.
+  const [avisoPorAsignar, setAvisoPorAsignar] = useState(null); // { ok, texto }
+  const enviarPorAsignar = async (lista) => {
+    setAvisoPorAsignar(null);
+    const van = lista.filter((s) => !motivoNoVaAPorAsignar(s));
+    const porMotivo = lista.reduce((m, s) => { const k = motivoNoVaAPorAsignar(s); if (k) m[k] = (m[k] || 0) + 1; return m; }, {});
+    const noVan = Object.entries(porMotivo).map(([k, n]) => `${n} porque ${k}`).join("; ");
+    if (!van.length) { setAvisoPorAsignar({ ok: false, texto: `No se envió nada a Por asignar: ${noVan}.` }); return; }
+    const conTecnico = van.filter((s) => s.technicianId).length;
+    if (!window.confirm(`¿Enviar ${van.length} registro(s) a Por asignar? Quedan Pendientes, sin técnico, apoyo ni orden de ruta${conTecnico ? ` (${conTecnico} tienen técnico y se les quita)` : ""}.${noVan ? `\n\nNo se envían: ${noVan}.` : ""}`)) return;
+    const ids = new Set(van.map((s) => s.id));
+    const services = db.services.map((s) => (ids.has(s.id) ? aPorAsignar(s) : s));
+    const antes = [...new Set(van.map((s) => L.techById[s.technicianId]?.name || "Sin técnico"))].join(", ");
+    const ok = await persist(addAudit({ ...db, services }, { userId: session.id, action: "Envío a Por asignar (Carga)", record: [...new Set(van.map((s) => s.servicioExterno))].join(", ").slice(0, 200), oldValue: antes.slice(0, 480), newValue: `${van.length} registros quedaron Por asignar` }));
+    if (ok === false) { setAvisoPorAsignar({ ok: false, texto: "No se pudo guardar. Vuelve a intentarlo." }); return; }
+    setSel(new Set());
+    setAvisoPorAsignar({ ok: true, texto: `${van.length} registro(s) enviados a la pestaña Por asignar.${noVan ? ` No se enviaron: ${noVan}.` : ""}` });
+  };
+
   // Anular registros (solo administrador): salen de Carga, de los reportes y de los conteos de trabajos realizados, pero NO se borran de la base de datos:
   // quedan archivados con la marca de anulado, el motivo, la fecha y quién lo hizo.
   const anularRegistros = () => {
@@ -4684,11 +4704,18 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
       )}
       {pdfError && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> {pdfError}</div>}
 
+      {avisoPorAsignar && (
+        <div className={`amg-alert amg-aviso-por-asignar ${avisoPorAsignar.ok ? "" : "danger"}`} style={{ marginBottom: 10, ...(avisoPorAsignar.ok ? { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" } : {}) }}>
+          {avisoPorAsignar.ok ? <Check size={15} /> : <AlertTriangle size={14} />} <span style={{ flex: 1 }}>{avisoPorAsignar.texto}</span>
+          <button className="amg-btn ghost" style={{ padding: 2 }} title="Cerrar aviso" onClick={() => setAvisoPorAsignar(null)}><X size={13} /></button>
+        </div>
+      )}
       {seleccionados.length > 0 && (
         <div className="amg-card" style={{ padding: "8px 12px", marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderLeft: "4px solid var(--accent)" }}>
           <b>{seleccionados.length}</b> registro(s) seleccionado(s)
           <button className="amg-btn primary" onClick={() => setMasivo("tecnico")}><Pencil size={13} /> Reasignar técnico</button>
           <button className="amg-btn primary" onClick={() => setMasivo("causal")}><Check size={13} /> Auditar causal</button>
+          {canFinalizar && <button className="amg-btn" title="Quitarles el técnico y dejarlos en la pestaña Por asignar" onClick={() => enviarPorAsignar(seleccionados)}><UserMinus size={13} /> Enviar a Por asignar</button>}
           {esAdmin && <button className="amg-btn danger" title="Solo administrador: anula los registros marcados (no se borran)" onClick={() => { setMotivoAnular(""); setAnular({ ids: seleccionados.map((s) => s.id), etiqueta: `${seleccionados.length} registros seleccionados` }); }}><Ban size={13} /> Anular</button>}
           <button className="amg-btn ghost" onClick={() => setSel(new Set())}>Quitar selección</button>
         </div>
@@ -4735,6 +4762,9 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
                   <button className="amg-btn ghost" style={{ padding: 4 }} title={s.technicianId ? "Enviar el detalle del servicio al técnico por WhatsApp" : "Sin técnico: asígnalo para enviar el WhatsApp"} disabled={!s.technicianId} onClick={() => enviarWsp(s)}><MessageCircle size={13} color={s.technicianId ? "#25a244" : undefined} /></button>
                   <button className="amg-btn ghost" style={{ padding: 4 }} title="Llamar al cliente" onClick={() => llamarCliente(s)}><Phone size={13} color="#2f5fa8" /></button>
                   {esAdmin && <button className="amg-btn ghost" style={{ padding: 4 }} title="Anular este registro (solo administrador)" onClick={() => { setMotivoAnular(""); setAnular({ ids: [s.id], etiqueta: `${s.servicioExterno} · ${s.productoExternoNombre || "-"}` }); }}><Ban size={13} color="var(--red)" /></button>}
+                  {canFinalizar && !motivoNoVaAPorAsignar(s) && (
+                    <button className="amg-btn ghost amg-a-por-asignar" style={{ padding: 4 }} title="Enviar este registro a Por asignar" onClick={() => enviarPorAsignar([s])}><UserMinus size={13} color="var(--accent)" /></button>
+                  )}
                   {canDevolver && s.estadoGestion === "En gestión" && !esFotoReprogramada(s) && (
                     <button className="amg-btn ghost" style={{ padding: 4 }} title="Devolver este registro a Asignación (Pendiente)" onClick={() => setDevolver({ ids: [s.id] })}><RotateCcw size={13} color="var(--accent)" /></button>
                   )}

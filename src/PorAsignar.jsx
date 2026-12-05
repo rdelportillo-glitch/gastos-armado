@@ -103,7 +103,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
       <div className="amg-card" style={{ padding: 16 }}>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 10 }}>
-          Servicios que quedaron como <b>SIN ASIGNAR</b> en Asignación. No son devueltos. Si no se asignan aquí durante el día, entran solos a la siguiente asignación. Con <b>Reprogramar</b> queda en Carga como SIN ASIGNAR y vuelve a Asignación en la fecha que elijas.
+          Servicios que quedaron como <b>SIN ASIGNAR</b> en Asignación o que se enviaron desde Auditoría / Edición. No son devueltos. Si no se asignan aquí durante el día, entran solos a la siguiente asignación. Con <b>Reprogramar</b> queda en Carga como SIN ASIGNAR y vuelve a Asignación en la fecha que elijas.
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}><Search size={14} /><input className="amg-input" style={{ width: 260 }} placeholder="Servicio, cliente, ciudad o producto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
