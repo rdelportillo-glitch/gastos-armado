@@ -12,6 +12,8 @@ export const fechaApp = (iso) => { const m = String(iso || "").match(/^(\d{4})-(
 const limpio = (v) => String(v ?? "").replace(/[\r\n\t]+/g, " ").replace(/;/g, ",").replace(/"/g, "'").trim();
 
 const telefonos = (texto) => numerosDeTelefono(texto).join("-") || String(texto || "").trim();
+// Cédula o NIT del cliente (columna CLIENTE de la base de Jamar, o el documento que se escribe en un particular), sin puntos ni espacios.
+const documentoDe = (s) => String((s.asig && s.asig.clienteId) || "").trim().replace(/\.0$/, "").replace(/[.,\s]/g, "");
 const unidadesDe = (s) => Math.max(1, Math.round(Number(s.quantity) || 1));
 const minutosDe = (s) => { const t = Number(s.tiempoMin) || 0; if (t > 0) return Math.round(t / unidadesDe(s)); const a = Number(s.asig && s.asig.tiempo) || 0; return a > 0 ? Math.round(a) : ""; };
 
@@ -23,6 +25,8 @@ export function serviciosParaApp({ services, technicians, fecha, pasa = () => tr
   const sinApp = new Map(), sinId = new Map();
   let sinTecnico = 0, cancelados = 0;
   const contar = (m, nombre) => m.set(nombre, (m.get(nombre) || 0) + 1);
+  // Si un producto no trae el documento, se toma el de otro registro del mismo servicio.
+  const documentos = new Map((services || []).filter((s) => s.servicioExterno && documentoDe(s)).map((s) => [String(s.servicioExterno), documentoDe(s)]));
   (services || []).forEach((s) => {
     if (!s.servicioExterno || s.date !== fecha) return;
     const a = s.asig || {};
@@ -37,6 +41,7 @@ export function serviciosParaApp({ services, technicians, fecha, pasa = () => tr
     items.push({
       s, tecnico: t, depto,
       ciudad: a.ciudad || s.ciudadExterna || "", barrio: a.barrio || "", cliente: s.clienteNombre || a.cliente || "", direccion: s.direccion || a.direccion || "",
+      cedula: documentoDe(s) || documentos.get(String(s.servicioExterno)) || "",
       telefono: telefonos(a.telefono), senas: a.senas || "", producto: s.productoExternoNombre || a.producto || "", codigo: s.productoExternoCodigo || a.codigo || "", minutos: minutosDe(s),
     });
   });
@@ -50,7 +55,7 @@ export function serviciosParaApp({ services, technicians, fecha, pasa = () => tr
 // Una fila por producto (un registro que agrupa varias unidades sale una vez por unidad).
 export function filasApp(items, fecha) {
   return items.flatMap((x) => {
-    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", "", "", "", ""].map(limpio);
+    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", x.cedula, "", "", ""].map(limpio);
     return Array.from({ length: unidadesDe(x.s) }, () => fila);
   });
 }
