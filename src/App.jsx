@@ -26,7 +26,7 @@ import ArmadosModule from "./Armados";
 import CambioTecnicoCargaModal from "./CambioTecnicoCargaModal";
 import GestionPreventivaModule from "./GestionPreventiva";
 import CierreAutomaticoCarga from "./CierreAutomaticoCarga";
-import { finalizarDiaCarga, cargarCierreAuto, guardarCierreAuto, hoyLocal } from "./lib/finalizarDia";
+import { finalizarDiaCarga, clasificarDia, activosDeCarga, faltaAuditar, cargarCierreAuto, guardarCierreAuto, hoyLocal } from "./lib/finalizarDia";
 import { useAvisosPreventiva, CampanaAvisos, EmergenteAviso, FranjaAvisos } from "./AlertasPreventiva";
 import AuditoriasCancelacion from "./AuditoriasCancelacion";
 import { useAlertasAuditoria, CampanaAuditoria, EmergenteAuditoria, FranjaAuditoria } from "./AlertasAuditoria";
@@ -4244,6 +4244,12 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
     return () => { alive = false; };
   }, []);
   const regionOf = (s) => (s.asig && s.asig.region != null ? s.asig.region : (regionInfo.plain ? (regionInfo.byDept[regionInfo.plain(s.departamentoExterno)] ?? null) : null));
+  // Días anteriores que siguen en Carga (por ejemplo, con causales de Extreme sin auditar): se avisan, porque la tabla muestra por defecto solo hoy.
+  const diasAtrasados = Object.entries(activosDeCarga(db.services).filter((s) => s.date && s.date < todayISO()).reduce((m, s) => {
+    const d = m[s.date] || (m[s.date] = { n: 0, sinAuditar: 0 });
+    d.n += 1; if (faltaAuditar(s)) d.sinAuditar += 1;
+    return m;
+  }, {})).sort(([a], [b]) => b.localeCompare(a));
   const regionLabel = (r) => (r === null || r === undefined ? "-" : `Región ${r}${regionInfo.nameOf[r] ? ` (${regionInfo.nameOf[r]})` : ""}`);
 
   // Carga solo muestra lo enviado desde Asignación y aún no finalizado: lo pendiente está en Asignación
@@ -4622,15 +4628,27 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         {canFinalizar && <button className="amg-btn" title="Pega los números de servicio que Jamar canceló, cancélalos juntos y avisa al técnico por WhatsApp" onClick={() => setCancelarOpen(true)}><Ban size={14} /> Cancelar servicios</button>}
         {canFinalizar && cierreAuto !== null && (
           <label style={{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 5, color: "var(--text-dim)", cursor: esAdmin ? "pointer" : "default" }}
-            title={`El día de Carga se finaliza solo a las 11:59 pm (lo realizado y lo cancelado pasa al histórico, lo no realizado vuelve a Pendientes). ${esAdmin ? "Puedes apagarlo aquí." : "Solo el administrador lo puede apagar."}`}>
+            title={`El día de Carga se finaliza solo a las 11:59 pm (lo realizado y lo cancelado pasa al histórico, lo no realizado vuelve a Pendientes; lo que tenga causal de Extreme sin auditar se queda en Carga). ${esAdmin ? "Puedes apagarlo aquí." : "Solo el administrador lo puede apagar."}`}>
             <input type="checkbox" disabled={!esAdmin} checked={cierreAuto} onChange={async (e) => { const v = e.target.checked; setCierreAuto(v); try { await guardarCierreAuto(v, session.id); persist(addAudit(db, { userId: session.id, action: v ? "Cierre automático de Carga: ENCENDIDO" : "Cierre automático de Carga: APAGADO", record: "carga_cierre_auto", oldValue: v ? "Apagado" : "Encendido", newValue: v ? "Encendido" : "Apagado" })); } catch (er) { setCierreAuto(!v); alert("No se pudo guardar el cambio: " + er.message); } }} /> Cierre automático 11:59 pm
           </label>
         )}
         {canDevolver && <button className="amg-btn" style={{ marginLeft: "auto" }} title="Solo administrador: devuelve a Asignación (Pendiente) lo que está En gestión de un día, para volver a asignarlo" onClick={() => setDevolver({})}><RotateCcw size={14} /> Devolver a Asignación</button>}
-        {esAdmin && <button className="amg-btn" title="Solo administrador: cierra el día: lo realizado se archiva y pasa al histórico; lo no realizado vuelve a pendientes" onClick={() => setFinalizar(true)}><Check size={14} /> Finalizar día</button>}
+        {esAdmin && <button className="amg-btn" title="Solo administrador: cierra el día: lo realizado se archiva y pasa al histórico; lo no realizado vuelve a pendientes; lo que tenga causal de Extreme sin auditar se queda en Carga" onClick={() => setFinalizar(true)}><Check size={14} /> Finalizar día</button>}
         <button className="amg-btn primary" style={esAdmin ? undefined : { marginLeft: "auto" }} onClick={() => setEditing({})}><Plus size={14} /> Agregar servicio</button>
       </div>
 
+      {diasAtrasados.length > 0 && (
+        <div className="amg-alert" data-aviso="dias-atrasados" style={{ marginBottom: 12, background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <AlertTriangle size={14} /> <b>Días anteriores sin finalizar:</b>
+          {diasAtrasados.slice(0, 6).map(([d, x]) => (
+            <button key={d} className="amg-btn" style={{ padding: "2px 8px", fontSize: 12 }} title="Ver los registros de ese día" onClick={() => { setDateFrom(d); setDateTo(d); }}>
+              {fmtDate(d)} · {x.n} registro(s){x.sinAuditar ? `, ${x.sinAuditar} sin auditar` : ""}
+            </button>
+          ))}
+          {diasAtrasados.length > 6 && <span>y {diasAtrasados.length - 6} día(s) más</span>}
+          <span style={{ fontSize: 12 }}>Audita lo que falte y {esAdmin ? "pulsa" : "pide al administrador que pulse"} «Finalizar día».</span>
+        </div>
+      )}
       {wspAviso && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> {wspAviso}</div>}
       {mapaOpen && (
         <Suspense fallback={null}>
@@ -4815,16 +4833,9 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
-  const activos = (db.services || []).filter((s) => s.servicioExterno && !s.finalizedAt && ["En gestión", "Realizado"].includes(s.estadoGestion || "Realizado"));
-  const dayRows = activos.filter((s) => s.date === day);
-  const cancelada = (s) => !!(s.asig && s.asig.cancelada);
-  // Copia repetida que se canceló (Asignación → "Cancelar los duplicados"): no es un servicio real, no se guarda en el histórico (solo se archiva en Carga).
-  const esDuplicado = (s) => cancelada(s) && /^duplicad/i.test(String((s.asig && s.asig.canceladaMotivo) || ""));
-  const realizados = dayRows.filter((s) => (s.estadoGestion || "Realizado") === "Realizado" && !cancelada(s));
-  const cancelados = dayRows.filter((s) => cancelada(s)); // cancelados (Jamar o duplicados): se archivan, no vuelven a pendientes
-  const noRealizados = dayRows.filter((s) => s.estadoGestion === "En gestión" && !cancelada(s));
+  // La misma clasificación del cierre automático: lo que tiene causal de Extreme sin auditar (retenidos) no se cierra.
+  const { activos, dayRows, retenidos, realizados, cancelados, noRealizados } = clasificarDia(db.services, day);
   const sinExtreme = noRealizados.filter((s) => !s.estadoExtreme);
-  const sinAuditar = dayRows.filter((s) => s.causalExtreme && !s.causalAuditada);
   const otrosDias = activos.filter((s) => s.date !== day);
   const prod = (list) => list.reduce((a, s) => a + (s.quantity || 1), 0);
 
@@ -4833,7 +4844,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
     try {
       // La misma función la usa el cierre automático de las 11:59 pm (lib/finalizarDia.js).
       const r = await finalizarDiaCarga({ db, day, session, persist, addAudit, regionOfService, regionLabel, coordDe });
-      if (r.ok) setDone({ realizados: r.realizados, noRealizados: r.noRealizados });
+      if (r.ok) setDone({ realizados: r.realizados, noRealizados: r.noRealizados, retenidos: r.retenidos });
       else setError("No se pudo actualizar Carga. El histórico del día ya quedó guardado; vuelve a pulsar Finalizar día (no se duplica).");
     } catch (e) { setError(`${e.message}. Si es la primera vez, falta correr el SQL del histórico (sql/18) en Supabase.`); }
     setBusy(false);
@@ -4847,7 +4858,8 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
       </>}>
       {done ? (
         <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}>
-          <Check size={15} /> Día {fmtDate(day)} finalizado. {done.realizados} registros realizados quedaron archivados en el histórico y {done.noRealizados} no realizados volvieron a pendientes.
+          <Check size={15} /> <span>Día {fmtDate(day)} finalizado. {done.realizados} registros realizados quedaron archivados en el histórico y {done.noRealizados} no realizados volvieron a pendientes.
+          {done.retenidos > 0 && <> <b>{done.retenidos}</b> sin auditar se quedaron en Carga: audítalos y vuelve a finalizar este día.</>}</span>
         </div>
       ) : (
         <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
@@ -4861,9 +4873,9 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
             {cancelados.length > 0 && <div><b>{cancelados.length}</b> registros cancelados por Jamar ({prod(cancelados)} productos) → quedan en el histórico como <i>No realizado</i> y no vuelven a Pendientes.</div>}
           </div>
           {sinExtreme.length > 0 && <div className="amg-alert" style={{ background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)" }}><AlertTriangle size={14} /> {sinExtreme.length} registro(s) no tienen resultado de Extreme: se contarán como No realizados. Carga el reporte de Extreme antes si ya lo tienes.</div>}
-          {sinAuditar.length > 0 && <div className="amg-alert" style={{ background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)" }}><AlertTriangle size={14} /> {sinAuditar.length} registro(s) tienen causal de Extreme sin auditar. Puedes finalizar igual; en el histórico quedará la causal de Extreme.</div>}
+          {retenidos.length > 0 && <div className="amg-alert" style={{ background: "rgba(217,141,52,0.12)", border: "1px solid rgba(217,141,52,0.4)" }}><AlertTriangle size={14} /> <span><b>{retenidos.length}</b> registro(s) ({prod(retenidos)} productos) tienen causal de Extreme sin auditar: <b>no se cierran</b>, se quedan en Carga. Audítalos y vuelve a pulsar Finalizar día.</span></div>}
           {otrosDias.length > 0 && <div style={{ fontSize: 12, color: "var(--text-faint)" }}>Hay además {otrosDias.length} registros activos de otras fechas; no se tocan.</div>}
-          {dayRows.length === 0 && <div style={{ color: "var(--text-faint)" }}>No hay registros activos para esa fecha.</div>}
+          {dayRows.length === 0 && <div style={{ color: "var(--text-faint)" }}>{retenidos.length ? "No hay nada por cerrar hasta auditar esas causales." : "No hay registros activos para esa fecha."}</div>}
           {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
         </div>
       )}

@@ -3,38 +3,74 @@
 import { supabase } from "./supabaseClient";
 import { CSV_CARGA_HEADERS, filasCsvCarga, ordenarComoAsignacion as ordenarCsvCarga } from "./asignacion/csvCarga";
 import { cargarValoresTv, sinCierreManual, calcularCierre } from "./asignacion/cierreColumnas";
-import { buildSnapshot, saveSnapshot, loadRegionInfo } from "./asignacion/history";
+import { buildSnapshot, saveSnapshot, fetchHistory, loadRegionInfo } from "./asignacion/history";
 import { loadCoordinadores, cfgEfectiva, coordinadorDe } from "./coordinadores";
 
 // Registros activos de Carga (los que se pueden finalizar).
 export const activosDeCarga = (services) => (services || []).filter((s) => s.servicioExterno && !s.finalizedAt && ["En gestión", "Realizado"].includes(s.estadoGestion || "Realizado"));
 
-// Qué pasa con los registros de un día al finalizarlo.
+// Trae causal de Extreme y todavía no tiene causal auditada: no se cierra hasta auditarlo (si no, quedaría en el histórico con la causal auditada vacía).
+export const faltaAuditar = (s) => !!String(s.causalExtreme || "").trim() && !String(s.causalAuditada || "").trim();
+
+// Qué pasa con los registros de un día al finalizarlo. dayRows = lo que se cierra; retenidos = lo que se queda en Carga hasta auditarlo.
 export function clasificarDia(services, day) {
   const activos = activosDeCarga(services);
-  const dayRows = activos.filter((s) => s.date === day);
+  const delDia = activos.filter((s) => s.date === day);
   const cancelada = (s) => !!(s.asig && s.asig.cancelada);
   // Copia repetida que se canceló (Asignación → "Cancelar los duplicados"): no es un servicio real, no se guarda en el histórico (solo se archiva en Carga).
   const esDuplicado = (s) => cancelada(s) && /^duplicad/i.test(String((s.asig && s.asig.canceladaMotivo) || ""));
+  const retenido = (s) => faltaAuditar(s) && !esDuplicado(s);
+  const retenidos = delDia.filter(retenido);
+  const dayRows = delDia.filter((s) => !retenido(s));
   return {
-    activos, dayRows, esDuplicado,
+    activos, dayRows, retenidos, esDuplicado,
     realizados: dayRows.filter((s) => (s.estadoGestion || "Realizado") === "Realizado" && !cancelada(s)),
     cancelados: dayRows.filter((s) => cancelada(s)), // cancelados (Jamar, preventiva o duplicados): se archivan, no vuelven a pendientes
     noRealizados: dayRows.filter((s) => s.estadoGestion === "En gestión" && !cancelada(s)),
   };
 }
 
-// Ejecuta el cierre de un día. Devuelve { ok, realizados, noRealizados, cancelados }; ok=false si no se pudo actualizar Carga (el histórico ya quedó guardado y se puede repetir sin duplicar).
-// Lanza un Error si falla antes (por ejemplo, el histórico). automatico=true lo deja anotado en la auditoría.
+// Un día se puede cerrar en varias tandas (primero lo auditado, después lo que faltaba). Con lo que ya se guardó del día (previas):
+// cada registro toma un puesto libre en el orden del CSV, dejando libres los de lo que sigue sin auditar, y no se repiten el valor de la TV
+// ni el pago de Desplazamiento, que van una sola vez por servicio.
+function filasDeLaTanda({ paraHistorico, retenidos, previas, technicians, causales, valorTvDe, regionLabelDe, coordDe }) {
+  const techById = Object.fromEntries(technicians.map((t) => [t.id, t]));
+  const cierran = new Set(paraHistorico.map((s) => s.id));
+  const todos = ordenarCsvCarga([...paraHistorico, ...retenidos], techById);
+  const ocupados = new Set(previas.filter((r) => r.csv_orden !== null && r.csv_orden !== undefined).map((r) => Number(r.csv_orden)));
+  const libres = [];
+  for (let n = 0; libres.length < todos.length; n++) if (!ocupados.has(n)) libres.push(n);
+  const puesto = new Map(todos.map((s, i) => [s.id, libres[i]]));
+  const ordenados = todos.filter((s) => cierran.has(s.id));
+  const filas = filasCsvCarga({ registros: ordenados, technicians, causales, valorTvDe, regionLabelDe, coordDe });
+  const col = (h) => CSV_CARGA_HEADERS.indexOf(h);
+  const iServ = col("SERVICIO"), iTec = col("TECNICO"), iPago = col("TIPO DE PAGO"), iTv = col("VALOR INSTALACION DE TV");
+  const esDesplazamiento = (v) => String(v || "").trim().toUpperCase() === "DESPLAZAMIENTO";
+  const guardadas = previas.filter((r) => !r.anulado && Array.isArray(r.fila_csv)).map((r) => r.fila_csv);
+  const conTv = new Set(guardadas.filter((f) => String(f[iTv] ?? "") !== "").map((f) => String(f[iServ])));
+  const conDesplazamiento = new Set(guardadas.filter((f) => esDesplazamiento(f[iPago])).map((f) => `${f[iServ]}|${f[iTec]}`));
+  return new Map(ordenados.map((s, k) => {
+    const fila = filas[k].map((v, i) => {
+      if (i === iTv && conTv.has(String(filas[k][iServ]))) return "";
+      if (i === iPago && esDesplazamiento(v) && conDesplazamiento.has(`${filas[k][iServ]}|${filas[k][iTec]}`)) return "";
+      return v;
+    });
+    return [s.id, { fila_csv: fila, csv_orden: puesto.get(s.id) }];
+  }));
+}
+
+// Ejecuta el cierre de un día. Devuelve { ok, realizados, noRealizados, cancelados, retenidos }; ok=false si no se pudo actualizar Carga (el histórico ya quedó guardado y se puede repetir sin duplicar).
+// Lo que tiene causal de Extreme sin auditar no se toca (retenidos). Lanza un Error si falla antes (por ejemplo, el histórico). automatico=true lo deja anotado en la auditoría.
 export async function finalizarDiaCarga({ db, day, session, persist, addAudit, regionOfService, regionLabel, coordDe, automatico = false }) {
-  const { dayRows, esDuplicado, realizados, cancelados, noRealizados } = clasificarDia(db.services, day);
+  const { dayRows, retenidos, esDuplicado, realizados, cancelados, noRealizados } = clasificarDia(db.services, day);
+  const resumen = { realizados: realizados.length, noRealizados: noRealizados.length, cancelados: cancelados.length, retenidos: retenidos.length };
+  if (!dayRows.length) return { ok: true, ...resumen };
   const paraHistorico = dayRows.filter((s) => !esDuplicado(s));
   const valorTvDe = await cargarValoresTv(paraHistorico);
+  const ids = new Set(dayRows.map((s) => s.id));
+  const previas = (await fetchHistory({ from: day, to: day, incluirAnulados: true })).filter((r) => !ids.has(r.service_id));
   // Se guarda también la fila completa del CSV de Carga (con su orden), para que el CSV del histórico sea igual al de Carga.
-  const techById = Object.fromEntries(db.technicians.map((t) => [t.id, t]));
-  const ordenados = ordenarCsvCarga(paraHistorico, techById);
-  const filas = filasCsvCarga({ registros: ordenados, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOfService(s)), coordDe });
-  const extra = new Map(ordenados.map((s, i) => [s.id, { fila_csv: filas[i], csv_orden: i }]));
+  const extra = filasDeLaTanda({ paraHistorico, retenidos, previas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOfService(s)), coordDe });
   // Lo que no se realizó y no se auditó vuelve a pendientes: en el histórico queda con la causal auditada PENDIENTE (en la fila y en su CSV), no vacía.
   const pendSinCausal = new Set(noRealizados.filter((s) => !s.causalAuditada).map((s) => s.id));
   const idxCausalAud = CSV_CARGA_HEADERS.indexOf("Causal auditada");
@@ -49,7 +85,6 @@ export async function finalizarDiaCarga({ db, day, session, persist, addAudit, r
       fila_csv: Array.isArray(x.fila_csv) && idxCausalAud >= 0 ? x.fila_csv.map((v, i) => (i === idxCausalAud ? "PENDIENTE" : i === idxArmado ? armado : v)) : x.fila_csv };
   }));
   const now = new Date().toISOString();
-  const ids = new Set(dayRows.map((s) => s.id));
   const services = db.services.map((s) => {
     if (!ids.has(s.id)) return s;
     // Lo realizado y lo cancelado se archiva; lo demás no realizado vuelve a pendientes.
@@ -57,8 +92,8 @@ export async function finalizarDiaCarga({ db, day, session, persist, addAudit, r
     return { ...s, estadoGestion: "Pendiente", technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoExtreme: "", causalExtreme: "", diagnostico: "", causalAuditada: "", asig: sinCierreManual(s.asig) };
   });
   const ok = await persist(addAudit({ ...db, services }, { userId: session.id, action: automatico ? "Finalización automática del día (Carga, 11:59 pm)" : "Finalización del día (Carga)", record: day, oldValue: "-",
-    newValue: `${realizados.length} realizados archivados en el histórico, ${noRealizados.length} no realizados vuelven a pendientes${cancelados.length ? `, ${cancelados.length} cancelados archivados` : ""}` }));
-  return { ok, realizados: realizados.length, noRealizados: noRealizados.length, cancelados: cancelados.length };
+    newValue: `${realizados.length} realizados archivados en el histórico, ${noRealizados.length} no realizados vuelven a pendientes${cancelados.length ? `, ${cancelados.length} cancelados archivados` : ""}${retenidos.length ? `, ${retenidos.length} sin auditar se quedan en Carga` : ""}` }));
+  return { ok, ...resumen };
 }
 
 /* ----------------------------- Cierre automático ----------------------------- */
