@@ -1024,11 +1024,11 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     if (!f.ejecucion) return setError("Elige qué pasó con la instalación.");
     if (!f.tecnicoId) return setError("Elige el técnico que hizo (o debía hacer) la instalación, o \"Sin técnico\".");
     if (realizada && (f.valorCobrado === "" || f.valorCobrado === null) && (esAdmin || Number(offer.valor_total) > 0)) return setError("Escribe el valor cobrado.");
-    // Referencia y soporte de la transferencia a Biver: obligatorios, salvo descuento por nómina o cuando no hay nada que enviar.
-    // Lo que ya estaba registrado sin ellos se puede seguir editando.
+    // El soporte de la transferencia a Biver es obligatorio, salvo descuento por nómina o cuando no hay nada que enviar. La referencia es opcional,
+    // pero si se escribe debe parecer un número de comprobante (la conciliación cruza por ella). Lo que ya estaba registrado se puede seguir editando.
     if (pideSoporte) {
       const yaSinRef = offer.ejecucion === "Realizada" && !referenciaValida(offer.comprobante_ref) && f.comprobanteRef.trim() === String(offer.comprobante_ref || "").trim();
-      if (!referenciaValida(f.comprobanteRef) && !yaSinRef) return setError("Escribe la referencia del comprobante de la transferencia: el número que aparece en él (mínimo 4 dígitos).");
+      if (f.comprobanteRef.trim() && !referenciaValida(f.comprobanteRef) && !yaSinRef) return setError("La referencia no parece un número de comprobante (mínimo 4 dígitos). Corrígela o déjala vacía.");
       if (!archivo && !offer.soporte_pago_path && offer.ejecucion !== "Realizada") return setError("Adjunta el soporte de pago: la foto o el PDF del comprobante de la transferencia.");
     }
     const nota = f.nomina && !esNomina(f.nota) ? ["Descontado por nómina", f.nota.trim()].filter(Boolean).join(". ") : f.nota.trim();
@@ -1085,7 +1085,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
               {!esAdmin && !(Number(offer.valor_total) > 0) ? <div style={{ fontSize: 11, color: "var(--red)" }}>Sin valor acordado: lo completa el administrador.</div> : null}</div>
             <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono amg-valor-biver" disabled={esTecnico} title={esTecnico ? "Valor fijo" : undefined} value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
-            <div><label className="amg-label">Referencia de la transferencia{pideSoporte ? " *" : ""}</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
+            <div><label className="amg-label">Referencia de la transferencia (opcional)</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago a Biver es siempre por transferencia: si el cliente paga en efectivo, el técnico transfiere el valor. Si un solo comprobante paga varios servicios, escribe la misma referencia y adjunta el mismo archivo en cada uno.</div>
             {!esTecnico && (
               <>
