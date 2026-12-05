@@ -1,8 +1,16 @@
 // Carga → Por asignar: servicios que en el paso 3 de Asignación quedaron como "SIN ASIGNAR". No son devueltos: siguen Pendientes.
 // Aquí se asignan durante el día; lo que no se asigne entra solo a la siguiente asignación.
 import { useState, useEffect, useMemo } from "react";
-import { Check, AlertTriangle, Download, Search } from "lucide-react";
+import { Check, AlertTriangle, Download, Search, Phone } from "lucide-react";
 import * as D from "./lib/asignacion/data";
+import { numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
+
+// Teléfonos del cliente de un grupo (de todos sus productos, sin repetir). Si el texto no trae un número reconocible, se muestra tal como viene.
+function telefonosDelGrupo(g) {
+  const texto = g.registros.map((s) => (s.asig && s.asig.telefono) || "").filter(Boolean).join(" / ");
+  const numeros = numerosDeTelefono(texto);
+  return { numeros, otro: numeros.length ? "" : ((g.registros.find((s) => s.asig && s.asig.telefono) || {}).asig || {}).telefono || "" };
+}
 
 // Servicios "por asignar" agrupados (un servicio puede traer varios productos).
 export function gruposPorAsignar(services) {
@@ -60,8 +68,8 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
     setOcupado(false);
   };
 
-  const exportar = () => ui.downloadCSV(`por_asignar_${hoy}.csv`, ["Quedó por asignar", "Servicio", "Cliente", "Dirección", "Ciudad", "Departamento", "Región que atiende", "Productos", "Minutos"],
-    filtrados.map((g) => { const r = regionDe(g); return [ui.fmtDate(g.fecha), g.servicio, g.cliente, g.direccion, g.ciudad, g.depto, r === null || r === undefined ? "" : `R${r} ${nombreRegion[r] || ""}`, g.productos.join(" | "), g.min]; }));
+  const exportar = () => ui.downloadCSV(`por_asignar_${hoy}.csv`, ["Quedó por asignar", "Servicio", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Región que atiende", "Productos", "Minutos"],
+    filtrados.map((g) => { const r = regionDe(g); const t = telefonosDelGrupo(g); return [ui.fmtDate(g.fecha), g.servicio, g.cliente, t.numeros.join(" - ") || t.otro, g.direccion, g.ciudad, g.depto, r === null || r === undefined ? "" : `R${r} ${nombreRegion[r] || ""}`, g.productos.join(" | "), g.min]; }));
 
   return (
     <div className="amg-por-asignar">
@@ -78,17 +86,22 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
         </div>
         <div style={{ overflowX: "auto" }}>
           <table className="amg-table" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Quedó</th><th>Servicio</th><th>Cliente / dirección</th><th>Ciudad</th><th>Región que atiende</th><th>Productos</th><th>Min</th><th>Asignar a</th></tr></thead>
+            <thead><tr><th>Quedó</th><th>Servicio</th><th>Cliente / dirección</th><th>Teléfonos</th><th>Ciudad</th><th>Región que atiende</th><th>Productos</th><th>Min</th><th>Asignar a</th></tr></thead>
             <tbody>
               {filtrados.map((g) => {
                 const region = regionDe(g);
                 const delaRegion = techs.filter((t) => t.reg === region);
                 const opciones = delaRegion.length ? delaRegion : techs;
+                const tel = telefonosDelGrupo(g);
                 return (
                   <tr key={g.clave}>
                     <td className="amg-mono">{ui.fmtDate(g.fecha)}{g.fecha < hoy && <div style={{ marginTop: 2 }}><ui.Badge text="De un día anterior" color="amber" /></div>}</td>
                     <td className="amg-mono">{g.servicio}</td>
                     <td>{g.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.direccion}</div></td>
+                    <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>
+                      {tel.numeros.map((n) => <div key={n}><a href={urlLlamada(n)} title="Llamar" style={{ color: "var(--accent)", display: "inline-flex", gap: 3, alignItems: "center" }}><Phone size={11} /> {n}</a></div>)}
+                      {!tel.numeros.length && (tel.otro || "-")}
+                    </td>
                     <td>{g.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.depto}</div></td>
                     <td>{region === null || region === undefined ? "—" : `R${region} · ${nombreRegion[region] || ""}`}</td>
                     <td style={{ minWidth: 200, maxWidth: 300, whiteSpace: "normal" }}>{g.productos.join(" · ")}</td>
@@ -103,7 +116,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
                   </tr>
                 );
               })}
-              {filtrados.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios por asignar.</td></tr>}
+              {filtrados.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios por asignar.</td></tr>}
             </tbody>
           </table>
         </div>
