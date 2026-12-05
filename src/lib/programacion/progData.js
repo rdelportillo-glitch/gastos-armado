@@ -88,7 +88,8 @@ export function listasGeo(masters) {
 // Número de servicio con el que la orden entra a Asignación: el que escribe el usuario (el de Jamar / Extreme); si no hay, el de la orden (PS-...).
 export const servicioDe = (o) => String(o.service_number || "").trim() || o.order_no;
 // Servicios de Asignación que pertenecen a la orden (por su id, o por el número en las órdenes antiguas).
-export const esDeOrden = (s, o) => !!s.asig && (s.asig.ordenId ? s.asig.ordenId === o.id : s.servicioExterno === o.order_no || s.servicioExterno === servicioDe(o));
+// La "foto" que deja en Carga una reprogramación no cuenta como servicio de la orden: no se actualiza ni se cancela con ella.
+export const esDeOrden = (s, o) => !!s.asig && !s.asig.reprogramado && (s.asig.ordenId ? s.asig.ordenId === o.id : s.servicioExterno === o.order_no || s.servicioExterno === servicioDe(o));
 
 const esCritica = (tipo) => E.deaccent(E.U(tipo)).includes("RUTA CRITICA");
 // Empresa de una orden: si el tipo de solicitud es IGS o IKEA, esa es la empresa; si no, la que trae la orden y, sin dato, JAMAR.

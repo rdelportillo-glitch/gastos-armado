@@ -1,8 +1,10 @@
 // Carga → Por asignar: servicios que en el paso 3 de Asignación quedaron como "SIN ASIGNAR". No son devueltos: siguen Pendientes.
-// Aquí se asignan durante el día; lo que no se asigne entra solo a la siguiente asignación.
+// Aquí se asignan durante el día; lo que no se asigne entra solo a la siguiente asignación. También se pueden reprogramar a otra fecha (lib/asignacion/reprogramar.js).
 import { useState, useEffect, useMemo } from "react";
-import { Check, AlertTriangle, Download, Search, Phone } from "lucide-react";
+import { Check, AlertTriangle, Download, Search, Phone, CalendarClock } from "lucide-react";
 import * as D from "./lib/asignacion/data";
+import { reprogramar } from "./lib/asignacion/reprogramar";
+import { hoyLocal, sumarDias } from "./lib/finalizarDia";
 import { numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 
 // Teléfonos del cliente de un grupo (de todos sus productos, sin repetir). Si el texto no trae un número reconocible, se muestra tal como viene.
@@ -31,6 +33,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
   const [msg, setMsg] = useState("");
   const [q, setQ] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [repro, setRepro] = useState(null); // { g, dia (con el que queda en Carga), fecha (nueva) }
   useEffect(() => { D.loadMasters().then(setMasters).catch((e) => setError(`No se pudieron cargar los maestros: ${e.message}`)); }, []);
 
   const techs = useMemo(() => (masters ? D.engineTechs(db.technicians, {}, masters.abbreviations, masters).sort((a, b) => a.n.localeCompare(b.n, "es")) : []), [db.technicians, masters]);
@@ -68,6 +71,29 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
     setOcupado(false);
   };
 
+  // Reprogramar: queda en Carga (de hoy, o de la fecha que se estaba asignando) como SIN ASIGNAR y el registro pasa a Asignación en la fecha nueva.
+  const abrirRepro = (g) => {
+    const dia = g.fecha >= hoyLocal() ? g.fecha : hoyLocal();
+    let fecha = sumarDias(dia, 1);
+    if (new Date(`${fecha}T12:00:00`).getDay() === 0) fecha = sumarDias(fecha, 1);
+    setError(""); setMsg(""); setRepro({ g, dia, fecha });
+  };
+  const confirmarRepro = async () => {
+    const { g, dia, fecha } = repro;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha <= dia) { setError(`Elige una fecha posterior al ${ui.fmtDate(dia)}.`); return; }
+    // Se leen de nuevo: otra persona pudo asignarlo mientras la ventana estaba abierta.
+    const ids = new Set(g.registros.map((s) => s.id));
+    const vigentes = (db.services || []).filter((s) => ids.has(s.id) && D.esPorAsignar(s));
+    if (!vigentes.length) { setRepro(null); setError(`El servicio ${g.servicio} ya no está por asignar.`); return; }
+    setOcupado(true); setError("");
+    const { fotos, movidos } = reprogramar({ registros: vigentes, dia, nuevaFecha: fecha, userId: session.id, nuevoId: () => crypto.randomUUID() });
+    const services = [...fotos, ...db.services.map((s) => movidos.get(s.id) || s)];
+    const ok = await persist(addAudit({ ...db, services }, { userId: session.id, action: "Reprogramación desde Por asignar (Carga)", record: String(g.servicio), oldValue: `Por asignar del ${g.fecha}`, newValue: `En Carga del ${dia} como SIN ASIGNAR y pendiente en Asignación para el ${fecha} (${vigentes.length} registros)` }));
+    if (ok === false) setError("No se pudo guardar. Vuelve a intentarlo.");
+    else { setRepro(null); setMsg(`Servicio ${g.servicio} reprogramado: quedó en Carga del ${ui.fmtDate(dia)} como SIN ASIGNAR y pendiente en Asignación para el ${ui.fmtDate(fecha)}.`); }
+    setOcupado(false);
+  };
+
   const exportar = () => ui.downloadCSV(`por_asignar_${hoy}.csv`, ["Quedó por asignar", "Servicio", "Cliente", "Teléfonos", "Dirección", "Ciudad", "Departamento", "Región que atiende", "Productos", "Minutos"],
     filtrados.map((g) => { const r = regionDe(g); const t = telefonosDelGrupo(g); return [ui.fmtDate(g.fecha), g.servicio, g.cliente, t.numeros.join(" - ") || t.otro, g.direccion, g.ciudad, g.depto, r === null || r === undefined ? "" : `R${r} ${nombreRegion[r] || ""}`, g.productos.join(" | "), g.min]; }));
 
@@ -77,7 +103,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
       <div className="amg-card" style={{ padding: 16 }}>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 10 }}>
-          Servicios que quedaron como <b>SIN ASIGNAR</b> en Asignación. No son devueltos. Si no se asignan aquí durante el día, entran solos a la siguiente asignación.
+          Servicios que quedaron como <b>SIN ASIGNAR</b> en Asignación. No son devueltos. Si no se asignan aquí durante el día, entran solos a la siguiente asignación. Con <b>Reprogramar</b> queda en Carga como SIN ASIGNAR y vuelve a Asignación en la fecha que elijas.
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}><Search size={14} /><input className="amg-input" style={{ width: 260 }} placeholder="Servicio, cliente, ciudad o producto" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -86,7 +112,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
         </div>
         <div style={{ overflowX: "auto" }}>
           <table className="amg-table" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Quedó</th><th>Servicio</th><th>Cliente / dirección</th><th>Teléfonos</th><th>Ciudad</th><th>Región que atiende</th><th>Productos</th><th>Min</th><th>Asignar a</th></tr></thead>
+            <thead><tr><th>Quedó</th><th>Servicio</th><th>Cliente / dirección</th><th>Teléfonos</th><th>Ciudad</th><th>Región que atiende</th><th>Productos</th><th>Min</th><th>Asignar a</th><th /></tr></thead>
             <tbody>
               {filtrados.map((g) => {
                 const region = regionDe(g);
@@ -113,14 +139,31 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
                       </select>
                       {masters && !delaRegion.length && <div style={{ fontSize: 11, color: "var(--red)" }}>No hay técnicos de esa región: se muestran todos.</div>}
                     </td>
+                    <td><button className="amg-btn amg-por-asignar-repro" style={{ padding: "3px 8px", fontSize: 11.5, whiteSpace: "nowrap" }} disabled={!canEdit || ocupado} title="Pasarlo a otra fecha" onClick={() => abrirRepro(g)}><CalendarClock size={12} /> Reprogramar</button></td>
                   </tr>
                 );
               })}
-              {filtrados.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios por asignar.</td></tr>}
+              {filtrados.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios por asignar.</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
+      {repro && (
+        <ui.Modal title={`Reprogramar el servicio ${repro.g.servicio}`} width={520} onClose={ocupado ? () => {} : () => setRepro(null)}
+          footer={<><button className="amg-btn" disabled={ocupado} onClick={() => setRepro(null)}>Cancelar</button><button className="amg-btn primary amg-repro-confirmar" disabled={ocupado || !repro.fecha || repro.fecha <= repro.dia} onClick={confirmarRepro}><Check size={14} /> {ocupado ? "Reprogramando..." : "Reprogramar"}</button></>}>
+          <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
+            <div style={{ marginBottom: 10 }}><b>{repro.g.cliente || "-"}</b> · {repro.g.ciudad} · {repro.g.registros.length} producto(s): {repro.g.productos.join(" · ")}</div>
+            <label className="amg-label">Nueva fecha</label>
+            <input type="date" className="amg-input amg-repro-fecha" style={{ width: 170 }} min={sumarDias(repro.dia, 1)} value={repro.fecha} onChange={(e) => setRepro({ ...repro, fecha: e.target.value })} />
+            <div className="amg-card" style={{ padding: 12, marginTop: 12 }}>
+              <div>En <b>Carga del {ui.fmtDate(repro.dia)}</b> queda como <b>SIN ASIGNAR</b> (No realizado). Al finalizar el día pasa al histórico y no vuelve a Pendientes.</div>
+              <div>En <b>Asignación</b> queda Pendiente{repro.fecha > repro.dia ? <> para el <b>{ui.fmtDate(repro.fecha)}</b></> : null}; no aparece antes de esa fecha.</div>
+            </div>
+            {repro.fecha && repro.fecha <= repro.dia && <div className="amg-alert danger" style={{ marginTop: 8 }}><AlertTriangle size={14} /> Elige una fecha posterior al {ui.fmtDate(repro.dia)}.</div>}
+            {error && <div className="amg-alert danger" style={{ marginTop: 8 }}><AlertTriangle size={14} /> {error}</div>}
+          </div>
+        </ui.Modal>
+      )}
     </div>
   );
 }
