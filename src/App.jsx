@@ -4327,7 +4327,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
       const extras = data.productosExtra || [];
       if (extras.length) {
         const base = next.services.find((s) => s.id === data.id);
-        const PROPIOS = ["producto", "codigo", "tiempo", "tiempoArmado", "tiempoFuente", "linea", "sublinea", "complejidad", "empotrable", "personas", "perfil", "km", "tipoArmado", "unidad", "unidades", "notas", "solucion", "primerPiso", "cancelada", "anulada", "devueltoFecha", "motivoDevolucion"];
+        const PROPIOS = ["producto", "codigo", "tiempo", "tiempoArmado", "tiempoFuente", "linea", "sublinea", "complejidad", "empotrable", "personas", "perfil", "km", "tipoArmado", "unidad", "unidades", "notas", "solucion", "primerPiso", "cancelada", "anulada", "devueltoFecha", "motivoDevolucion", "sinAsignarCierre"];
         const asigBase = Object.fromEntries(Object.entries(base.asig || {}).filter(([k]) => !PROPIOS.includes(k)));
         const nuevos = [];
         extras.forEach((l) => {
@@ -4867,7 +4867,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
   const [error, setError] = useState("");
   const [done, setDone] = useState(null);
   // La misma clasificación del cierre automático: lo que tiene causal de Extreme sin auditar (retenidos) no se cierra.
-  const { activos, dayRows, retenidos, realizados, cancelados, noRealizados, reprogramados } = clasificarDia(db.services, day);
+  const { activos, dayRows, retenidos, realizados, cancelados, noRealizados, reprogramados, sinAsignar } = clasificarDia(db.services, day);
   const sinExtreme = noRealizados.filter((s) => !s.estadoExtreme);
   const otrosDias = activos.filter((s) => s.date !== day);
   const prod = (list) => list.reduce((a, s) => a + (s.quantity || 1), 0);
@@ -4877,7 +4877,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
     try {
       // La misma función la usa el cierre automático de las 11:59 pm (lib/finalizarDia.js).
       const r = await finalizarDiaCarga({ db, day, session, persist, addAudit, regionOfService, regionLabel, coordDe });
-      if (r.ok) setDone({ realizados: r.realizados, noRealizados: r.noRealizados, retenidos: r.retenidos });
+      if (r.ok) setDone({ realizados: r.realizados, noRealizados: r.noRealizados, retenidos: r.retenidos, sinAsignar: r.sinAsignar });
       else setError("No se pudo actualizar Carga. El histórico del día ya quedó guardado; vuelve a pulsar Finalizar día (no se duplica).");
     } catch (e) { setError(`${e.message}. Si es la primera vez, falta correr el SQL del histórico (sql/18) en Supabase.`); }
     setBusy(false);
@@ -4892,6 +4892,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
       {done ? (
         <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}>
           <Check size={15} /> <span>Día {fmtDate(day)} finalizado. {done.realizados} registros realizados quedaron archivados en el histórico y {done.noRealizados} no realizados volvieron a pendientes.
+          {done.sinAsignar > 0 && <> <b>{done.sinAsignar}</b> quedaron como SIN ASIGNAR y entran a la próxima asignación.</>}
           {done.retenidos > 0 && <> <b>{done.retenidos}</b> sin auditar se quedaron en Carga: audítalos y vuelve a finalizar este día.</>}</span>
         </div>
       ) : (
@@ -4903,6 +4904,7 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
           <div className="amg-card" style={{ padding: 12, marginBottom: 12 }}>
             <div><b>{realizados.length}</b> registros realizados ({prod(realizados)} productos) → se archivan en el histórico y salen de Carga.</div>
             <div><b>{noRealizados.length}</b> registros sin realizar ({prod(noRealizados)} productos) → quedan en el histórico como <i>No realizado</i> y vuelven a Pendientes para reasignarse.</div>
+            {sinAsignar.length > 0 && <div className="amg-cierre-sin-asignar"><b>{sinAsignar.length}</b> registros que siguen en Por asignar ({prod(sinAsignar)} productos) → quedan en el histórico como <i>No realizado</i> con causal auditada <b>SIN ASIGNAR</b> y entran a la próxima asignación.</div>}
             {reprogramados.length > 0 && <div><b>{reprogramados.length}</b> registros reprogramados ({prod(reprogramados)} productos) → quedan en el histórico como <i>No realizado</i>; ya están pendientes en su fecha nueva.</div>}
             {cancelados.length > 0 && <div><b>{cancelados.length}</b> registros cancelados por Jamar ({prod(cancelados)} productos) → quedan en el histórico como <i>No realizado</i> y no vuelven a Pendientes.</div>}
           </div>

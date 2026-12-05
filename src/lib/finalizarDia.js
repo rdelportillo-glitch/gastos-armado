@@ -5,10 +5,18 @@ import { CSV_CARGA_HEADERS, filasCsvCarga, ordenarComoAsignacion as ordenarCsvCa
 import { cargarValoresTv, sinCierreManual, calcularCierre } from "./asignacion/cierreColumnas";
 import { buildSnapshot, saveSnapshot, fetchHistory, loadRegionInfo } from "./asignacion/history";
 import { loadCoordinadores, cfgEfectiva, coordinadorDe } from "./coordinadores";
-import { esFotoReprogramada } from "./asignacion/reprogramar";
+import { esFotoReprogramada, SIN_ASIGNAR_CAUSAL } from "./asignacion/reprogramar";
+import { esPorAsignar } from "./asignacion/data";
 
 // Registros activos de Carga (los que se pueden finalizar).
 export const activosDeCarga = (services) => (services || []).filter((s) => s.servicioExterno && !s.finalizedAt && ["En gestión", "Realizado"].includes(s.estadoGestion || "Realizado"));
+
+// Registros que siguen en Carga → Por asignar (Pendientes, sin técnico): al cerrar su día quedan en el histórico como SIN ASIGNAR.
+export const sinAsignarDeCarga = (services) => (services || []).filter((s) => s.servicioExterno && !s.finalizedAt && esPorAsignar(s));
+
+// Cómo se guarda en el histórico lo que se quedó sin asignar: igual que el SIN ASIGNAR que deja una reprogramación.
+const comoSinAsignar = (s) => ({ ...s, estadoGestion: "En gestión", technicianId: null, tecnico2Nombre: SIN_ASIGNAR_CAUSAL, tecnico3Nombre: "", rutaOrden: null,
+  estadoExtreme: "No realizado", causalExtreme: "", causalAuditada: SIN_ASIGNAR_CAUSAL, diagnostico: "Quedó sin asignar al cierre del día" });
 
 // Trae causal de Extreme y todavía no tiene causal auditada: no se cierra hasta auditarlo (si no, quedaría en el histórico con la causal auditada vacía).
 export const faltaAuditar = (s) => !!String(s.causalExtreme || "").trim() && !String(s.causalAuditada || "").trim();
@@ -22,11 +30,12 @@ export function clasificarDia(services, day) {
   const esDuplicado = (s) => cancelada(s) && /^duplicad/i.test(String((s.asig && s.asig.canceladaMotivo) || ""));
   const retenido = (s) => faltaAuditar(s) && !esDuplicado(s);
   const retenidos = delDia.filter(retenido);
-  const dayRows = delDia.filter((s) => !retenido(s));
+  const sinAsignar = sinAsignarDeCarga(services).filter((s) => s.date === day);
+  const dayRows = [...delDia.filter((s) => !retenido(s)), ...sinAsignar];
   // La "foto" de un servicio reprogramado desde Por asignar: se archiva como No realizado; el servicio ya está pendiente en su fecha nueva.
   const reprogramados = dayRows.filter((s) => esFotoReprogramada(s) && !cancelada(s));
   return {
-    activos, dayRows, retenidos, esDuplicado, reprogramados,
+    activos, dayRows, retenidos, esDuplicado, reprogramados, sinAsignar,
     realizados: dayRows.filter((s) => (s.estadoGestion || "Realizado") === "Realizado" && !cancelada(s)),
     cancelados: dayRows.filter((s) => cancelada(s)), // cancelados (Jamar, preventiva o duplicados): se archivan, no vuelven a pendientes
     noRealizados: dayRows.filter((s) => s.estadoGestion === "En gestión" && !cancelada(s) && !esFotoReprogramada(s)),
@@ -67,10 +76,11 @@ function filasDeLaTanda({ paraHistorico, retenidos, previas, technicians, causal
 // Ejecuta el cierre de un día. Devuelve { ok, realizados, noRealizados, cancelados, retenidos }; ok=false si no se pudo actualizar Carga (el histórico ya quedó guardado y se puede repetir sin duplicar).
 // Lo que tiene causal de Extreme sin auditar no se toca (retenidos). Lanza un Error si falla antes (por ejemplo, el histórico). automatico=true lo deja anotado en la auditoría.
 export async function finalizarDiaCarga({ db, day, session, persist, addAudit, regionOfService, regionLabel, coordDe, automatico = false }) {
-  const { dayRows, retenidos, esDuplicado, realizados, cancelados, noRealizados, reprogramados } = clasificarDia(db.services, day);
-  const resumen = { realizados: realizados.length, noRealizados: noRealizados.length, cancelados: cancelados.length, retenidos: retenidos.length, reprogramados: reprogramados.length };
+  const { dayRows, retenidos, esDuplicado, realizados, cancelados, noRealizados, reprogramados, sinAsignar } = clasificarDia(db.services, day);
+  const resumen = { realizados: realizados.length, noRealizados: noRealizados.length, cancelados: cancelados.length, retenidos: retenidos.length, reprogramados: reprogramados.length, sinAsignar: sinAsignar.length };
   if (!dayRows.length) return { ok: true, ...resumen };
-  const paraHistorico = dayRows.filter((s) => !esDuplicado(s));
+  const idsSinAsignar = new Set(sinAsignar.map((s) => s.id));
+  const paraHistorico = dayRows.filter((s) => !esDuplicado(s)).map((s) => (idsSinAsignar.has(s.id) ? comoSinAsignar(s) : s));
   const ids = new Set(dayRows.map((s) => s.id));
   const previas = (await fetchHistory({ from: day, to: day, incluirAnulados: true })).filter((r) => !ids.has(r.service_id));
   const valorTvDe = sinTvYaGuardada(await cargarValoresTv(paraHistorico), previas);
@@ -92,12 +102,14 @@ export async function finalizarDiaCarga({ db, day, session, persist, addAudit, r
   const now = new Date().toISOString();
   const services = db.services.map((s) => {
     if (!ids.has(s.id)) return s;
+    // Lo que seguía en Por asignar sale de esa pestaña y queda Pendiente para la próxima asignación.
+    if (idsSinAsignar.has(s.id)) { const { porAsignar, ...asig } = s.asig; return { ...s, asig: { ...sinCierreManual(asig), sinAsignarCierre: day } }; }
     // Lo realizado, lo cancelado y lo reprogramado se archiva; lo demás no realizado vuelve a pendientes.
     if ((s.estadoGestion || "Realizado") === "Realizado" || (s.asig && s.asig.cancelada) || esFotoReprogramada(s)) return { ...s, finalizedAt: now, finalizedBy: session.id };
     return { ...s, estadoGestion: "Pendiente", technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoExtreme: "", causalExtreme: "", diagnostico: "", causalAuditada: "", asig: sinCierreManual(s.asig) };
   });
   const ok = await persist(addAudit({ ...db, services }, { userId: session.id, action: automatico ? "Finalización automática del día (Carga, 11:59 pm)" : "Finalización del día (Carga)", record: day, oldValue: "-",
-    newValue: `${realizados.length} realizados archivados en el histórico, ${noRealizados.length} no realizados vuelven a pendientes${cancelados.length ? `, ${cancelados.length} cancelados archivados` : ""}${reprogramados.length ? `, ${reprogramados.length} reprogramados archivados` : ""}${retenidos.length ? `, ${retenidos.length} sin auditar se quedan en Carga` : ""}` }));
+    newValue: `${realizados.length} realizados archivados en el histórico, ${noRealizados.length} no realizados vuelven a pendientes${cancelados.length ? `, ${cancelados.length} cancelados archivados` : ""}${reprogramados.length ? `, ${reprogramados.length} reprogramados archivados` : ""}${sinAsignar.length ? `, ${sinAsignar.length} sin asignar vuelven a pendientes` : ""}${retenidos.length ? `, ${retenidos.length} sin auditar se quedan en Carga` : ""}` }));
   return { ok, ...resumen };
 }
 
@@ -116,7 +128,7 @@ export function diasPorCerrar(services, ahora = new Date()) {
   const hoy = hoyLocal(ahora);
   const pasoLaHora = ahora.getHours() > HORA_CIERRE.h || (ahora.getHours() === HORA_CIERRE.h && ahora.getMinutes() >= HORA_CIERRE.m);
   const desde = sumarDias(hoy, -DIAS_RECUPERABLES);
-  const dias = new Set(activosDeCarga(services).map((s) => s.date).filter((d) => d && d >= desde && (d < hoy || (d === hoy && pasoLaHora))));
+  const dias = new Set([...activosDeCarga(services), ...sinAsignarDeCarga(services)].map((s) => s.date).filter((d) => d && d >= desde && (d < hoy || (d === hoy && pasoLaHora))));
   return [...dias].sort();
 }
 
