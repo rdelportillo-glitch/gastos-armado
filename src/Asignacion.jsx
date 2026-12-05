@@ -420,7 +420,7 @@ function StepCarga({ db, persist, addAudit, session, ui, canEdit, isAdmin, maste
       const o = s.asig && s.asig.origen;
       if (!s.asig || s.asig.cancelada || s.asig.armadoAlmacen || excluidos.has(s.asig.solicitudId) || excluidos.has(s.asig.ordenId) || s.estadoGestion !== "Pendiente" || (o !== "Programación" && o !== "Almacén")) return;
       if ((o === "Almacén") !== (modo === "almacen")) return;
-      const destino = s.date > fecha ? fut : modo !== "almacen" && !D.esPorAsignar(s) && desde && s.date < desde ? antiguos : null;
+      const destino = s.date > fecha ? fut : modo !== "almacen" && !D.entraSiempre(s) && desde && s.date < desde ? antiguos : null;
       if (!destino) return;
       const e = destino.get(s.date) || { fecha: s.date, servicios: new Set(), porOrigen: {} };
       if (!e.servicios.has(s.servicioExterno)) { e.servicios.add(s.servicioExterno); e.porOrigen[o] = (e.porOrigen[o] || 0) + 1; }

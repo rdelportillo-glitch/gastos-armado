@@ -250,13 +250,17 @@ export function existingForUnit(list, unidad) {
   return null;
 }
 
+// Entran a la siguiente asignación sin importar "Pendientes desde": lo que está en Por asignar y lo que seguía allí cuando se cerró el día
+// (sinAsignarCierre = ese día; deja de valer en cuanto el registro cambia de fecha).
+export const entraSiempre = (s) => esPorAsignar(s) || !!(s && s.asig && s.asig.sinAsignarCierre && s.asig.sinAsignarCierre === s.date);
+
 // Servicios pendientes (o ya asignados del mismo día, si se pide) que entran a la asignación de la fecha D.
 // modo "servicios" (a domicilio) o "almacen" (armados en almacén, que se asignan aparte y no se limitan por "Pendientes desde").
 export function poolServices(services, { fecha, desde, incluirAsignados, modo = "servicios" }) {
   // `cancelada`: servicio de una orden de Programación o de un armado en almacén que se canceló / retiró.
   // `armadoAlmacen`: unidad de un armado en almacén que ya se armó (la solicitud "baja" de Asignación).
   return (services || []).filter((s) => s.asig && !s.asig.cancelada && !s.asig.armadoAlmacen && esArmadoEnAlmacen(s) === (modo === "almacen") && (
-    (s.estadoGestion === "Pendiente" && s.date <= fecha && (modo === "almacen" || esPorAsignar(s) || !desde || s.date >= desde)) ||
+    (s.estadoGestion === "Pendiente" && s.date <= fecha && (modo === "almacen" || entraSiempre(s) || !desde || s.date >= desde)) ||
     (incluirAsignados && s.estadoGestion === "En gestión" && s.date === fecha)
   ));
 }
@@ -327,7 +331,7 @@ export function applyPlanToServices(services, plan, techs, fecha) {
     // Se guarda la región con la que se trabajó y se quita la marca "por asignar" anterior (se vuelve a poner si sigue sin asignar).
     let s = original;
     if (s.asig) {
-      const { porAsignar: marca, ...asig } = s.asig;
+      const { porAsignar: marca, sinAsignarCierre, ...asig } = s.asig;
       const reg = regiones.get(s.id);
       s = { ...s, asig: { ...asig, ...(reg && (reg.region !== asig.region || reg.regionManual) ? reg : {}) } };
     }
