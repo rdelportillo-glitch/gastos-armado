@@ -7,6 +7,19 @@ const plano = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").re
 export const esTecnicoCampo = (t) => (t.category || "Técnico de campo") !== "Administrativo" && /junior|senior/i.test(t.type || "");
 export const perfilDe = (t) => (/senior/i.test(t.type || "") ? "Maestro" : "Aprendiz");
 
+// Total de técnicos por departamento (activos + inactivos, sin retirados: la columna "Total" de Capacidad instalada) y los minutos de todos ellos.
+// nombreDepto normaliza el nombre. Devuelve Map clave plana → { key, nombre, n, cap }.
+export function totalTecnicosPorDepto(technicians, nombreDepto = (d) => d) {
+  const m = new Map();
+  (technicians || []).filter(esTecnicoCampo).filter((t) => (t.status || "Activo") !== "Retirado").forEach((t) => {
+    const nombre = t.department ? nombreDepto(t.department) : "Sin departamento", k = plano(nombre);
+    const g = m.get(k) || { key: k, nombre, n: 0, cap: 0 };
+    g.n += 1; g.cap += Number(t.capacityMinutes) || 0;
+    m.set(k, g);
+  });
+  return m;
+}
+
 // technicians: Personal · engine: Map id → técnico en formato del motor (D.engineTechs: estado, nov, cap, capEff) · opciones: { incluirRetirados, perfil, coordDe(depto), regionDe(depto) }
 export function calcularCapacidad({ technicians, engine, incluirRetirados = false, perfil = "", coordDe = () => "", regionDe = () => null }) {
   const m = new Map();

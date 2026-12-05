@@ -5,6 +5,7 @@ import { nombreDepartamento } from "./lib/informeJamar";
 import { sumarDias } from "./lib/cierreExtreme";
 import { hoyLocal } from "./lib/finalizarDia";
 import * as D from "./lib/dimensionamiento";
+import { totalTecnicosPorDepto } from "./lib/capacidad";
 
 /* ============================================================================
    DIMENSIONAMIENTO (Reportes)
@@ -77,6 +78,13 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
       .sort((a, b) => String(b.day).localeCompare(String(a.day)) || a.depto.localeCompare(b.depto, "es") || String(a.servicio).localeCompare(String(b.servicio)));
   }, [registros, busca, cancelados, depto]);
   useEffect(() => { setPagina(0); }, [busca, registros, tab, depto, cancelados]);
+  // Total de técnicos de Personal (activos + inactivos) y sus minutos, por departamento: la plantilla de hoy, no cambia con el rango.
+  const personal = useMemo(() => totalTecnicosPorDepto(db.technicians, nombreDepartamento), [db.technicians]);
+  const personalDe = (key) => personal.get(key) || { n: 0, cap: 0 };
+  // Departamentos con técnicos pero sin carga ni técnicos solicitados: se muestran para que el total cuadre con Capacidad instalada.
+  const soloPersonal = useMemo(() => (todos && !depto ? [...personal.values()].filter((p) => !todos.some((d) => d.key === p.key)).sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es")) : []), [personal, todos, depto]);
+  const totPersonal = [...deptos.map((d) => personalDe(d.key)), ...soloPersonal].reduce((a, p) => ({ n: a.n + p.n, cap: a.cap + p.cap }), { n: 0, cap: 0 });
+  const dec = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
   const diasLista = useMemo(() => [...new Set(deptos.flatMap((d) => d.dias.map((x) => x.day)))].sort().reverse(), [deptos]);
 
   const guardar = async () => {
@@ -86,11 +94,11 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
   };
   const alternar = (k) => setAbiertos((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
-  const exportarDeptos = () => ui.downloadCSV(`dimensionamiento_departamentos_${from}_${to}.csv`, ["Departamento", "Ciudad", "Técnicos solicitados", "Capacidad solicitada (min)", "Tiempo Jamar total (min)", "Días con carga", "Promedio diario (min)", "Técnicos necesarios (promedio)", "Técnicos necesarios día pico", "Día pico", "Solicitados menos necesarios", "% de la capacidad solicitada", "Días con más carga", "Días con menos carga", "Alerta"],
-    deptos.flatMap((d) => [
-      [d.nombre, "TOTAL", String(d.solicitados).replace(".", ","), d.capacidad, Math.round(d.total), d.dias.length, String(d.promMin).replace(".", ","), String(d.necesarios).replace(".", ","), d.picoNecesarios, fechaCorta(d.picoDia), String(d.diferencia).replace(".", ","), d.uso === null ? "" : Math.round(d.uso), d.diasMas, d.diasMenos, d.estado],
-      ...d.ciudades.map((c) => [d.nombre, c.nombre, "", "", Math.round(c.min), c.dias, String(c.promMin).replace(".", ","), String(c.necesarios).replace(".", ","), "", "", "", "", "", "", ""]),
-    ]));
+  const exportarDeptos = () => ui.downloadCSV(`dimensionamiento_departamentos_${from}_${to}.csv`, ["Departamento", "Ciudad", "Técnicos solicitados", "Capacidad solicitada (min)", "Total técnicos", "Capacidad total técnicos (min)", "Técnicos según capacidad", "Tiempo Jamar total (min)", "Días con carga", "Promedio diario (min)", "Técnicos necesarios (promedio)", "Técnicos necesarios día pico", "Día pico", "Solicitados menos necesarios", "% de la capacidad solicitada", "Días con más carga", "Días con menos carga", "Alerta"],
+    [...deptos.flatMap((d) => [
+      [d.nombre, "TOTAL", String(d.solicitados).replace(".", ","), d.capacidad, personalDe(d.key).n, personalDe(d.key).cap, dec(personalDe(d.key).cap / jornada), Math.round(d.total), d.dias.length, String(d.promMin).replace(".", ","), String(d.necesarios).replace(".", ","), d.picoNecesarios, fechaCorta(d.picoDia), String(d.diferencia).replace(".", ","), d.uso === null ? "" : Math.round(d.uso), d.diasMas, d.diasMenos, d.estado],
+      ...d.ciudades.map((c) => [d.nombre, c.nombre, "", "", "", "", "", Math.round(c.min), c.dias, String(c.promMin).replace(".", ","), String(c.necesarios).replace(".", ","), "", "", "", "", "", "", ""]),
+    ]), ...soloPersonal.map((p) => [p.nombre, "TOTAL", "", "", p.n, p.cap, dec(p.cap / jornada), "", "", "", "", "", "", "", "", "", "", ""])]);
   const exportarDias = () => ui.downloadCSV(`dimensionamiento_por_dia_${from}_${to}.csv`, ["Fecha", "Departamento", "Técnicos solicitados (del mes)", "Tiempo Jamar (min)", "Técnicos necesarios", "Solicitados menos necesarios", "Alerta"],
     deptos.flatMap((d) => d.dias.map((x) => [fechaCorta(x.day), d.nombre, x.solicitados, Math.round(x.min), String(x.necesarios).replace(".", ","), String(Math.round((x.solicitados - x.necesarios) * 10) / 10).replace(".", ","), x.estado])).sort((a, b) => String(b[0]).localeCompare(String(a[0]))));
   const exportarDetalle = () => ui.downloadCSV(`dimensionamiento_detalle_${from}_${to}.csv`, ["Fecha", "Servicio", "Departamento", "Ciudad", "Producto", "Tiempo Jamar (min)", "Tiempo usado (min)", "Origen", "Cancelado"],
@@ -144,26 +152,35 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
                 <table className="amg-table compact" style={{ fontSize: 12.5 }}>
-                  <thead><tr><th>Departamento / ciudad</th><th title="Técnicos que nos pidieron en el mes (promedio de los días con carga si el rango cruza meses)">Técnicos solicitados</th><th title="Técnicos solicitados × jornada, por día">Capacidad (min)</th><th title="Tiempo Jamar promedio de los días con carga">Carga prom. (min)</th><th title="Carga promedio ÷ jornada">Técnicos necesarios</th><th title="Técnicos necesarios del día de mayor carga (redondeado hacia arriba)">Día pico</th><th title="Técnicos solicitados menos técnicos necesarios (negativo = falta gente)">Solicitados − necesarios</th><th>% de lo solicitado</th><th>Días +/−</th><th>Alerta</th></tr></thead>
+                  <thead><tr><th>Departamento / ciudad</th><th title="Técnicos que nos pidieron en el mes (promedio de los días con carga si el rango cruza meses)">Técnicos solicitados</th><th title="Técnicos solicitados × jornada, por día">Capacidad (min)</th><th title="Técnicos de campo del departamento en Personal, activos e inactivos (la columna Total de Capacidad instalada)">Total técnicos</th><th title="Suma de la capacidad en minutos (ficha de Personal) de esos técnicos">Capacidad técnicos (min)</th><th title="Capacidad de esos técnicos ÷ jornada">Técnicos según capacidad</th><th title="Tiempo Jamar promedio de los días con carga">Carga prom. (min)</th><th title="Carga promedio ÷ jornada">Técnicos necesarios</th><th title="Técnicos necesarios del día de mayor carga (redondeado hacia arriba)">Día pico</th><th title="Técnicos solicitados menos técnicos necesarios (negativo = falta gente)">Solicitados − necesarios</th><th>% de lo solicitado</th><th>Días +/−</th><th>Alerta</th></tr></thead>
                   <tbody>
                     {deptos.map((d) => (
                       <Fragment key={d.key}>
                         <tr style={{ background: "var(--panel-2)", cursor: "pointer" }} onClick={() => alternar(d.key)}>
                           <td style={{ fontWeight: 700 }}>{abiertos.has(d.key) ? "▾" : "▸"} {d.nombre}</td>
-                          <td className="amg-mono">{fmt1(d.solicitados)}</td><td className="amg-mono">{fmtInt(d.capacidad)}</td><td className="amg-mono">{fmtInt(d.promMin)}</td>
+                          <td className="amg-mono">{fmt1(d.solicitados)}</td><td className="amg-mono">{fmtInt(d.capacidad)}</td>
+                          <td className="amg-mono">{personalDe(d.key).n}</td><td className="amg-mono">{fmtInt(personalDe(d.key).cap)}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{fmt1(personalDe(d.key).cap / jornada)}</td>
+                          <td className="amg-mono">{fmtInt(d.promMin)}</td>
                           <td className="amg-mono" style={{ fontWeight: 700 }}>{fmt1(d.necesarios)}</td><td className="amg-mono">{d.dias.length ? `${d.picoNecesarios} (${fechaCorta(d.picoDia).slice(0, 5)})` : "–"}</td>
                           <td className="amg-mono" style={{ fontWeight: 700, color: d.diferencia < 0 ? COLOR["Más carga"] : undefined }}>{d.diferencia > 0 ? "+" : ""}{fmt1(d.diferencia)}</td>
                           <td className="amg-mono">{fmtPct(d.uso)}</td><td className="amg-mono">{d.diasMas ? <span style={{ color: COLOR["Más carga"] }}>+{d.diasMas}</span> : "0"} / {d.diasMenos ? <span style={{ color: COLOR["Menos carga"] }}>−{d.diasMenos}</span> : "0"}</td>
                           <td><Estado e={d.estado} /></td>
                         </tr>
                         {abiertos.has(d.key) && d.ciudades.map((c) => (
-                          <tr key={`${d.key}|${c.nombre}`}><td style={{ paddingLeft: 28, color: "var(--text-dim)" }}>{c.nombre}</td><td /><td /><td className="amg-mono">{fmtInt(c.promMin)}</td><td className="amg-mono">{fmt1(c.necesarios)}</td><td /><td /><td /><td className="amg-mono" style={{ color: "var(--text-faint)" }}>{c.registros} reg.</td><td /></tr>
+                          <tr key={`${d.key}|${c.nombre}`}><td style={{ paddingLeft: 28, color: "var(--text-dim)" }}>{c.nombre}</td><td /><td /><td /><td /><td /><td className="amg-mono">{fmtInt(c.promMin)}</td><td className="amg-mono">{fmt1(c.necesarios)}</td><td /><td /><td /><td className="amg-mono" style={{ color: "var(--text-faint)" }}>{c.registros} reg.</td><td /></tr>
                         ))}
                       </Fragment>
                     ))}
-                    {deptos.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay carga en este rango.</td></tr>}
+                    {soloPersonal.map((p) => (
+                      <tr key={`p|${p.key}`} style={{ background: "var(--panel-2)" }} title="Tiene técnicos, pero no tiene carga ni técnicos solicitados en el rango">
+                        <td style={{ fontWeight: 700, color: "var(--text-dim)" }}>{p.nombre}</td><td className="amg-mono">–</td><td className="amg-mono">–</td>
+                        <td className="amg-mono">{p.n}</td><td className="amg-mono">{fmtInt(p.cap)}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{fmt1(p.cap / jornada)}</td>
+                        <td colSpan={7} style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Sin carga ni técnicos solicitados</td>
+                      </tr>
+                    ))}
+                    {deptos.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay carga en este rango.</td></tr>}
                     {deptos.length > 0 && (
-                      <tr style={{ fontWeight: 700 }}><td>Total</td><td className="amg-mono">{fmt1(tot.solicitados)}</td><td className="amg-mono">{fmtInt(tot.solicitados * jornada)}</td><td className="amg-mono">{fmtInt(tot.promMin)}</td><td className="amg-mono">{fmt1(tot.necesarios)}</td><td /><td className="amg-mono">{fmt1(tot.solicitados - tot.necesarios)}</td><td className="amg-mono">{fmtPct(tot.uso)}</td><td /><td><Estado e={tot.estado} /></td></tr>
+                      <tr style={{ fontWeight: 700 }}><td>Total</td><td className="amg-mono">{fmt1(tot.solicitados)}</td><td className="amg-mono">{fmtInt(tot.solicitados * jornada)}</td><td className="amg-mono">{totPersonal.n}</td><td className="amg-mono">{fmtInt(totPersonal.cap)}</td><td className="amg-mono">{fmt1(totPersonal.cap / jornada)}</td><td className="amg-mono">{fmtInt(tot.promMin)}</td><td className="amg-mono">{fmt1(tot.necesarios)}</td><td /><td className="amg-mono">{fmt1(tot.solicitados - tot.necesarios)}</td><td className="amg-mono">{fmtPct(tot.uso)}</td><td /><td><Estado e={tot.estado} /></td></tr>
                     )}
                   </tbody>
                 </table>
@@ -284,6 +301,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
 
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.5 }}>
             <b>Tiempo Jamar</b>: de cada registro, el mayor entre el tiempo de Jamar y el del maestro de Biver. <b>Técnicos necesarios</b> = Tiempo Jamar del día ÷ {jornada} min; el promedio cuenta solo los días con carga. El departamento es el del servicio (donde está la carga), no el del técnico.
+            <b> Total técnicos</b> = técnicos de campo de Personal en el departamento, activos e inactivos (sin retirados), como la columna Total de Capacidad instalada; su capacidad es la suma de los minutos de sus fichas y <b>Técnicos según capacidad</b> = esos minutos ÷ {jornada}. Es la plantilla de hoy, no cambia con el rango.
             Los días anteriores salen del histórico de asignación; hoy, de Carga. Un día que aún no se ha finalizado se toma de Carga. Los cancelados no cuentan salvo que marques "Incluir cancelados".
           </div>
         </>
