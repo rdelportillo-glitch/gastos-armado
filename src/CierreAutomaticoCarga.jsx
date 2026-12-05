@@ -38,12 +38,18 @@ export default function CierreAutomaticoCarga({ session, getDb, getFresh, persis
           if (!reservado) continue; // otro navegador lo hizo o lo está haciendo
           try {
             const fresca = await getFresh();
-            if (F.clasificarDia(fresca.services, day).dayRows.length === 0) { await F.terminarCierre(day, true, "Sin registros activos"); continue; }
+            const c = F.clasificarDia(fresca.services, day);
+            const quedan = (n) => `${n} registro(s) con causal de Extreme sin auditar se quedaron en Carga: hay que auditarlos y después un administrador pulsa Finalizar día.`;
+            if (c.dayRows.length === 0) {
+              await F.terminarCierre(day, true, c.retenidos.length ? `Nada cerrado: ${c.retenidos.length} sin auditar` : "Sin registros activos");
+              if (c.retenidos.length) setAvisos((a) => [...a, { id: `${day}-${Date.now()}`, ok: false, texto: `Día ${ui.fmtDate(day)} sin finalizar: ${quedan(c.retenidos.length)}` }]);
+              continue;
+            }
             const ctx = await F.contextoCierre(fresca.technicians);
             const r = await F.finalizarDiaCarga({ db: fresca, day, session, persist, addAudit, ...ctx, automatico: true });
             if (r.ok) {
-              await F.terminarCierre(day, true, `${r.realizados} realizados, ${r.noRealizados} a pendientes, ${r.cancelados} cancelados`);
-              setAvisos((a) => [...a, { id: `${day}-${Date.now()}`, ok: true, texto: `Se finalizó automáticamente el día ${ui.fmtDate(day)}: ${r.realizados} realizados archivados en el histórico y ${r.noRealizados} no realizados volvieron a Pendientes${r.cancelados ? `; ${r.cancelados} cancelados archivados` : ""}.` }]);
+              await F.terminarCierre(day, true, `${r.realizados} realizados, ${r.noRealizados} a pendientes, ${r.cancelados} cancelados${r.retenidos ? `, ${r.retenidos} sin auditar` : ""}`);
+              setAvisos((a) => [...a, { id: `${day}-${Date.now()}`, ok: !r.retenidos, texto: `Se finalizó automáticamente el día ${ui.fmtDate(day)}: ${r.realizados} realizados archivados en el histórico y ${r.noRealizados} no realizados volvieron a Pendientes${r.cancelados ? `; ${r.cancelados} cancelados archivados` : ""}.${r.retenidos ? ` Ojo: ${quedan(r.retenidos)}` : ""}` }]);
             } else {
               await F.terminarCierre(day, false, "No se pudo actualizar Carga");
               setAvisos((a) => [...a, { id: `${day}-${Date.now()}`, ok: false, texto: `El cierre automático del día ${ui.fmtDate(day)} guardó el histórico pero no pudo actualizar Carga. Entra a Carga y pulsa Finalizar día (no duplica).` }]);
