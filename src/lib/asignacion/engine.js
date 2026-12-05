@@ -114,7 +114,8 @@ import { reporteIndicaIncumplimiento } from "./prioReporte.js";
       const servicio = txt(pick(r, 'SERVICIO'));
       if (!servicio) continue;
       const depCode = U(pick(r, 'DEPARTAMENTO'));
-      const deptoName = U(pick(r, 'NOMBRE DEPARTAMENTO')) || M.depto[depCode] || depCode;
+      const depNombre = U(pick(r, 'NOMBRE DEPARTAMENTO')); // a veces trae el código en lugar del nombre
+      const deptoName = M.depto[depNombre] || depNombre || M.depto[depCode] || depCode;
       if (!deptoName) continue;
       let ciudad = U(pick(r, 'Nombre_Ciudad', 'Nombre Ciudad'));
       if (!ciudad) ciudad = U(M.pueblo[depCode + '|' + U(pick(r, 'CIUDAD'))] || '');
