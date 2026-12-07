@@ -132,13 +132,15 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
 
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table amg-cola" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Turno</th><th>Proceso</th><th>Entró a la cola</th><th>Servicio</th><th>Cliente y teléfonos</th><th>Ciudad</th><th>Detalle</th><th>Técnico</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Turno</th><th>Proceso</th><th>Fecha</th><th>Servicio</th><th>Cliente y teléfonos</th><th>Ciudad</th><th>Detalle</th><th>Técnico</th><th>Estado</th><th></th></tr></thead>
           <tbody>
             {lista.slice(0, 300).map((x, i) => (
               <tr key={x.id} data-proceso={x.proceso}>
                 <td className="amg-mono">{i + 1}</td>
                 <td><ui.Badge text={PROCESOS[x.proceso].nombre} color={PROCESOS[x.proceso].color} /></td>
-                <td className="amg-mono" style={{ whiteSpace: "nowrap", fontSize: 11.5 }}>{fechaHora(x.llegada) || (x.llegada ? ui.fmtDate(x.llegada) : "-")}</td>
+                <td style={{ whiteSpace: "nowrap" }}><span className="amg-mono">{x.fecha ? ui.fmtDate(x.fecha) : "-"}</span>
+                  <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{{ tv: "Armado", cancela: "Cierre en Extreme", auditoria: "Servicio" }[x.proceso]}</div>
+                </td>
                 <td className="amg-mono">{x.servicio}</td>
                 <td>{x.cliente || <span style={{ color: "var(--text-faint)" }}>sin dato</span>}
                   <div className="amg-mono" style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11.5 }}>
@@ -146,9 +148,7 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
                   </div>
                 </td>
                 <td>{x.ciudad}{x.departamento && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.departamento}</div>}</td>
-                <td style={{ maxWidth: 280, whiteSpace: "normal" }}>{x.detalle || "-"}
-                  {x.fecha && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{{ tv: "Armado", cancela: "Cerrado en Extreme", auditoria: "Servicio" }[x.proceso]} el {ui.fmtDate(x.fecha)}</div>}
-                </td>
+                <td style={{ maxWidth: 280, whiteSpace: "normal" }}>{x.detalle || "-"}</td>
                 <td>{x.tecnico || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td>
                   <ui.Badge text={x.estado} color={COLOR_ESTADO[x.estado]} />
