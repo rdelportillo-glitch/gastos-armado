@@ -146,31 +146,58 @@ export function parseZonasBarrios(wbBarrios, wbDist) {
 // ---------------------------------------------------------------------------
 const capital = (s) => { const t = txt(s).toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
+// Columnas opcionales de la hoja de productos. Solo se escribe lo que el archivo trae: una columna que no está, o una celda vacía,
+// deja el dato que ya tiene el producto (en uno nuevo queda sin dato; personas = 1).
+const COLUMNAS_PRODUCTO = [
+  { campo: "code2", columna: "CÓDIGO2", leer: (v) => txt(v) || null },
+  { campo: "price_single", columna: "PRECIO ARMADO INDIVIDUAL", leer: num },
+  { campo: "price_pair", columna: "PRECIO ARMADO ENTRE DOS", leer: num },
+  { campo: "minutes", columna: "TIEMPOS", leer: (v) => int(v) || null },
+  { campo: "supplier", columna: "PROVEEDOR", leer: (v) => txt(v) || null },
+  { campo: "persons", columna: "# Personas Armado", leer: (v) => { const n = int(v); return n ? (n >= 2 ? 2 : 1) : null; } },
+];
+const ETIQUETA_CAMPO = { name: "nombre", code2: "código 2", price_single: "precio individual", price_pair: "precio entre dos", minutes: "tiempo", supplier: "proveedor", persons: "# de personas" };
+
+const encabezados = (wb, name) => ((XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: null, raw: true })[0]) || []).map(txt);
+const esHojaDeProductos = (wb, name) => { const h = encabezados(wb, name).map(U); return h.includes("CODIGO") && h.includes("PRODUCTO"); };
+
 export function parseProductos(wb) {
-  const pRows = sheetObjects(wb, "Productos");
+  // La hoja "Productos" de la plantilla o, si el archivo no la tiene, la primera hoja con columnas CÓDIGO y PRODUCTO (ej. "Hoja1").
+  const hojaProductos = wb.Sheets["Productos"] ? "Productos" : wb.SheetNames.find((n) => !["Complejidad", "Instrucciones"].includes(n) && esHojaDeProductos(wb, n));
   const cRows = sheetObjects(wb, "Complejidad");
-  if (!pRows && !cRows) throw new Error("El archivo debe tener las hojas Productos y/o Complejidad.");
+  if (!hojaProductos && !cRows) throw new Error("El archivo debe tener una hoja de productos con las columnas CÓDIGO y PRODUCTO, y/o la hoja Complejidad.");
+  if (hojaProductos && !esHojaDeProductos(wb, hojaProductos)) throw new Error(`La hoja ${hojaProductos} debe tener las columnas CÓDIGO y PRODUCTO.`);
   const report = { warnings: [] };
 
+  // Encabezado real de cada columna (sin importar tildes ni mayúsculas).
+  const head = hojaProductos ? encabezados(wb, hojaProductos) : [];
+  const real = (columna) => head.find((h) => U(h) === U(columna));
+  const colCodigo = real("CÓDIGO"), colNombre = real("PRODUCTO");
+  const presentes = COLUMNAS_PRODUCTO.map((c) => ({ ...c, en: real(c.columna) })).filter((c) => c.en);
+
   const products = [];
-  const seen = new Set();
-  let repetidos = 0, sinTiempo = 0, sinPersonas = 0;
-  (pRows || []).forEach((r) => {
-    const code = txt(r["CÓDIGO"]);
-    const name = txt(r["PRODUCTO"]);
+  const porCodigo = new Map();
+  const distintos = [];
+  let repetidos = 0;
+  const describir = (p) => `"${p.name}"${p.price_single != null ? ` $${p.price_single.toLocaleString("es-CO")}` : ""}`;
+  (hojaProductos ? sheetObjects(wb, hojaProductos) : []).forEach((r) => {
+    const code = txt(r[colCodigo]);
+    const name = txt(r[colNombre]);
     if (!code || !name) return;
-    if (seen.has(code)) { repetidos++; return; }
-    seen.add(code);
-    const minutes = int(r["TIEMPOS"]);
-    if (!minutes) sinTiempo++;
-    let persons = int(r["# Personas Armado"]);
-    if (!persons) { persons = 1; sinPersonas++; }
-    products.push({
-      code, name, code2: txt(r["CÓDIGO2"]) || null, price_single: num(r["PRECIO ARMADO INDIVIDUAL"]), price_pair: num(r["PRECIO ARMADO ENTRE DOS"]),
-      minutes: minutes || null, supplier: txt(r["PROVEEDOR"]) || null, persons: persons >= 2 ? 2 : 1,
-    });
+    const p = { code, name };
+    presentes.forEach((c) => { const v = c.leer(r[c.en]); if (v !== null) p[c.campo] = v; });
+    const primero = porCodigo.get(code);
+    if (primero) {
+      repetidos++;
+      if (Object.keys(p).some((k) => p[k] !== primero[k])) distintos.push(`${code}: se toma ${describir(primero)} y se omite ${describir(p)}`);
+      return;
+    }
+    porCodigo.set(code, p);
+    products.push(p);
   });
-  report.productos = products.length; report.productosRepetidos = repetidos; report.productosSinTiempo = sinTiempo; report.productosSinPersonas = sinPersonas;
+  report.productos = products.length; report.productosRepetidos = repetidos; report.productosDistintos = distintos;
+  report.columnas = hojaProductos ? ["PRODUCTO", ...presentes.map((c) => c.columna)] : [];
+  report.columnasAusentes = hojaProductos ? COLUMNAS_PRODUCTO.filter((c) => !real(c.columna)).map((c) => ETIQUETA_CAMPO[c.campo]) : [];
 
   const complexity = [];
   const seenC = new Set();
@@ -188,4 +215,26 @@ export function parseProductos(wb) {
   report.complejidad = complexity.length; report.complejidadRepetida = cRepetidas; report.complejidadInvalida = cInvalidas;
 
   return { products, complexity, report };
+}
+
+// Qué va a pasar al importar, comparando con lo que ya hay en el maestro: cuántos son nuevos, cuántos cambian y en qué.
+export function compararProductos(products, existentes) {
+  const actual = new Map(existentes.map((e) => [e.code, e]));
+  const igual = (a, b) => (typeof b === "number" ? a !== null && a !== undefined && Number(a) === b : String(a ?? "") === String(b));
+  const ver = (v) => (v === null || v === undefined || v === "" ? "(vacío)" : typeof v === "number" ? v.toLocaleString("es-CO") : String(v));
+  const res = { nuevos: [], nuevosSinTiempo: 0, conCambios: 0, sinCambios: 0, porCampo: {}, cambios: [] };
+  products.forEach((p) => {
+    const e = actual.get(p.code);
+    if (!e) {
+      res.nuevos.push(`${p.code} · ${p.name}`);
+      if (!p.minutes) res.nuevosSinTiempo++;
+      return;
+    }
+    const campos = Object.keys(p).filter((k) => k !== "code" && !igual(e[k], p[k]));
+    if (!campos.length) { res.sinCambios++; return; }
+    res.conCambios++;
+    campos.forEach((k) => { res.porCampo[ETIQUETA_CAMPO[k]] = (res.porCampo[ETIQUETA_CAMPO[k]] || 0) + 1; });
+    res.cambios.push(`${p.code} · ${campos.map((k) => `${ETIQUETA_CAMPO[k]}: ${ver(e[k])} → ${ver(p[k])}`).join(" · ")}`);
+  });
+  return res;
 }

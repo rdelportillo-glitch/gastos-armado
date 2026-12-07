@@ -110,7 +110,7 @@ import * as api from "./lib/api";
 import { subirFotoInsumo, urlsFotos, FOTO_ACCEPT } from "./lib/catalogoFotos";
 import { contarTrabajosVinipel } from "./lib/vinipel";
 import * as maestrosApi from "./lib/maestrosApi";
-import { readWorkbook as readMaestroWorkbook, parseZonasBarrios, parseProductos } from "./lib/maestrosParsers";
+import { readWorkbook as readMaestroWorkbook, parseZonasBarrios, parseProductos, compararProductos } from "./lib/maestrosParsers";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import * as XLSX from "xlsx";
 
@@ -3351,7 +3351,12 @@ function ImportMaestrosModal({ kind, onClose, onDone }) {
     try {
       const wb = readMaestroWorkbook(await files.main.arrayBuffer());
       if (isGeo) setParsed(parseZonasBarrios(wb, files.dist ? readMaestroWorkbook(await files.dist.arrayBuffer()) : null));
-      else setParsed(parseProductos(wb));
+      else {
+        const leido = parseProductos(wb);
+        // Se compara con el maestro para mostrar qué va a cambiar antes de escribir nada.
+        const existentes = leido.products.length ? await maestrosApi.fetchAll("assembly_products", "code,name,code2,price_single,price_pair,minutes,supplier,persons", "code") : [];
+        setParsed({ ...leido, comparacion: compararProductos(leido.products, existentes) });
+      }
     } catch (e) { setError(e.message); }
     setBusy(false);
   };
@@ -3387,7 +3392,7 @@ function ImportMaestrosModal({ kind, onClose, onDone }) {
             <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Trae los encabezados que espera la importación, ejemplos y una hoja de instrucciones.</span>
           </div>
           <div>
-            <label className="amg-label">{isGeo ? "Archivo \"Barrios - Zonas Equivalentes\" (hojas Barrios, Zonas Equivalentes y Abreviatura) *" : "Archivo \"Tablas de Datos\" (hojas Productos y Complejidad) *"}</label>
+            <label className="amg-label">{isGeo ? "Archivo \"Barrios - Zonas Equivalentes\" (hojas Barrios, Zonas Equivalentes y Abreviatura) *" : "Archivo de productos (columnas CÓDIGO y PRODUCTO; las demás son opcionales y solo se actualiza lo que traiga) *"}</label>
             <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={(e) => { setFiles({ ...files, main: e.target.files[0] }); setParsed(null); }} />
           </div>
           {isGeo && (
@@ -3409,7 +3414,16 @@ function ImportMaestrosModal({ kind, onClose, onDone }) {
             <Lista titulo="Barrios cuya zona no existe en la hoja de zonas (no se importan)" items={rep.barriosSinZona} />
             <Lista titulo="Barrios con la misma llave pero otra zona (queda la primera)" items={rep.barriosEnConflicto} />
           </>) : (<>
-            <div>Productos: <b>{rep.productos.toLocaleString("es-CO")}</b> ({rep.productosSinTiempo} sin tiempo, {rep.productosSinPersonas} sin # de personas → se toman como 1, {rep.productosRepetidos} repetidos que se omiten)</div>
+            <div className="amg-imp-productos">Productos: <b>{rep.productos.toLocaleString("es-CO")}</b>{rep.productosRepetidos > 0 && ` (${rep.productosRepetidos} repetidos que se omiten)`}</div>
+            {rep.productos > 0 && (<>
+              <div className="amg-imp-nuevos">Nuevos: <b>{parsed.comparacion.nuevos.length.toLocaleString("es-CO")}</b>{parsed.comparacion.nuevosSinTiempo > 0 && ` (${parsed.comparacion.nuevosSinTiempo.toLocaleString("es-CO")} sin tiempo: no se pueden asignar hasta que lo tengan)`}</div>
+              <div className="amg-imp-cambios">Ya existen y cambian: <b>{parsed.comparacion.conCambios.toLocaleString("es-CO")}</b>{parsed.comparacion.conCambios > 0 && ` (${Object.entries(parsed.comparacion.porCampo).map(([campo, n]) => `${campo} ${n.toLocaleString("es-CO")}`).join(", ")})`} · quedan igual: <b>{parsed.comparacion.sinCambios.toLocaleString("es-CO")}</b></div>
+              <div className="amg-imp-columnas" style={{ marginTop: 8 }}>Se actualiza solo: <b>{rep.columnas.join(", ")}</b>.</div>
+              <div className="amg-imp-intactos">No se toca: <b>{[...rep.columnasAusentes, "línea", "sublínea", "manuales", "activo/inactivo"].join(", ")}</b>. Una celda vacía tampoco cambia nada.</div>
+              <Lista titulo="Cambios en productos que ya existen" items={parsed.comparacion.cambios} />
+              <Lista titulo="Productos nuevos" items={parsed.comparacion.nuevos} />
+              <Lista titulo="Códigos repetidos con datos distintos (revísalos)" items={rep.productosDistintos} />
+            </>)}
             <div>Reglas de complejidad por línea/sublínea: <b>{rep.complejidad}</b></div>
             <Lista titulo="Complejidades inválidas (no se importan)" items={rep.complejidadInvalida} />
           </>)}

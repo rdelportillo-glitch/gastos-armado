@@ -115,7 +115,15 @@ export async function listarManuales(code) {
 
 export async function importAssembly({ products, complexity }, onStep) {
   onStep("Productos de armado...");
-  await upsertInBatches("assembly_products", products, "code", (d, t) => onStep(`Productos ${d}/${t}`));
+  // Se agrupan las filas que traen los mismos campos: en una tanda mezclada, a la fila que no trae un campo se le escribiría vacío
+  // (se perderían tiempos, personas, etc.).
+  const grupos = new Map();
+  products.forEach((p) => { const k = Object.keys(p).sort().join(","); grupos.set(k, [...(grupos.get(k) || []), p]); });
+  let hechos = 0;
+  for (const filas of grupos.values()) {
+    await upsertInBatches("assembly_products", filas, "code", (d) => onStep(`Productos ${hechos + d}/${products.length}`));
+    hechos += filas.length;
+  }
   onStep("Complejidad por línea...");
   await upsertInBatches("assembly_complexity", complexity, "line,subline");
   return { products: products.length, complexity: complexity.length };
