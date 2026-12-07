@@ -65,12 +65,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
     return () => { vivo = false; };
   }, [claveServicios, db.services]);
 
-  const porLlave = useMemo(() => { const m = new Map(); auditorias.forEach((x) => { const k = A.llaveDe(x.servicio, x.fecha_cierre); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return m; }, [auditorias]);
-  const todos = useMemo(() => grupos.map((g) => {
-    const c = clientes.get(g.servicio) || { productos: {} };
-    const productos = g.codigos.map((x) => c.productos[x] || x);
-    return { ...g, cliente: c.cliente || "", telefono: c.telefono || "", direccion: c.direccion || "", barrio: c.barrio || "", ciudad: g.ciudad || c.ciudad || "", departamento: g.departamento || c.departamento || "", diagnostico: c.diagnostico || "", productos, est: A.estadoAuditoria(porLlave.get(g.llave)) };
-  }), [grupos, clientes, porLlave]);
+  const todos = useMemo(() => A.completarCancelados(grupos, clientes, auditorias), [grupos, clientes, auditorias]);
 
   const sinEstado = todos.filter((g) => (!f.tecnico || g.tecnico === f.tecnico) && (!f.depto || g.departamento === f.depto) && (!f.coord || g.coordinador === f.coord)
     && (!f.q.trim() || `${g.servicio} ${g.cliente} ${g.telefono} ${g.ciudad} ${g.tecnico} ${g.productos.join(" ")}`.toLowerCase().includes(f.q.trim().toLowerCase())));
@@ -198,7 +193,7 @@ function Telefonos({ texto }) {
   );
 }
 
-function AuditarModal({ g, agente, ui, onClose, onSaved }) {
+export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
   const [resultado, setResultado] = useState("");
   const [nota, setNota] = useState("");
   const [busy, setBusy] = useState(false);

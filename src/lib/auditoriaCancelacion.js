@@ -23,7 +23,7 @@ async function leerTodo(armar) {
 // Filas del reporte de Extreme con causal de cliente cancela, por el día del cierre.
 export async function cargarCancelados({ from, to }) {
   const filas = await leerTodo(() => {
-    let q = supabase.from("cierre_extreme").select("servicio,codigo,clave,unidad,closed_day,closed_hour,technician_id,tecnico,coordinador,departamento,municipio,estado,causal").ilike("causal", "%cliente cancela%").order("closed_day", { ascending: false }).order("id");
+    let q = supabase.from("cierre_extreme").select("servicio,codigo,clave,unidad,closed_day,closed_hour,technician_id,tecnico,coordinador,departamento,municipio,estado,causal,loaded_at").ilike("causal", "%cliente cancela%").order("closed_day", { ascending: false }).order("id");
     if (from) q = q.gte("closed_day", from);
     if (to) q = q.lte("closed_day", to);
     return q;
@@ -40,6 +40,7 @@ export function agruparCancelados(filas) {
     const k = llaveDe(r.servicio, r.closed_day);
     const g = m.get(k) || { llave: k, servicio: String(r.servicio), dia: String(r.closed_day || "").slice(0, 10), hora: null, technician_id: null, tecnico: "", coordinador: "", departamento: "", ciudad: "", causal: r.causal, codigos: [], unidades: 0 };
     g.unidades++;
+    if (r.loaded_at && (!g.cargado || r.loaded_at < g.cargado)) g.cargado = r.loaded_at; // cuándo entró con el reporte de Extreme
     if (r.codigo && !g.codigos.includes(String(r.codigo))) g.codigos.push(String(r.codigo));
     g.technician_id = g.technician_id || r.technician_id || null;
     g.tecnico = g.tecnico || r.tecnico || "";
@@ -92,6 +93,17 @@ export async function cargarAuditorias({ from }) {
 }
 
 const porFecha = (a, b) => String(a.created_at).localeCompare(String(b.created_at));
+
+// Cada servicio cancelado con los datos del cliente, los nombres de sus productos y cómo va su auditoría.
+export function completarCancelados(grupos, clientes, auditorias) {
+  const porLlave = new Map();
+  (auditorias || []).forEach((x) => { const k = llaveDe(x.servicio, x.fecha_cierre); if (!porLlave.has(k)) porLlave.set(k, []); porLlave.get(k).push(x); });
+  return grupos.map((g) => {
+    const c = clientes.get(g.servicio) || { productos: {} };
+    const productos = g.codigos.map((x) => c.productos[x] || x);
+    return { ...g, cliente: c.cliente || "", telefono: c.telefono || "", direccion: c.direccion || "", barrio: c.barrio || "", ciudad: g.ciudad || c.ciudad || "", departamento: g.departamento || c.departamento || "", diagnostico: c.diagnostico || "", productos, est: estadoAuditoria(porLlave.get(g.llave)) };
+  });
+}
 
 // Estado de un servicio según sus llamadas: manda la última respuesta concluyente (un "No contesta" posterior no la borra).
 export function estadoAuditoria(lista) {
