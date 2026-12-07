@@ -111,6 +111,14 @@ export function parcharFilaCsv(fila, r, antes, { technicians, causales }) {
   return f;
 }
 
+// Fila con la columna FECHA puesta en el día dado. En Carga y en lo guardado, FECHA es la FECHA_PROG que traía la base y no cambia al reprogramar: en el histórico y en los
+// reportes cada registro debe salir con el día en que fue (ej. pendiente el 05 y realizado el 06).
+export function conFechaDelDia(fila, dia) {
+  if (!dia) return fila;
+  const i = CSV_CARGA_HEADERS.indexOf("FECHA");
+  return fila.map((v, k) => (k === i ? ddmmyyyy(dia) : v));
+}
+
 // Filas del CSV de Carga de filas del histórico: la guardada al finalizar el día (fila_csv) o, en días anteriores, la reconstruida con el registro archivado de Carga y lo que guardó el histórico.
 export function filasCsvDeHistorico({ rows, services, technicians, causales, regionLabel, coordDe, empresaDe }) {
   // Los casos de preventiva no son SERVICIO MAL CERRADO, tampoco en las filas guardadas antes de esta regla (no se modifica lo guardado: se corrige al leer).
@@ -121,5 +129,5 @@ export function filasCsvDeHistorico({ rows, services, technicians, causales, reg
   const filas = filasCsvCarga({ registros: recs.map((x) => x.rec), technicians, causales, valorTvDe: (s) => s._valorTv, regionLabelDe: (s) => regionLabel(s._region), coordDe });
   const reconstruida = new Map(recs.map((x, i) => [x.r.id, filas[i]]));
   const ctx = { technicians, regionLabel, coordDe, empresaDe };
-  return rows.map((r) => sinMalCerradoQueNoAplica(Array.isArray(r.fila_csv) ? r.fila_csv : reconstruida.get(r.id) || filaDesdeHistorico(r, ctx)));
+  return rows.map((r) => conFechaDelDia(sinMalCerradoQueNoAplica(Array.isArray(r.fila_csv) ? r.fila_csv : reconstruida.get(r.id) || filaDesdeHistorico(r, ctx)), r.day));
 }

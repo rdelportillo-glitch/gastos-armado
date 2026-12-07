@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
-import { filasCsvDeHistorico, filasCsvCarga } from "./lib/asignacion/csvCarga";
+import { filasCsvDeHistorico, filasCsvCarga, conFechaDelDia } from "./lib/asignacion/csvCarga";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import { useZonaCoord } from "./lib/useCoordinadores";
 import * as R from "./lib/resumenRutas";
@@ -48,7 +48,7 @@ export default function ReporteResumenRutas({ db, ui }) {
     const hist = rows.map((r, i) => ({ fila: filasH[i], region: r.region, orden: r.ruta_orden, fuente: "histórico" }));
     const regs = (db.services || []).filter((s) => s.servicioExterno && !s.finalizedAt && (s.estadoGestion || "Realizado") !== "Pendiente" && !(s.asig && s.asig.anulada) && s.date >= from && s.date <= to);
     const filasC = filasCsvCarga({ registros: regs, technicians: db.technicians, causales: db.causales, regionLabelDe: (s) => regionInfo.label(regionInfo.regionOfService(s)), coordDe });
-    const carga = regs.map((s, i) => ({ fila: filasC[i], region: regionInfo.regionOfService(s), orden: s.rutaOrden, fuente: "Carga" }));
+    const carga = regs.map((s, i) => ({ fila: conFechaDelDia(filasC[i], s.date), region: regionInfo.regionOfService(s), orden: s.rutaOrden, fuente: "Carga" }));
     return R.itemsDeFilas([...hist, ...carga]);
   }, [rows, regionInfo, db.services, db.technicians, db.causales, zona.nombres, from, to]);
 
