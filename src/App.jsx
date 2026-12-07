@@ -8,7 +8,7 @@ import {
   UserCog, BarChart3, Settings, LogOut, Menu, Search, X, Pencil, Check,
   AlertTriangle, ChevronDown, ChevronRight, Paperclip, Filter, Download,
   Wrench, Ban, RotateCcw, Plus, ShieldAlert, CircleDot, Upload, FileDown,
-  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus, Route,
+  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus, Route, PhoneCall,
 } from "lucide-react";
 import { inferirLineas } from "./lib/asignacion/lineaInfer";
 import { loadCoordinadores, saveCoordinadores, coordinadorDe, aplicarCoordinadores, sugerirAsignaciones, llaveDepto, COORDINADORES_DEFAULT } from "./lib/coordinadores";
@@ -29,6 +29,7 @@ import CierreAutomaticoCarga from "./CierreAutomaticoCarga";
 import { finalizarDiaCarga, clasificarDia, activosDeCarga, faltaAuditar, cargarCierreAuto, guardarCierreAuto, hoyLocal } from "./lib/finalizarDia";
 import { useAvisosPreventiva, CampanaAvisos, EmergenteAviso, FranjaAvisos } from "./AlertasPreventiva";
 import AuditoriasCancelacion from "./AuditoriasCancelacion";
+import GestionTelefonica from "./GestionTelefonica";
 import { useAlertasAuditoria, CampanaAuditoria, EmergenteAuditoria, FranjaAuditoria } from "./AlertasAuditoria";
 const MapaRutasModal = lazy(() => import("./MapaRutas")); // el mapa (Leaflet) se descarga solo al abrirlo
 import { CSV_CARGA_HEADERS, filasCsvCarga, ordenarComoAsignacion as ordenarCsvCarga } from "./lib/asignacion/csvCarga";
@@ -996,6 +997,8 @@ const NAV_ITEMS = [
   { key: "hojaruta", label: "Hoja de ruta", icon: Route, roles: ["admin", "operador", "consulta"] },
   // Catálogo de Productos de armado en solo lectura: lo ve el técnico con contrato Producción (lo decide la base de datos, sql/68).
   { key: "productosarmado", label: "Productos de armado", icon: Package, roles: ["tecnico"] },
+  // Una sola cola de llamadas: instalación de TV, cliente cancela y auditorías de TV.
+  { key: "gestiontelefonica", label: "Gestión telefónica", icon: PhoneCall, roles: ["admin", "operador", "consulta"] },
   { key: "clientes", label: "Consulta de cliente", icon: UserSearch, roles: ["admin", "operador", "consulta"] },
   { key: "inventario", label: "Inventario", icon: Boxes, roles: ["admin", "operador", "consulta"] },
   { key: "categorias", label: "Categorías y subcategorías", icon: FolderTree, roles: ["admin", "operador", "consulta"] },
@@ -1021,7 +1024,7 @@ const NAV_GROUPS = [
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
   { label: "Comercial", keys: ["instalaciontv", "ventas", "hojaruta"] },
-  { label: "Operación", keys: ["miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
+  { label: "Operación", keys: ["gestiontelefonica", "miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
   { label: "Inventario", keys: ["inventario", "productos"] },
   { label: "Administración", keys: ["categorias", "maestros", "usuarios", "configuracion"] },
 ];
@@ -1326,10 +1329,11 @@ export default function App() {
         <EmergenteAviso av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
         <EmergenteAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} />
         <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={async () => { await refrescar({ manual: true }); return dbRef.current; }} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
-        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel"].includes(view) ? "wide" : ""}`}>
+        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel", "gestiontelefonica"].includes(view) ? "wide" : ""}`}>
           {["asignacion", "carga", "preventiva"].includes(view) && <FranjaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />}
           {["asignacion", "carga", "auditoriacancel"].includes(view) && <FranjaAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} enModulo={view === "auditoriacancel"} />}
           {view === "auditoriacancel" && <AuditoriasCancelacion db={db} session={session} ui={ASIGNACION_UI} onGuardado={alertasAud.recargar} />}
+          {view === "gestiontelefonica" && <GestionTelefonica db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} onAuditoriaGuardada={alertasAud.recargar} />}
           {view === "registrar" && <RegistrarGasto db={db} persist={persist} addAudit={addAudit} session={session} onGoInventario={() => setView("inventario")} />}
           {view === "pagos" && <PagosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "proveedores" && <ProveedoresModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}

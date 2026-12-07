@@ -306,7 +306,7 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
 
 /* ------------------------------ Llamada guiada ------------------------------ */
 
-function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
+export function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
     valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "" };
   const [f, setF] = useState(vacio);
@@ -911,7 +911,7 @@ function ComentarioAuditoria({ texto, max }) {
 }
 
 // Auditoría de una instalación no realizada: llamar al cliente y registrar si el técnico la hizo por aparte, si aplica descuento, el valor y comentarios.
-function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecnicoId, canEdit, ui, onClose, onSaved }) {
+export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecnicoId, canEdit, ui, onClose, onSaved }) {
   const deMonitoreo = !!(a && a.monitoreo_id); // copiada de un monitoreo: el resultado de la llamada es opcional
   const [resultado, setResultado] = useState(a ? a.resultado || "" : "");
   const [descuento, setDescuento] = useState(a ? (a.aplica_descuento ? "si" : "no") : "");
