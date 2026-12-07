@@ -4,7 +4,7 @@ import * as T from "./lib/tv/tvData";
 import * as A from "./lib/auditoriaCancelacion";
 import { soloBiver } from "./lib/cierreExtreme";
 import { urlLlamada } from "./lib/whatsapp";
-import { PROCESOS, TURNOS, colaTv, colaCancela, colaAuditoria, ordenarCola } from "./lib/colaTelefonica";
+import { PROCESOS, TURNOS, INICIO_COLA, colaTv, colaCancela, colaAuditoria, ordenarCola } from "./lib/colaTelefonica";
 import { LlamadaModal, AuditoriaTvModal } from "./InstalacionTV";
 import { AuditarModal } from "./AuditoriasCancelacion";
 
@@ -13,15 +13,15 @@ import { AuditarModal } from "./AuditoriasCancelacion";
    guion, que tiene en su módulo, y se guarda allá: lo que se resuelve aquí sale de la cola y queda en los módulos de siempre.
 ============================================================================ */
 
-const DIAS = [{ v: 0, t: "Solo hoy" }, { v: 3, t: "Últimos 3 días" }, { v: 7, t: "Últimos 7 días" }, { v: 15, t: "Últimos 15 días" }, { v: 30, t: "Últimos 30 días" }];
-const COLOR_ESTADO = { "Por llamar": "gray", "No contesta": "amber", Rellamar: "amber", "Rellamar ya": "red", "Rellamar más tarde": "blue" };
+const COLOR_ESTADO = { "Por llamar": "gray", Rellamar: "amber", "Rellamar ya": "red", "Rellamar más tarde": "blue" };
 const restarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const fechaHora = (v) => (v && String(v).length > 10 ? new Date(v).toLocaleString("es-CO", { day: "2-digit", month: "2-digit", hour: "numeric", minute: "2-digit", hour12: true }) : "");
 
 export default function GestionTelefonica({ db, session, persist, addAudit, ui, onAuditoriaGuardada }) {
   const canEdit = session.role === "admin" || session.role === "operador";
   const hoy = ui.todayISO();
-  const [dias, setDias] = useState(7);
+  // Desde cuándo entra a la cola (como máximo 90 días atrás, lo que se lee de Instalación de TV).
+  const [desde, setDesde] = useState(() => { const tope = restarDias(hoy, 90); return INICIO_COLA > tope ? INICIO_COLA : tope; });
   const [tv, setTv] = useState({ cfg: null, offers: [], error: "" });
   const [cancel, setCancel] = useState({ filas: [], auditorias: [], clientes: new Map(), error: "" });
   const [aud, setAud] = useState({ mapa: new Map(), tecHist: {}, error: "" });
@@ -35,7 +35,6 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
   const vuelta = useRef(0); // para ignorar la respuesta de una lectura anterior que llegue tarde
   const datos = useRef(db);
   datos.current = db;
-  const desde = restarDias(hoy, dias);
 
   // Cada proceso se lee por separado: si uno falla, los otros siguen en la cola.
   const leer = useCallback(async () => {
@@ -84,7 +83,7 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
   }, [db.services, db.technicians, aud.tecHist]);
 
   const cola = useMemo(() => ordenarCola([
-    ...colaTv({ queue: queueTv, offerBy, hoy, ahora }),
+    ...colaTv({ queue: queueTv, offerBy, hoy, ahora, desde }),
     ...colaCancela(cancelados),
     ...(aud.error ? [] : colaAuditoria({ ofertas: tv.offers, auditorias: aud.mapa, tecnicoDe, desde })),
   ]), [queueTv, offerBy, hoy, ahora, cancelados, tv.offers, aud, tecnicoDe, desde]);
@@ -106,7 +105,7 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
   return (
     <div className="amg-gestion-tel">
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 12, lineHeight: 1.6 }}>
-        Una sola cola de llamadas. Primero van las <b>rellamadas que ya tocan</b>, luego lo que no se ha llamado <b>en orden de llegada</b>, después los que no contestaron y al final las rellamadas programadas para más tarde.
+        Una sola cola de llamadas. Primero <b>Instalación de TV</b>, después <b>Auditoría de TV</b> y por último <b>Cliente cancela</b>. En cada proceso van primero las <b>por llamar</b> (de la fecha más próxima en adelante) y luego las <b>rellamadas</b>.
         Al guardar la llamada sale de la cola y queda registrada en su módulo.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
@@ -122,8 +121,8 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
           <option value="">Todos los departamentos</option>{deptos.map((d) => <option key={d}>{d}</option>)}
         </select>
         <input className="amg-input" style={{ width: 230 }} placeholder="Buscar servicio, cliente, teléfono..." value={q} onChange={(e) => setQ(e.target.value)} />
-        <label style={{ fontSize: 12.5 }} title="Hasta cuántos días atrás entran los cancelados por cliente y las auditorías de TV pendientes">Cancelados y auditorías de{" "}
-          <select className="amg-select amg-f-dias" style={{ width: 160, display: "inline-block" }} value={dias} onChange={(e) => setDias(Number(e.target.value))}>{DIAS.map((d) => <option key={d.v} value={d.v}>{d.t}</option>)}</select>
+        <label style={{ fontSize: 12.5 }} title="Fecha del armado (TV), del servicio (auditorías) o del cierre en Extreme (cancelaciones) desde la que se muestran">Desde{" "}
+          <input type="date" className="amg-input amg-f-desde" style={{ width: 150, display: "inline-block" }} value={desde} onChange={(e) => { if (e.target.value) setDesde(e.target.value); }} />
         </label>
         <button className="amg-btn" onClick={leer}><RotateCcw size={14} /> Actualizar</button>
       </div>
@@ -153,6 +152,7 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
                 <td>{x.tecnico || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td>
                   <ui.Badge text={x.estado} color={COLOR_ESTADO[x.estado]} />
+                  {x.nota && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.nota}</div>}
                   {x.proxima && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{fechaHora(x.proxima)}</div>}
                   {x.intentos > 0 && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.intentos} intento(s)</div>}
                 </td>
