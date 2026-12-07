@@ -1,11 +1,13 @@
 // Comercial → Hoja de ruta: se ve como la del plan (frentes × fases), el administrador la edita y cualquiera con acceso la exporta a PDF.
 import { useState, useEffect } from "react";
 import { Check, AlertTriangle, Pencil, Save, Plus, X, Download } from "lucide-react";
-import { cargarHojaRuta, guardarHojaRuta, celdaKey } from "./lib/hojaRuta";
+import { cargarHojaRuta, guardarHojaRuta, celdaKey, ESTADOS, estadoDe, resumenEstados, textoResumen } from "./lib/hojaRuta";
 import { generarHojaRutaPdf } from "./lib/hojaRutaPdf";
 import { hoyLocal } from "./lib/finalizarDia";
 
 const LINEA = "2px dashed var(--accent)";
+const COLOR_ESTADO = { Pendiente: "gray", "En curso": "amber", Hecho: "green" };
+const FONDO_ESTADO = { "En curso": "rgba(217,141,52,0.14)", Hecho: "rgba(63,157,110,0.14)" };
 const CAJA = { border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px", textAlign: "center", fontSize: 12.5, height: "100%", minHeight: 52, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", whiteSpace: "pre-wrap" };
 
 export default function HojaRuta({ db, persist, addAudit, session, ui }) {
@@ -37,6 +39,7 @@ export default function HojaRuta({ db, persist, addAudit, session, ui }) {
     cambiar({
       [lista]: h[lista].filter((x) => x.id !== item.id),
       celdas: Object.fromEntries(Object.entries(h.celdas).filter(([k]) => !delItem(k))),
+      estados: Object.fromEntries(Object.entries(h.estados).filter(([k]) => !delItem(k))),
       ...(lista === "fases" && h.corte.fase === item.id ? { corte: { ...h.corte, fase: "" } } : {}),
     });
   };
@@ -44,11 +47,13 @@ export default function HojaRuta({ db, persist, addAudit, session, ui }) {
   const guardar = async () => {
     setOcupado(true); setError(""); setMsg("");
     try {
-      const actualizada = await guardarHojaRuta(borrador, session.id);
-      setDatos({ hoja: borrador, guardada: true, actualizada });
+      // Una casilla que quedó vacía pierde su marca.
+      const hoja = { ...borrador, estados: Object.fromEntries(Object.entries(borrador.estados).filter(([k, e]) => e !== "Pendiente" && estadoDe(borrador, k))) };
+      const actualizada = await guardarHojaRuta(hoja, session.id);
+      setDatos({ hoja, guardada: true, actualizada });
       setBorrador(null);
       setMsg("Hoja de ruta guardada.");
-      persist(addAudit(db, { userId: session.id, action: "Hoja de ruta comercial actualizada", record: borrador.titulo || "Hoja de ruta", oldValue: "-", newValue: `${borrador.frentes.length} frentes, ${borrador.fases.length} fases` }));
+      persist(addAudit(db, { userId: session.id, action: "Hoja de ruta comercial actualizada", record: hoja.titulo || "Hoja de ruta", oldValue: textoResumen(datos.hoja), newValue: textoResumen(hoja) }));
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); }
     setOcupado(false);
   };
@@ -96,6 +101,12 @@ export default function HojaRuta({ db, persist, addAudit, session, ui }) {
           )}
         </div>
 
+        {!editando && (
+          <div className="amg-hr-resumen" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            {["Hecho", "En curso", "Pendiente"].map((e) => <ui.Badge key={e} text={`${e}: ${resumenEstados(h)[e]}`} color={COLOR_ESTADO[e]} />)}
+          </div>
+        )}
+
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, minWidth: 150 + h.fases.length * 150, tableLayout: "fixed" }}>
             <colgroup><col style={{ width: 150 }} />{h.fases.map((f) => <col key={f.id} />)}</colgroup>
@@ -135,11 +146,22 @@ export default function HojaRuta({ db, persist, addAudit, session, ui }) {
                   </td>
                   {h.fases.map((f) => {
                     const k = celdaKey(r.id, f.id);
+                    const estado = estadoDe(h, k);
                     return (
                       <td key={f.id} style={{ padding: 4, height: 1, ...conCorte(f.id) }}>
-                        {editando
-                          ? <textarea className="amg-input amg-hr-celda" data-celda={k} rows={3} style={{ width: "100%", resize: "vertical", textAlign: "center", fontSize: 12.5 }} value={h.celdas[k] || ""} onChange={(e) => cambiar({ celdas: { ...h.celdas, [k]: e.target.value } })} />
-                          : <div style={CAJA}>{h.celdas[k] || ""}</div>}
+                        {editando ? (
+                          <>
+                            <textarea className="amg-input amg-hr-celda" data-celda={k} rows={3} style={{ width: "100%", resize: "vertical", textAlign: "center", fontSize: 12.5 }} value={h.celdas[k] || ""} onChange={(e) => cambiar({ celdas: { ...h.celdas, [k]: e.target.value } })} />
+                            <select className="amg-select amg-hr-estado" data-estado={k} aria-label="Estado" style={{ width: "100%", marginTop: 3, padding: "2px 4px", fontSize: 11.5, background: FONDO_ESTADO[estado] }} disabled={!estado} value={estado || "Pendiente"} onChange={(e) => cambiar({ estados: { ...h.estados, [k]: e.target.value } })}>
+                              {ESTADOS.map((x) => <option key={x} value={x}>{x}</option>)}
+                            </select>
+                          </>
+                        ) : (
+                          <div className="amg-hr-casilla" data-celda={k} style={{ ...CAJA, gap: 4, ...(FONDO_ESTADO[estado] ? { background: FONDO_ESTADO[estado] } : {}) }}>
+                            <div>{h.celdas[k] || ""}</div>
+                            {estado && <ui.Badge text={estado} color={COLOR_ESTADO[estado]} />}
+                          </div>
+                        )}
                       </td>
                     );
                   })}

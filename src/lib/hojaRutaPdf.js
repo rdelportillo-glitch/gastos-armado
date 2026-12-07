@@ -1,5 +1,8 @@
 // PDF de la hoja de ruta comercial (A4 horizontal): tabla de frentes × fases con la línea de decisión.
-import { celdaKey } from "./hojaRuta";
+import { celdaKey, estadoDe, textoResumen } from "./hojaRuta";
+
+// Fondo de la casilla y color de la letra de cada estado.
+const COLOR_ESTADO = { "En curso": { fondo: [253, 238, 209], letra: [138, 88, 0] }, Hecho: { fondo: [222, 242, 230], letra: [30, 110, 70] }, Pendiente: { fondo: [255, 255, 255], letra: [130, 130, 130] } };
 
 // La letra estándar del PDF no tiene algunos signos: se cambian por su equivalente para que no salgan como basura.
 const SIGNOS = { "≥": ">=", "≤": "<=", "→": "->", "←": "<-", "“": '"', "”": '"', "‘": "'", "’": "'", "–": "-", "—": "-", "…": "...", "•": "·", "−": "-" };
@@ -27,6 +30,7 @@ export async function generarHojaRutaPdf(hoja, hoy) {
   // Columna de la tabla (0 = frentes) después de la cual va la línea de decisión; 0 = sin línea.
   const corte = hoja.fases.findIndex((f) => f.id === hoja.corte.fase) + 1;
   let xCorte = null;
+  const estadoCelda = (d) => (d.section === "body" && d.column.index > 0 ? estadoDe(hoja, celdaKey(hoja.frentes[d.row.index].id, hoja.fases[d.column.index - 1].id)) : "");
   autoTable(doc, {
     startY: y + 10,
     margin: { left: margen, right: margen, bottom: 52 },
@@ -37,7 +41,19 @@ export async function generarHojaRutaPdf(hoja, hoy) {
     styles: { font: "helvetica", fontSize: hoja.fases.length > 6 ? 8 : 9.5, cellPadding: 8, halign: "center", valign: "middle", textColor: [30, 30, 30], lineColor: [200, 196, 188], lineWidth: 0.8, overflow: "linebreak", minCellHeight: 44 },
     headStyles: { fillColor: [236, 236, 236], textColor: [20, 20, 20], fontStyle: "bold", minCellHeight: 36 },
     columnStyles: { 0: { fontStyle: "bold", halign: "left", cellWidth: 112 } },
+    // La casilla con estado se pinta y deja espacio abajo para escribirlo (el nombre va además del color, por si se imprime en blanco y negro).
+    didParseCell: (d) => {
+      const e = estadoCelda(d);
+      if (!e) return;
+      d.cell.styles.fillColor = COLOR_ESTADO[e].fondo;
+      d.cell.styles.cellPadding = { top: 8, right: 8, bottom: 19, left: 8 };
+    },
     didDrawCell: (d) => {
+      const e = estadoCelda(d);
+      if (e) {
+        doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...COLOR_ESTADO[e].letra);
+        doc.text(e.toUpperCase(), d.cell.x + d.cell.width / 2, d.cell.y + d.cell.height - 7, { align: "center" });
+      }
       if (!corte || d.column.index !== corte) return;
       xCorte = d.cell.x + d.cell.width;
       doc.setDrawColor(...AZUL).setLineWidth(1.8);
@@ -65,7 +81,7 @@ export async function generarHojaRutaPdf(hoja, hoy) {
   for (let i = 1; i <= paginas; i++) {
     doc.setPage(i);
     doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(140, 140, 140);
-    doc.text(`Biver · Área comercial · Generado el ${hoy}`, margen, alto - 20);
+    doc.text(`Biver · Área comercial · Generado el ${hoy} · ${textoResumen(hoja)}`, margen, alto - 20);
     doc.text(`Página ${i} de ${paginas}`, ancho - margen, alto - 20, { align: "right" });
   }
   return doc;

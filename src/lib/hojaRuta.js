@@ -7,11 +7,22 @@ const KEY = "comercial_hoja_ruta";
 
 export const celdaKey = (frenteId, faseId) => `${frenteId}|${faseId}`;
 
+// Estado de cada casilla con texto (sin marca = Pendiente). Una casilla vacía no tiene estado.
+export const ESTADOS = ["Pendiente", "En curso", "Hecho"];
+export const estadoDe = (hoja, k) => (String(hoja.celdas[k] || "").trim() ? hoja.estados[k] || "Pendiente" : "");
+export const resumenEstados = (hoja) => {
+  const n = Object.fromEntries(ESTADOS.map((e) => [e, 0]));
+  hoja.frentes.forEach((r) => hoja.fases.forEach((f) => { const e = estadoDe(hoja, celdaKey(r.id, f.id)); if (e) n[e] += 1; }));
+  return n;
+};
+export const textoResumen = (hoja) => { const n = resumenEstados(hoja); return ["Hecho", "En curso", "Pendiente"].map((e) => `${e}: ${n[e]}`).join(" · "); };
+
 export const hojaVacia = () => ({
   titulo: "Hoja de ruta comercial", subtitulo: "",
   fases: [{ id: "f1", nombre: "Días 1-30", etapa: "" }, { id: "f2", nombre: "Días 31-60", etapa: "" }, { id: "f3", nombre: "Días 61-90", etapa: "" }],
   frentes: [{ id: "r1", nombre: "" }],
   celdas: {},
+  estados: {},
   corte: { fase: "", texto: "" },
 });
 
@@ -22,6 +33,7 @@ const normalizar = (v) => {
     fases: Array.isArray(v.fases) && v.fases.length ? v.fases : base.fases,
     frentes: Array.isArray(v.frentes) && v.frentes.length ? v.frentes : base.frentes,
     celdas: v.celdas || {},
+    estados: v.estados || {},
     corte: { fase: (v.corte && v.corte.fase) || "", texto: (v.corte && v.corte.texto) || "" },
   };
 };
