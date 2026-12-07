@@ -119,6 +119,17 @@ export function conFechaDelDia(fila, dia) {
   return fila.map((v, k) => (k === i ? ddmmyyyy(dia) : v));
 }
 
+// En el histórico la causal es la AUDITADA y nunca va vacía: lo que nadie auditó dice PENDIENTE. Los armados en almacén traen la suya.
+export const causalDelHistorico = (r) => String(r.causal_auditada || "").trim() || (r.tipo === "Armado en almacén" ? "" : "PENDIENTE");
+
+// Lo mismo en la fila del CSV de los registros guardados sin causal (no se modifica lo guardado: se completa al leer). ARMADO? dice entonces PENDIENTE.
+function conCausalPendiente(fila, r) {
+  const iCa = CSV_CARGA_HEADERS.indexOf("Causal auditada"), iArm = CSV_CARGA_HEADERS.indexOf("ARMADO?");
+  const causal = causalDelHistorico(r);
+  if (!causal || String(fila[iCa] || "").trim() || String(r.causal_auditada || "").trim()) return fila;
+  return fila.map((v, i) => (i === iCa ? causal : i === iArm && v !== "CANCELADOS" ? "PENDIENTE" : v));
+}
+
 // Filas del CSV de Carga de filas del histórico: la guardada al finalizar el día (fila_csv) o, en días anteriores, la reconstruida con el registro archivado de Carga y lo que guardó el histórico.
 export function filasCsvDeHistorico({ rows, services, technicians, causales, regionLabel, coordDe, empresaDe }) {
   // Los casos de preventiva no son SERVICIO MAL CERRADO, tampoco en las filas guardadas antes de esta regla (no se modifica lo guardado: se corrige al leer).
@@ -129,5 +140,5 @@ export function filasCsvDeHistorico({ rows, services, technicians, causales, reg
   const filas = filasCsvCarga({ registros: recs.map((x) => x.rec), technicians, causales, valorTvDe: (s) => s._valorTv, regionLabelDe: (s) => regionLabel(s._region), coordDe });
   const reconstruida = new Map(recs.map((x, i) => [x.r.id, filas[i]]));
   const ctx = { technicians, regionLabel, coordDe, empresaDe };
-  return rows.map((r) => conFechaDelDia(sinMalCerradoQueNoAplica(Array.isArray(r.fila_csv) ? r.fila_csv : reconstruida.get(r.id) || filaDesdeHistorico(r, ctx)), r.day));
+  return rows.map((r) => conFechaDelDia(conCausalPendiente(sinMalCerradoQueNoAplica(Array.isArray(r.fila_csv) ? r.fila_csv : reconstruida.get(r.id) || filaDesdeHistorico(r, ctx)), r), r.day));
 }

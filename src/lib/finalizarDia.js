@@ -92,14 +92,14 @@ export async function finalizarDiaCarga({ db, day, session, persist, addAudit, r
   const valorTvDe = sinTvYaGuardada(await cargarValoresTv(paraHistorico), previas);
   // Se guarda también la fila completa del CSV de Carga (con su orden), para que el CSV del histórico sea igual al de Carga.
   const extra = filasDeLaTanda({ paraHistorico, retenidos, previas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOfService(s)), coordDe });
-  // Lo que no se realizó y no se auditó vuelve a pendientes: en el histórico queda con la causal auditada PENDIENTE (en la fila y en su CSV), no vacía.
-  const pendSinCausal = new Set(noRealizados.filter((s) => !s.causalAuditada).map((s) => s.id));
+  // La causal auditada nunca queda vacía en el histórico: lo que se cierra sin auditar (realizado o no) queda PENDIENTE, en la fila y en su CSV.
+  const pendSinCausal = new Set(paraHistorico.filter((s) => vacio(s.causalAuditada)).map((s) => s.id));
   const idxCausalAud = CSV_CARGA_HEADERS.indexOf("Causal auditada");
   const idxArmado = CSV_CARGA_HEADERS.indexOf("ARMADO?");
   const regDe = new Map(paraHistorico.map((s) => [s.id, s]));
   await saveSnapshot(buildSnapshot(paraHistorico, db.technicians, regionOfService, session, valorTvDe).map((r) => {
     const x = { ...r, ...(extra.get(r.service_id) || {}) };
-    if (!pendSinCausal.has(r.service_id)) return x;
+    if (!pendSinCausal.has(r.service_id) || x.tipo === "Armado en almacén") return x;
     // Con la causal PENDIENTE, ARMADO? también dice PENDIENTE (CANCELADOS si es una devolución): se calcula igual que al auditar a mano, no se deja vacío.
     const armado = calcularCierre({ ...regDe.get(r.service_id), causalAuditada: "PENDIENTE" }, "").armado || "PENDIENTE";
     return { ...x, causal_auditada: "PENDIENTE", armado,
