@@ -8,7 +8,7 @@ import {
   UserCog, BarChart3, Settings, LogOut, Menu, Search, X, Pencil, Check,
   AlertTriangle, ChevronDown, ChevronRight, Paperclip, Filter, Download,
   Wrench, Ban, RotateCcw, Plus, ShieldAlert, CircleDot, Upload, FileDown,
-  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus,
+  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus, Route,
 } from "lucide-react";
 import { inferirLineas } from "./lib/asignacion/lineaInfer";
 import { loadCoordinadores, saveCoordinadores, coordinadorDe, aplicarCoordinadores, sugerirAsignaciones, llaveDepto, COORDINADORES_DEFAULT } from "./lib/coordinadores";
@@ -57,6 +57,7 @@ import * as Prod from "./lib/productividad";
 import { tiempoJamarDe, tiempoJamarTotal } from "./lib/tiempoJamar";
 import ReporteTecnicoIntegral from "./ReporteTecnicoIntegral";
 import Ventas from "./Ventas";
+import HojaRuta from "./HojaRuta";
 import Clientes from "./Clientes";
 import { inventarioVentas, cargarCatalogo as cargarCatalogoVenta, guardarPrecio as guardarPrecioVenta, fmtCOP as fmtCOPVenta } from "./lib/ventas";
 import { estadoVenta } from "./lib/ventaListo";
@@ -991,6 +992,8 @@ const NAV_ITEMS = [
   { key: "historico", label: "Histórico de asignación", icon: History, roles: ["admin", "operador", "consulta"] },
   { key: "instalaciontv", label: "Instalación de TV", icon: Tv, roles: ["admin", "operador", "consulta", "tecnico"] },
   { key: "ventas", label: "Ventas", icon: ShoppingCart, roles: ["admin", "operador", "consulta", "tecnico"] },
+  // Comercial: frentes × fases del plan comercial; la edita el administrador y se exporta a PDF.
+  { key: "hojaruta", label: "Hoja de ruta", icon: Route, roles: ["admin", "operador", "consulta"] },
   // Catálogo de Productos de armado en solo lectura: lo ve el técnico con contrato Producción (lo decide la base de datos, sql/68).
   { key: "productosarmado", label: "Productos de armado", icon: Package, roles: ["tecnico"] },
   { key: "clientes", label: "Consulta de cliente", icon: UserSearch, roles: ["admin", "operador", "consulta"] },
@@ -1017,7 +1020,7 @@ const NAV_GROUPS = [
   { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma", "auditoriacancel"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
-  { label: "Comercial", keys: ["instalaciontv", "ventas"] },
+  { label: "Comercial", keys: ["instalaciontv", "ventas", "hojaruta"] },
   { label: "Operación", keys: ["miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
   { label: "Inventario", keys: ["inventario", "productos"] },
   { label: "Administración", keys: ["categorias", "maestros", "usuarios", "configuracion"] },
@@ -1348,6 +1351,7 @@ export default function App() {
           {view === "midesempeno" && <MiDesempeno db={db} session={session} ui={ASIGNACION_UI} />}
           {view === "instalaciontv" && <InstalacionTVModule db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
           {view === "ventas" && <Ventas db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
+          {view === "hojaruta" && <HojaRuta db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
           {view === "productosarmado" && <ProductosArmadoTecnico />}
           {view === "clientes" && <Clientes db={db} ui={ASIGNACION_UI} />}
           {view === "monitoreodigital" && <MonitoreosModule canal="Digital" db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} prefill={monPrefill} onPrefillUsed={() => setMonPrefill(null)} />}
