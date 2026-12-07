@@ -75,11 +75,12 @@ export function plantillaProductos() {
       ["Hoja Productos · CÓDIGO", "Sí", "Código del producto (único). Si se repite, queda el primero."],
       ["Hoja Productos · PRODUCTO", "Sí", "Nombre del producto."],
       ["Hoja Productos · TIEMPOS", "Recomendada", "Minutos de armado. Sin tiempo, el producto no se puede asignar hasta que lo tenga."],
-      ["Hoja Productos · # Personas Armado", "No", "1 o 2 (si se deja vacío cuenta 1)."],
+      ["Hoja Productos · # Personas Armado", "No", "1 o 2. Vacío: se deja el que tiene el producto (uno nuevo queda en 1)."],
       ["Hoja Productos · precios, CÓDIGO2, PROVEEDOR", "No", "Precio de armado individual y entre dos, código alterno y proveedor."],
       ["Hoja Complejidad", "No", "Una fila por línea y sublínea: Complejidad = Baja, Media o Alta; Empotrable = Si o No. Alta o empotrable lo toma un técnico senior."],
       ["Línea y sublínea de cada producto", "", "No va en esta plantilla: se completa en Maestros → Productos de armado con el botón 'Completar línea y sublínea'."],
       ["Qué hace la importación", "", "Crea lo nuevo y actualiza lo que ya existe; no borra nada. Las filas de ejemplo son solo guía."],
+      ["Actualizar solo algunos datos", "", "Puedes quitar las columnas que no quieras cambiar (siempre van CÓDIGO y PRODUCTO). Una columna que no esté, o una celda vacía, no modifica lo que ya tiene el producto."],
     ])],
   ]);
 }
