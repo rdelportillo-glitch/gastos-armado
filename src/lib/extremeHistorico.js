@@ -2,10 +2,10 @@
 // Al cargar el reporte de Extreme en Carga solo se actualizan los servicios que siguen abiertos; los de un día ya finalizado quedaban "sin coincidencia" y el histórico se quedaba con lo que
 // Extreme había reportado hasta la hora del cierre (por ejemplo, hasta las 5 pm). Aquí esas filas se cruzan con el histórico (por servicio y código) y se actualizan la causal de Extreme,
 // el estado de Extreme y el diagnóstico, se iguala el resultado a lo que dice Extreme y se recalculan las columnas derivadas (ARMADO?, CAUSALES, GARANTIA, AUDITORIA...) y el CSV guardado,
-// con la misma lógica de «Editar registro» del Histórico. La causal AUDITADA ya puesta no se toca (tampoco la PENDIENTE); si no hay ninguna y Extreme trae causal, queda PENDIENTE
+// con la misma lógica de «Editar registro» del Histórico. La causal AUDITADA ya puesta no se toca (tampoco la PENDIENTE); si no hay ninguna queda PENDIENTE
 // hasta que se audite (nunca vacía). No se toca lo que ya está en Carga ni los servicios que volvieron a Pendientes.
 import { supabase } from "./supabaseClient";
-import { camposCierreDeHistorico, parcharFilaCsv } from "./asignacion/csvCarga";
+import { camposCierreDeHistorico, parcharFilaCsv, causalDelHistorico } from "./asignacion/csvCarga";
 import { gestionDeCausal } from "./asignacion/cierreColumnas";
 import { updateHistoryRow } from "./asignacion/history";
 
@@ -66,8 +66,8 @@ export function planHistoricoExtreme({ filas, historia, technicians, causales, d
     const estado = estadoDeExtreme(f.estado) || h.estado_extreme || null;
     const causalExt = String(f.causal || "").trim() || h.causal_extreme || null;
     const diag = String(f.diagnostico || "").trim() || h.diagnostico || null;
-    // Lo que ya tiene causal auditada (incluida la PENDIENTE) se conserva; sin auditar y con causal de Extreme queda PENDIENTE. Los armados en almacén traen la suya.
-    const aud = String(h.causal_auditada || "").trim() ? h.causal_auditada : (causalExt && h.tipo !== "Armado en almacén" ? "PENDIENTE" : null);
+    // Lo que ya tiene causal auditada (incluida la PENDIENTE) se conserva; sin auditar queda PENDIENTE. Los armados en almacén traen la suya.
+    const aud = causalDelHistorico(h) || null;
     // Resultado: igual a lo que dice Extreme, salvo lo cancelado o devuelto (esa causal auditada manda).
     const protegido = ["Cancelado", "Devuelto"].includes(gestionDe(aud || ""));
     const resultado = protegido || !estado ? h.resultado : (estado === "Realizado" ? "Realizado" : "No realizado");

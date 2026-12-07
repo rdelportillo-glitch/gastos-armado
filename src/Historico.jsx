@@ -4,7 +4,7 @@ import { Download, AlertTriangle, Pencil, History, Ban, RotateCcw, CalendarClock
 import { gestionDeCausal } from "./lib/asignacion/cierreColumnas";
 import CambiosRegistros from "./CambiosRegistros";
 import { fetchHistory, aggregateHistory, loadRegionInfo, updateHistoryRow, anularHistoryRow, restaurarHistoryRow } from "./lib/asignacion/history";
-import { CSV_CARGA_HEADERS, filasCsvDeHistorico, camposCierreDeHistorico, parcharFilaCsv } from "./lib/asignacion/csvCarga";
+import { CSV_CARGA_HEADERS, filasCsvDeHistorico, camposCierreDeHistorico, parcharFilaCsv, causalDelHistorico } from "./lib/asignacion/csvCarga";
 import { ddmmyyyy } from "./lib/asignacion/outputs";
 import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/armados/armadosHistorico";
 import { useZonaCoord } from "./lib/useCoordinadores";
@@ -49,7 +49,7 @@ function EditarHistoricoModal({ ui, db, row, onClose, onSave }) {
       const apoyo = db.technicians.find((t) => t.id === f.apoyoId);
       const nuevo = {
         ...row, technician_id: tec ? tec.id : null, technician_name: tec ? tec.name : (f.technician_id === (row.technician_id || "") ? row.technician_name : null), helper_name: apoyo ? apoyo.name : null,
-        resultado: f.resultado, estado_extreme: f.estado_extreme || null, causal_extreme: f.causal_extreme.trim() || null, causal_auditada: f.causal_auditada || null, diagnostico: f.diagnostico.trim() || null,
+        resultado: f.resultado, estado_extreme: f.estado_extreme || null, causal_extreme: f.causal_extreme.trim() || null, causal_auditada: causalDelHistorico({ ...row, causal_auditada: f.causal_auditada }) || null, diagnostico: f.diagnostico.trim() || null,
         cliente: f.cliente.trim() || null, direccion: f.direccion.trim() || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null,
         notas: f.notas.trim() || null, solucion: f.solucion.trim() || null, primer_piso: f.primer_piso || null,
       };
@@ -74,7 +74,7 @@ function EditarHistoricoModal({ ui, db, row, onClose, onSave }) {
         <div>{lbl("Resultado")}<select className="amg-select" value={f.resultado} onChange={(e) => setF({ ...f, resultado: e.target.value })}><option>Realizado</option><option>No realizado</option></select></div>
         <div>{lbl("Estado Extreme")}<select className="amg-select" value={f.estado_extreme} onChange={(e) => setF({ ...f, estado_extreme: e.target.value })}><option value="">-</option><option>Realizado</option><option>No realizado</option></select></div>
         <div>{lbl("Causal Extreme")}<input className="amg-input" value={f.causal_extreme} onChange={(e) => setF({ ...f, causal_extreme: e.target.value })} /></div>
-        <div>{lbl("Causal auditada")}<select className="amg-select" value={f.causal_auditada} onChange={(e) => setF({ ...f, causal_auditada: e.target.value })}><option value="">Sin auditar</option>{causales.map((n) => <option key={n}>{n}</option>)}</select></div>
+        <div>{lbl("Causal auditada")}<select className="amg-select" value={f.causal_auditada} onChange={(e) => setF({ ...f, causal_auditada: e.target.value })}><option value="">Sin auditar (queda PENDIENTE)</option>{causales.map((n) => <option key={n}>{n}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}>{lbl("Diagnóstico")}<textarea className="amg-textarea" rows={2} value={f.diagnostico} onChange={(e) => setF({ ...f, diagnostico: e.target.value })} /></div>
         <div>{lbl("Cliente")}<input className="amg-input" value={f.cliente} onChange={(e) => setF({ ...f, cliente: e.target.value })} /></div>
         <div>{lbl("Ciudad")}<input className="amg-input" value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })} /></div>
@@ -277,7 +277,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   const topTec = useMemo(() => [...porTecnico].sort((a, b) => b.realizados - a.realizados).slice(0, 10).map((g) => ({ name: g.name, Realizados: g.realizados, "No realizados": g.noRealizados })), [porTecnico]);
   const causales = useMemo(() => {
     const m = {};
-    f.filter((r) => r.resultado === "No realizado").forEach((r) => { const k = r.causal_auditada || r.causal_extreme || "Sin causal"; m[k] = (m[k] || 0) + (Number(r.quantity) || 1); });
+    f.filter((r) => r.resultado === "No realizado").forEach((r) => { const k = causalDelHistorico(r) || r.causal_extreme || "Sin causal"; m[k] = (m[k] || 0) + (Number(r.quantity) || 1); });
     return Object.entries(m).map(([name, value]) => ({ name: name.length > 34 ? name.slice(0, 34) + "…" : name, value })).sort((a, b) => b.value - a.value).slice(0, 8);
   }, [f]);
 
@@ -446,7 +446,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
                     <tr key={r.id} style={r.anulado ? { opacity: 0.55, textDecoration: "line-through" } : undefined} title={r.anulado ? `Anulado: ${r.anulado_motivo || "-"}` : undefined}>
                       <td className="amg-mono">{ui.fmtDate(r.day)}</td><td style={{ whiteSpace: "nowrap" }}>{label(r.region)}</td><td>{r.technician_name || "-"}</td><td className="amg-mono">{r.ruta_orden ?? "-"}</td>
                       <td className="amg-mono">{r.servicio}{pqrDeFila(r) && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>PQR {pqrDeFila(r)}</div>}</td><td>{r.producto}</td><td>{r.ciudad || "-"}</td><td>{r.barrio || "-"}</td><td><ui.HoverText text={r.direccion} maxChars={30} /></td>
-                      <td>{r.anulado ? <ui.Badge text="Anulado" color="amber" /> : <ui.Badge text={r.esTv ? "TV efectiva" : r.resultado} color={r.resultado === "Realizado" ? "green" : "red"} />}</td><td>{r.esTv ? `${r.tiempo_min} min` : r.causal_auditada || r.causal_extreme || "-"}</td>
+                      <td>{r.anulado ? <ui.Badge text="Anulado" color="amber" /> : <ui.Badge text={r.esTv ? "TV efectiva" : r.resultado} color={r.resultado === "Realizado" ? "green" : "red"} />}</td><td>{r.esTv ? `${r.tiempo_min} min` : causalDelHistorico(r) || r.causal_extreme || "-"}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{(() => {
                         if (r.anulado || r.esTv) return "-";
                         const c = cierreDe(r);
