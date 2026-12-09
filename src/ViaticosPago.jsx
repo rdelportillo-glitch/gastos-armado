@@ -10,7 +10,7 @@ import { loadAuxilio, AUXILIO_DEFAULT, cargarArmadosAlmacen } from "./lib/auxili
 import { calcularPicoPlaca } from "./lib/picoPlaca";
 import {
   plano, VIATICOS_DEFAULT, loadViaticosConfig, saveViaticosConfig, loadMunicipiosViatico, loadPagosViatico, calcularViaticos, lineasDePago,
-  COLUMNAS_PAGO, beneficiariosDelDia, filaPlantilla, diaHabilAnterior,
+  COLUMNAS_PAGO, beneficiariosDelDia, filaPlantilla, diaHabilAnterior, diasDeCumpleParaPago,
 } from "./lib/viaticos";
 
 /* ============================================================================
@@ -114,6 +114,9 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
   const [diaManual, setDiaManual] = useState(""); // día de los viáticos elegido a mano (festivos u otros casos); vacío = el día hábil anterior
   useEffect(() => { setDiaManual(""); }, [fecha]);
   const diaViatico = diaManual && diaManual <= fecha ? diaManual : diaHabilAnterior(fecha);
+  // Cumpleaños: se pagan en día hábil, así que lo de un domingo o un festivo anterior sale en esta fecha de pago (y en un domingo o festivo no sale nada).
+  const diasCumple = useMemo(() => diasDeCumpleParaPago(fecha), [fecha]);
+  const desdePagos = diasCumple.length && diasCumple[0] < diaViatico ? diasCumple[0] : diaViatico;
   const [cfg, setCfg] = useState(VIATICOS_DEFAULT);
   const [municipios, setMunicipios] = useState([]);
   const [auxCfg, setAuxCfg] = useState(AUXILIO_DEFAULT);
@@ -141,20 +144,20 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
     setSel(new Set());
     fetchHistory({ from: diaViatico, to: fecha }).then((r) => { if (alive) setHist(r); }).catch((e) => { if (alive) setError(e.message); });
     cargarArmadosAlmacen({ from: diaViatico, to: diaViatico }).then((r) => { if (alive) setAlmacenDia(r); }).catch(() => { if (alive) setAlmacenDia([]); });
-    loadPagosViatico(diaViatico, fecha).then((r) => { if (alive) setPagos(r); }).catch((e) => { if (alive) setError(`${e.message}. Si es la primera vez, falta correr el SQL sql/44.`); });
+    loadPagosViatico(desdePagos, fecha).then((r) => { if (alive) setPagos(r); }).catch((e) => { if (alive) setError(`${e.message}. Si es la primera vez, falta correr el SQL sql/44.`); });
     return () => { alive = false; };
-  }, [fecha, diaViatico, recarga]);
+  }, [fecha, diaViatico, desdePagos, recarga]);
 
   const lineas = useMemo(() => {
     // Viáticos: lo ya finalizado (histórico) del día vencido hábil. Pico y placa: la ruta de la fecha de pago (histórico y lo enviado a Carga sin finalizar).
     const viaticos = calcularViaticos({ rows: hist.filter((r) => r.day === diaViatico), municipios, causales: db.causales, cfg });
     const rowsPyp = calcularPicoPlaca({ hist: hist.filter((r) => r.day === fecha), services: db.services, technicians: db.technicians, from: fecha, to: fecha, rules, auxCfg });
-    // Bono de cumpleaños: quien cumple años en la fecha de pago (la fecha de nacimiento está en Personal; la matriz, en Maestros → Bono de cumpleaños).
-    const cumple = lineasCumpleanos({ technicians: db.technicians, fecha, cfg: cfg.cumpleanos });
+    // Bono de cumpleaños: quien cumple años en la fecha de pago o en el domingo/festivo anterior (la fecha de nacimiento está en Personal; la matriz, en Maestros → Bono de cumpleaños).
+    const cumple = lineasCumpleanos({ technicians: db.technicians, fecha, dias: diasCumple, cfg: cfg.cumpleanos });
     // Armado en almacén en su día de pico y placa: se paga al día siguiente (el del día vencido hábil), con el valor fijo de Maestros → Auxilio de movilidad.
     const rowsAlmacen = calcularPicoPlaca({ hist: [], services: [], technicians: db.technicians, from: diaViatico, to: diaViatico, rules, auxCfg, almacen: almacenDia });
     return lineasDePago({ viaticos, rowsPyp, rowsAlmacen, cumple });
-  }, [hist, municipios, db.causales, db.services, db.technicians, cfg, fecha, diaViatico, rules, auxCfg, almacenDia]);
+  }, [hist, municipios, db.causales, db.services, db.technicians, cfg, fecha, diaViatico, diasCumple, rules, auxCfg, almacenDia]);
   const histAyer = hist.filter((r) => r.day === diaViatico).length;
 
   // Gastos registrados para la fecha de pago (Registrar gasto, a una persona de Personal o a un proveedor), incluidos los que se crean al marcar un viático como pagado.
@@ -237,7 +240,7 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
         <label className="amg-label" style={{ margin: 0 }} title="Por defecto es el día hábil anterior a la fecha de pago (el lunes, el sábado), sin contar domingos ni festivos de Colombia. Cámbialo solo si necesitas otro día.">Viáticos del día</label>
         <input type="date" className="amg-input" style={{ width: 150 }} value={diaViatico} max={fecha} onChange={(e) => e.target.value && setDiaManual(e.target.value)} />
         {diaManual && <button className="amg-btn" title="Vuelve al día hábil anterior" onClick={() => setDiaManual("")}>Automático</button>}
-        <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Viáticos del <b>{ui.fmtDate(diaViatico)}</b> · pico y placa y cumpleaños del <b>{ui.fmtDate(fecha)}</b> · {lineas.length} línea(s) · {fmtCOP(total(lineas))} · pendientes {fmtCOP(total(pendientes))}</span>
+        <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Viáticos del <b>{ui.fmtDate(diaViatico)}</b> · pico y placa del <b>{ui.fmtDate(fecha)}</b> · cumpleaños {diasCumple.length === 0 ? "(día no hábil: se pagan el siguiente día hábil)" : diasCumple.length === 1 ? <>del <b>{ui.fmtDate(fecha)}</b></> : <>del <b>{ui.fmtDate(diasCumple[0])}</b> al <b>{ui.fmtDate(fecha)}</b> (domingos y festivos incluidos)</>} · {lineas.length} línea(s) · {fmtCOP(total(lineas))} · pendientes {fmtCOP(total(pendientes))}</span>
         <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={exportar}><Download size={14} /> Exportar CSV</button>
         {canEdit && <button className="amg-btn" title="Registra el auxilio mensual de planes de datos (Comunicaciones › Auxilio planes de datos)" onClick={() => setPlanesOpen(true)}>Planes de datos</button>}
         {canEdit && <button className="amg-btn primary" disabled={busy || !marcados.length} onClick={marcarPagados}><Check size={14} /> {busy ? "Marcando..." : `Marcar como pagado (${marcados.length})`}</button>}

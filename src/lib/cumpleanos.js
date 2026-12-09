@@ -71,14 +71,15 @@ export function valorCumple(t, fecha, cfg) {
 
 const ddmm = (iso) => { const p = partes(iso); return p ? `${String(p.d).padStart(2, "0")}/${String(p.m).padStart(2, "0")}` : ""; };
 
-// Líneas del listado de pagos: una por persona activa que cumple años en la fecha de pago (con su valor). technicians: Personal.
-export function lineasCumpleanos({ technicians, fecha, cfg }) {
-  return (technicians || []).filter((t) => t.status === "Activo" && esCumple(t.birthDate, fecha)).map((t) => {
-    const v = valorCumple(t, fecha, cfg);
-    const edad = edadA(t.birthDate, fecha);
+// Líneas del listado de pagos: una por persona activa que cumple años en alguno de los días que se pagan (con su valor). technicians: Personal.
+// dias: los días de cumpleaños que cubre la fecha de pago (diasDeCumpleParaPago: un domingo o festivo se paga el siguiente día hábil); sin dias, solo la fecha de pago.
+export function lineasCumpleanos({ technicians, fecha, cfg, dias }) {
+  return (dias || [fecha]).flatMap((dia) => (technicians || []).filter((t) => t.status === "Activo" && esCumple(t.birthDate, dia)).map((t) => {
+    const v = valorCumple(t, dia, cfg);
+    const edad = edadA(t.birthDate, dia);
     const detalle = v.admin
-      ? `Bono de cumpleaños ${ddmm(fecha)}${edad !== null ? ` (${edad} años)` : ""}: ${v.cargo}`
-      : `Bono de cumpleaños ${ddmm(fecha)}${edad !== null ? ` (${edad} años)` : ""}: ${v.perfil} ${v.antiguedad} (${antiguedadTexto(v.meses)}${v.sinIngreso ? ", se trata como Nuevo" : ""})`;
-    return { kind: "Cumpleaños", technicianId: t.id, nombre: t.name, day: fecha, departamento: t.department || "", valor: v.valor, detalle };
-  });
+      ? `Bono de cumpleaños ${ddmm(dia)}${edad !== null ? ` (${edad} años)` : ""}: ${v.cargo}`
+      : `Bono de cumpleaños ${ddmm(dia)}${edad !== null ? ` (${edad} años)` : ""}: ${v.perfil} ${v.antiguedad} (${antiguedadTexto(v.meses)}${v.sinIngreso ? ", se trata como Nuevo" : ""})`;
+    return { kind: "Cumpleaños", technicianId: t.id, nombre: t.name, day: dia, departamento: t.department || "", valor: v.valor, detalle };
+  }));
 }
