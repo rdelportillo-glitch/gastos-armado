@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Download, AlertTriangle, Pencil, History, Ban, RotateCcw, CalendarClock, Check } from "lucide-react";
 import { gestionDeCausal } from "./lib/asignacion/cierreColumnas";
@@ -10,8 +10,10 @@ import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/arma
 import { useZonaCoord } from "./lib/useCoordinadores";
 import { cargarCierresParaHistorico, cargarCierresPorServicio, cierreMismoDia } from "./lib/cierreExtreme";
 import { empresaDeFilaCsv } from "./lib/informeJamar";
-import { cargarTvEfectivas, cargarValoresTvFaltantes } from "./lib/tv/tvHistorico";
-import { loadTvConfig, esProductoTv, esParticular } from "./lib/tv/tvData";
+import { cargarTvEfectivas, valorDeOferta } from "./lib/tv/tvHistorico";
+import { loadOffersByServicio } from "./lib/tv/tvData";
+import { esParticular, numeroInstTv } from "./lib/tv/tvText";
+import { filasHistoricoConTv, filaCsvDeTv, intercalarTv } from "./lib/asignacion/csvHistoricoTv";
 
 /* ============================================================================
    HISTÓRICO DE ASIGNACIÓN
@@ -141,10 +143,12 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     fetchHistory({ from, to, incluirAnulados: true }).then((r) => { if (alive) setRows(r); }).catch((e) => { if (alive) setError(e.message); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [from, to]);
+  const tvCarga = useRef(Promise.resolve([])); // la exportación espera a que terminen de leerse
   useEffect(() => {
     let alive = true;
     setTvRows([]); setErrorTv("");
-    cargarTvEfectivas({ from, to, technicians: db.technicians }).then((r) => { if (alive) setTvRows(r); }).catch((e) => { if (alive) setErrorTv(e.message); });
+    tvCarga.current = cargarTvEfectivas({ from, to, technicians: db.technicians, todas: true });
+    tvCarga.current.then((r) => { if (alive) setTvRows(r); }).catch((e) => { if (alive) setErrorTv(e.message); });
     return () => { alive = false; };
   }, [from, to]);
   useEffect(() => { setPage(0); }, [regionQ, techQ, resQ, empQ, from, to, tab, servicioQ, cierreQ]);
@@ -236,15 +240,17 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     const filas = filasCsvDeHistorico({ rows, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: () => "", coordDe: () => "", empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
     return new Map(rows.map((r, i) => [r.id, empresaDeFilaCsv(filas[i])]));
   }, [rows, db.services, db.technicians, db.causales, regionInfo]);
-  const empresas = useMemo(() => Array.from(new Set(activos.map((r) => empresaDe.get(r.id)).filter(Boolean))).sort((a, b) => a.localeCompare(b, "es")), [activos, empresaDe]);
+  const empresas = useMemo(() => Array.from(new Set([...activos.map((r) => empresaDe.get(r.id)), tvRows.length ? "PARTICULAR" : ""].filter(Boolean))).sort((a, b) => a.localeCompare(b, "es")), [activos, empresaDe, tvRows]);
   const pasa = (r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && (!resQ || r.resultado === resQ) && (!empQ || empresaDe.get(r.id) === empQ);
   const f = useMemo(() => activos.filter(pasa), [activos, regionQ, techQ, resQ, empQ, empresaDe]);
   const anuladosVisibles = useMemo(() => rows.filter((r) => r.anulado && pasa(r)), [rows, regionQ, techQ, resQ, empQ, empresaDe]);
 
-  // TV efectivas con los mismos filtros. No son productos: no entran en efectividad, gráficos ni CSV de Carga; se muestran en minutos, por técnico y en el detalle.
-  const empresaTv = (r) => empresaDe.get(r.origenId) || "JAMAR";
-  const tvF = useMemo(() => tvRows.filter((r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && resQ !== "No realizado" && (!empQ || empresaTv(r) === empQ)), [tvRows, regionQ, techQ, resQ, empQ, empresaDe]);
-  const tvMin = useMemo(() => tvF.reduce((s, r) => s + r.tiempo_min, 0), [tvF]);
+  // Instalaciones de TV con los mismos filtros: cada una es un registro aparte, de empresa PARTICULAR. No son productos (no entran en efectividad ni gráficos);
+  // salen en el detalle y en su CSV, y las que tienen técnico suman minutos.
+  const pasaTv = (r) => (!regionQ || String(r.region) === regionQ) && (!techQ || r.technician_name === techQ) && resQ !== "No realizado" && (!empQ || empQ === "PARTICULAR");
+  const tvF = useMemo(() => tvRows.filter(pasaTv), [tvRows, regionQ, techQ, resQ, empQ]);
+  const tvConTecnico = useMemo(() => tvF.filter((r) => r.technician_id), [tvF]);
+  const tvMin = useMemo(() => tvConTecnico.reduce((s, r) => s + r.tiempo_min, 0), [tvConTecnico]);
 
   const tot = useMemo(() => {
     const prod = f.reduce((s, r) => s + (Number(r.quantity) || 1), 0);
@@ -268,13 +274,13 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
   }, [f, regionInfo]);
   const porTecnico = useMemo(() => {
     const grupos = aggregateHistory(f).map((g) => ({ ...g, tv: 0, tvMin: 0 }));
-    tvF.forEach((r) => {
+    tvConTecnico.forEach((r) => {
       let g = grupos.find((x) => (r.technician_id && x.techId === r.technician_id) || x.name === r.technician_name);
       if (!g) { g = { techId: r.technician_id, name: r.technician_name || "Sin técnico", region: r.region, servicios: 0, movimientos: 0, productos: 0, minutos: 0, realizados: 0, noRealizados: 0, tv: 0, tvMin: 0 }; grupos.push(g); }
       g.tv += 1; g.tvMin += r.tiempo_min;
     });
     return grupos.sort((a, b) => (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.techId] ?? 9999) - (orderOf[b.techId] ?? 9999) || a.name.localeCompare(b.name, "es"));
-  }, [f, tvF, orderOf]);
+  }, [f, tvConTecnico, orderOf]);
   const topTec = useMemo(() => [...porTecnico].sort((a, b) => b.realizados - a.realizados).slice(0, 10).map((g) => ({ name: g.name, Realizados: g.realizados, "No realizados": g.noRealizados })), [porTecnico]);
   const causales = useMemo(() => {
     const m = {};
@@ -284,7 +290,9 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
 
   // Buscador por servicio: uno o varios números separados por espacio, coma o salto de línea (también encuentra por número de PQR o parte del número).
   const terminos = useMemo(() => servicioQ.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean), [servicioQ]);
-  const detalle = useMemo(() => [...f, ...tvF, ...(verAnulados ? anuladosVisibles : [])].filter((r) => !terminos.length || terminos.some((x) => `${String(r.servicio || "").toUpperCase()} ${pqrDeFila(r)}`.includes(x))).filter((r) => { if (!cierreQ) return true; const c = cierreDe(r); return !!c && c.estado === cierreQ; }).sort((a, b) => b.day.localeCompare(a.day) || (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.technician_id] ?? 9999) - (orderOf[b.technician_id] ?? 9999) || (a.ruta_orden ?? 999) - (b.ruta_orden ?? 999)), [f, tvF, anuladosVisibles, verAnulados, orderOf, terminos, pqrDe, cierreQ, validacion]);
+  // Se busca por el número de Jamar, el de PQR o el INSTTV de la instalación.
+  const coincide = (r) => !terminos.length || terminos.some((x) => `${String(r.servicio || "").toUpperCase()} ${pqrDeFila(r)} ${r.numeroTv || ""} ${esParticular(r.servicio) ? numeroInstTv(r.servicio) : ""}`.includes(x));
+  const detalle = useMemo(() => [...f, ...tvF, ...(verAnulados ? anuladosVisibles : [])].filter(coincide).filter((r) => { if (!cierreQ) return true; const c = cierreDe(r); return !!c && c.estado === cierreQ; }).sort((a, b) => b.day.localeCompare(a.day) || (a.region ?? 999) - (b.region ?? 999) || (orderOf[a.technician_id] ?? 9999) - (orderOf[b.technician_id] ?? 9999) || (a.ruta_orden ?? 999) - (b.ruta_orden ?? 999)), [f, tvF, anuladosVisibles, verAnulados, orderOf, terminos, pqrDe, cierreQ, validacion]);
   const PAGE = 50;
 
   const exportTec = () => ui.downloadCSV("historico_por_tecnico.csv",
@@ -301,21 +309,21 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     const filas = filasCsvDeHistorico({ rows: orden, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: label, coordDe: ctx.coordDe, empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
     let armadoEn = new Map();
     try { armadoEn = await fechasDeArmado(orden); } catch (e) { /* sin leer los armados: la columna usa el día de la fila */ }
-    // Instalaciones de TV marcadas Realizada después del cierre del día: su valor no quedó guardado en la fila, se completa en el CSV.
-    const iTv = CSV_CARGA_HEADERS.indexOf("VALOR INSTALACION DE TV");
-    let valorTv = new Map();
-    try {
-      const cfgTv = await loadTvConfig();
-      const asigDe = new Map((db.services || []).map((s) => [s.id, s.asig]));
-      valorTv = await cargarValoresTvFaltantes({
-        servicios: orden.map((r) => r.servicio), from,
-        esTv: (r) => esParticular(r.servicio) || esProductoTv(asigDe.get(r.service_id), cfgTv),
-        tieneValor: (r) => (r.valor_tv !== null && r.valor_tv !== undefined) || (Array.isArray(r.fila_csv) && String(r.fila_csv[iTv] ?? "").trim() !== ""),
-      });
-    } catch (e) { setErrorTv(`el CSV se descargó sin completar los valores de TV registrados después del cierre: ${e.message}`); }
+    // Cada instalación de TV va como registro aparte (PARTICULAR · INSTTV) debajo de su servicio.
+    let tvTodas = [];
+    try { tvTodas = await tvCarga.current; } catch (e) { setErrorTv(`el CSV se descargó sin los registros de instalación de TV: ${e.message}`); }
+    const valorParticular = new Map();
+    const particulares = [...new Set(orden.map((r) => String(r.servicio)).filter(esParticular))];
+    if (particulares.length) {
+      try { (await loadOffersByServicio(particulares)).filter((o) => o.ejecucion === "Realizada").forEach((o) => valorParticular.set(String(o.servicio), valorDeOferta(o))); }
+      catch (e) { /* sin leer las ofertas: el particular sale con el valor que tenga guardado */ }
+    }
+    const filasFinal = filasHistoricoConTv({ rows: orden, filas, conRegistroTv: new Set(tvTodas.map((r) => String(r.servicio))), valorParticular });
     // Al final: ¿el cierre en Extreme fue el mismo día? (lo que dice Extreme, o lo marcado a mano si el servicio no está en Extreme) y el día en que cerró.
     const cierreTxt = (r) => { const c = cierreDe(r); if (!c) return ["", ""]; if (c.origen === "extreme") return [c.estado === "mismo" ? "Mismo día" : "Otro día", ddmmyyyy(c.dia)]; if (c.origen === "manual") return [`${c.manual} (a mano)`, ""]; return ["Sin dato", ""]; };
-    ui.downloadCSV("historico_detalle.csv", [...CSV_CARGA_HEADERS, "FECHA DE ARMADO", "CIERRE EXTREME", "FECHA CIERRE EXTREME"], filas.map((fila, i) => [...(valorTv.has(orden[i].id) ? fila.map((v, k) => (k === iTv ? valorTv.get(orden[i].id) : v)) : fila), ddmmyyyy(armadoEn.get(orden[i].service_id) || orden[i].day), ...cierreTxt(orden[i])]));
+    const deCarga = orden.map((r, i) => ({ r, fila: [...filasFinal[i], ddmmyyyy(armadoEn.get(r.service_id) || r.day), ...cierreTxt(r)] }));
+    const deTv = (cierreQ ? [] : tvTodas.filter(pasaTv).filter(coincide)).map((r) => ({ r, fila: [...filaCsvDeTv(r, { usuario: extremeDeTecnico(r), regionLabel: label, coordDe: ctx.coordDe }), ddmmyyyy(r.day), "", ""] }));
+    ui.downloadCSV("historico_detalle.csv", [...CSV_CARGA_HEADERS, "FECHA DE ARMADO", "CIERRE EXTREME", "FECHA CIERRE EXTREME"], intercalarTv(deCarga, deTv).map((x) => x.fila));
   };
 
   const confirmarAnular = async () => {
@@ -377,7 +385,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px,1fr))", gap: 12, marginBottom: 14 }}>
             <ui.StatCard label="Días finalizados" value={fmt(tot.dias)} />
             <ui.StatCard label="Servicios" value={fmt(tot.servicios)} sub={`${fmt(tot.movimientos)} movimientos`} />
-            <ui.StatCard label="Productos asignados" value={fmt(tot.productos)} sub={`${fmt(tot.minutos)} min de producto${tvF.length ? ` · +${fmt(tvMin)} min de ${tvF.length} TV efectiva${tvF.length === 1 ? "" : "s"}` : ""}`} />
+            <ui.StatCard label="Productos asignados" value={fmt(tot.productos)} sub={`${fmt(tot.minutos)} min de producto${tvConTecnico.length ? ` · +${fmt(tvMin)} min de ${tvConTecnico.length} TV efectiva${tvConTecnico.length === 1 ? "" : "s"}` : ""}`} />
             <ui.StatCard label="Efectividad" value={`${pct(tot.realizados, tot.productos)}%`} sub={`${fmt(tot.realizados)} realizados`} accent />
             <ui.StatCard label="No realizados" value={fmt(tot.noRealizados)} sub="volvieron a pendientes" />
           </div>
@@ -458,7 +466,7 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
                   <tbody>{detalle.length === 0 && <tr><td colSpan={12 + (esAdmin ? 1 : 0) + (puedeRepro ? 1 : 0)} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{terminos.length ? "Ningún servicio coincide con la búsqueda en este rango de fechas." : "Sin registros para estos filtros."}</td></tr>}{detalle.slice(page * PAGE, page * PAGE + PAGE).map((r) => (
                     <tr key={r.id} style={r.anulado ? { opacity: 0.55, textDecoration: "line-through" } : undefined} title={r.anulado ? `Anulado: ${r.anulado_motivo || "-"}` : undefined}>
                       <td className="amg-mono">{ui.fmtDate(r.day)}</td><td style={{ whiteSpace: "nowrap" }}>{label(r.region)}</td><td>{r.technician_name || "-"}</td><td className="amg-mono">{r.ruta_orden ?? "-"}</td>
-                      <td className="amg-mono">{r.servicio}{pqrDeFila(r) && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>PQR {pqrDeFila(r)}</div>}</td><td>{r.producto}</td><td>{r.ciudad || "-"}</td><td>{r.barrio || "-"}</td><td><ui.HoverText text={r.direccion} maxChars={30} /></td>
+                      <td className="amg-mono">{r.esTv ? r.numeroTv || r.servicio : esParticular(r.servicio) ? numeroInstTv(r.servicio) : r.servicio}{(r.esTv || esParticular(r.servicio)) && <div style={{ fontSize: 10.5, color: "var(--text-faint)", whiteSpace: "nowrap" }}>PARTICULAR · INSTTV{r.esTv && r.numeroTv ? <><br />Jamar {r.servicio}</> : null}</div>}{pqrDeFila(r) && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>PQR {pqrDeFila(r)}</div>}</td><td>{r.producto}</td><td>{r.ciudad || "-"}</td><td>{r.barrio || "-"}</td><td><ui.HoverText text={r.direccion} maxChars={30} /></td>
                       <td>{r.anulado ? <ui.Badge text="Anulado" color="amber" /> : <ui.Badge text={r.esTv ? "TV efectiva" : r.resultado} color={r.resultado === "Realizado" ? "green" : "red"} />}</td><td>{r.esTv ? `${r.tiempo_min} min` : causalDelHistorico(r) || r.causal_extreme || "-"}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{(() => {
                         if (r.anulado || r.esTv) return "-";

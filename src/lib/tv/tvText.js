@@ -3,8 +3,11 @@ import { valorACobrar, televisoresDe } from "./tvCobro.js";
 
 export const fmtCOP = (n) => "$ " + Math.round(Number(n) || 0).toLocaleString("es-CO");
 
-// Instalaciones a clientes particulares (no vienen de Jamar): número de servicio con consecutivo propio, INSTV-0001.
-export const esParticular = (servicio) => /^INSTV-\d+$/i.test(String(servicio ?? "").trim());
+// Instalaciones a clientes particulares (no vienen de Jamar): número de servicio con consecutivo propio, INSTTV-0001 (las primeras se crearon como INSTV-0001).
+export const esParticular = (servicio) => /^INSTT?V-\d+$/i.test(String(servicio ?? "").trim());
+// Código y observación con que sale en el Histórico cada instalación de TV, y número de un particular escrito con ese prefijo.
+export const CODIGO_INSTTV = "INSTTV";
+export const numeroInstTv = (servicio) => String(servicio ?? "").trim().replace(/^INSTV-/i, "INSTTV-");
 
 // "a, b y c"
 export const unir = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} y ${l[l.length - 1]}`);
