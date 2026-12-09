@@ -162,6 +162,23 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
   const [valorDe, setValorDe] = useState(null); // oferta a la que se le completa el valor a cobrar
 
   const filas = useMemo(() => queue.map((c) => ({ c, o: offerBy.get(String(c.servicio)) || null })), [queue, offerBy]);
+  // Técnico de cada fila: el del registro vivo de Carga; si no tiene (p. ej. quedó Pendiente aunque ya se realizó), el de la oferta y, por último, el que tuvo en el histórico de asignación.
+  const tecName = useMemo(() => Object.fromEntries((db.technicians || []).map((t) => [t.id, t.name])), [db.technicians]);
+  const [tecHist, setTecHist] = useState({});
+  const faltanTec = useMemo(() => [...new Set(filas.filter((r) => !r.c.tecnicoNombre && !r.c.retirado && !(r.o && (r.o.tecnico_id || r.o.sin_tecnico)) && (!desde || r.c.fechaProg >= desde) && (!hasta || r.c.fechaProg <= hasta)).map((r) => String(r.c.servicio)))].sort(), [filas, desde, hasta]);
+  const faltanClave = faltanTec.join("|");
+  useEffect(() => {
+    if (!faltanTec.length) return undefined;
+    let alive = true;
+    T.tecnicosDeHistorico(faltanTec).then((m) => { if (alive) setTecHist(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [faltanClave]);
+  const tecnicoDe = (r) => {
+    if (r.c.tecnicoNombre) return { nombre: r.c.tecnicoNombre, deHistorico: false };
+    if (r.o && r.o.sin_tecnico) return { nombre: "", deHistorico: false }; // "Sin técnico" no se le atribuye a nadie
+    const id = (r.o && r.o.tecnico_id) || r.c.tecnicoId || tecHist[String(r.c.servicio)] || null;
+    return { nombre: (id && tecName[id]) || "", deHistorico: !!id && !(r.o && r.o.tecnico_id) && !r.c.tecnicoId };
+  };
   const estadoDe = (r) => (r.c.retirado ? "Retirado" : r.o ? r.o.estado : "Por llamar");
   // Deshacer un retiro hecho desde la llamada (o desde Gestión preventiva): el servicio vuelve a la asignación como estaba y se avisa de nuevo a quienes asignan.
   const deshacer = async (c) => {
@@ -246,7 +263,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
                 <td style={{ width: 240, minWidth: 200 }}><div style={{ whiteSpace: "normal", lineHeight: 1.3, wordBreak: "break-word" }}>{r.c.productos.join(" · ")}</div></td>
                 <td style={{ fontSize: 11.5 }}>{(r.c.tipoArmado || []).join(" · ") || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(r.c.fechaProg)}</td>
-                <td>{r.c.tecnicoNombre || <span style={{ color: "var(--text-faint)" }}>sin asignar</span>}</td>
+                <td>{(() => { const t = tecnicoDe(r); return t.nombre ? <span title={t.deHistorico ? "Según el histórico de asignación (el servicio sigue sin técnico en Asignación)" : undefined}>{t.nombre}</span> : <span style={{ color: "var(--text-faint)" }}>sin asignar</span>; })()}</td>
                 <td><ui.Badge text={estadoDe(r)} color={ESTADO_COLOR[estadoDe(r)]} />{vencida(r) && <div style={{ fontSize: 10.5, color: "var(--red)" }}>rellamada vencida</div>}{r.c.retirado && <div style={{ fontSize: 10.5, color: "var(--red)" }}>{P.TEXTO_RESULTADO[r.c.retirado.resultado] || r.c.retirado.resultado} · fuera de la asignación</div>}</td>
                 <td className="amg-mono">{r.o ? r.o.intentos : 0}</td>
                 <td className="amg-mono" style={{ fontSize: 11.5 }}>{r.o && r.o.proxima_llamada ? fmtHora(r.o.proxima_llamada) : "-"}</td>
