@@ -1,5 +1,5 @@
 // Instalación de TV a clientes particulares (no vienen de Jamar).
-// Recorren el mismo camino que cualquier servicio: una orden de Programación (empresa PARTICULAR, número INSTV-0001) que pasa a Asignación / Carga,
+// Recorren el mismo camino que cualquier servicio: una orden de Programación (empresa PARTICULAR, número INSTTV-0001) que pasa a Asignación / Carga,
 // más su oferta de Instalación de TV ya aceptada, para Ejecución y cobro y Conciliación. El consecutivo y las sincronizaciones están en sql/93.
 import { supabase } from "../supabaseClient";
 import * as P from "../programacion/progData";
@@ -25,7 +25,7 @@ export function ordenDe(f, precio) {
     customer_name: f.cliente.trim(), phone: f.telefono.trim(), customer_document: f.documento.trim() || null,
     department: f.department, city: f.city, neighborhood: f.neighborhood || null, address: f.direccion.trim(), notes: f.senas.trim() || null, customer_report: null,
     scheduled_date: f.fecha, request_type: TIPO_SOLICITUD, company: EMPRESA,
-    products: [{ code: "INSTV", name: nombreProducto(f.tvs), quantity: 1, minutes: precio.minutos, persons: 1, line: "", subline: "" }],
+    products: [{ code: "INSTTV", name: nombreProducto(f.tvs), quantity: 1, minutes: precio.minutos, persons: 1, line: "", subline: "" }],
     total_minutes: precio.minutos,
   };
 }
@@ -74,7 +74,7 @@ export async function crearParticular({ f, cfg, masters, session }) {
   const precio = precioDe(cfg, null, f);
   const orden = ordenDe(f, precio);
   // Se valida la zona antes de pedir el número, para no gastar consecutivos.
-  filasUbicadas({ ...orden, order_no: "PREVIA", service_number: "INSTV-0000" }, masters);
+  filasUbicadas({ ...orden, order_no: "PREVIA", service_number: "INSTTV-0000" }, masters);
   const servicio = await siguienteNumero();
   const order = await P.createOrder({ ...orden, service_number: servicio, photos: [], requester_email: session.email || null, created_by: session.id });
   const filas = filasUbicadas(order, masters);
