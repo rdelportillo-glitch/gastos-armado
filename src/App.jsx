@@ -3208,6 +3208,8 @@ function MaestroViaticos({ db, persist, addAudit, session }) {
         Si es la primera vez y la lista sale vacía, falta correr el SQL de viáticos (sql/43) en Supabase; para los barrios, el sql/55.
       </div>
       <MaestroLista {...common} key="viaticos" entity="viático" table="viatico_municipios" orderBy="department" thenBy="municipality" hasActive newLabel="Nuevo municipio o barrio" defaults={{ expense_action: "ENVIAR", value: 0, kind: "MUNICIPIO" }}
+        exportar={{ archivo: "viaticos_por_municipio", hoja: "Viáticos", headers: ["Departamento", "Municipio o barrio", "Tipo", "Municipio al que pertenece el barrio", "Gasto viático", "Valor del viático", "Estado"],
+          fila: (r) => [r.department, r.municipality, r.kind === "BARRIO" ? "BARRIO" : "MUNICIPIO", r.parent_city || "", r.expense_action || "", Number(r.value) || 0, r.active === false ? "Inactivo" : "Activo"] }}
         searchCols={["department", "municipality"]} searchPlaceholder="Buscar departamento, municipio o barrio..." fields={fields} rowLabel={(r) => `${r.department} · ${r.municipality}${r.kind === "BARRIO" ? " (barrio)" : ""}`}
         filtersDef={[{ key: "department", label: "Todos los departamentos", options: DEPARTAMENTOS.map((d) => ({ value: d, label: d })) }, { key: "kind", label: "Municipios y barrios", options: [{ value: "MUNICIPIO", label: "Solo municipios" }, { value: "BARRIO", label: "Solo barrios" }] }]}
         columns={[{ label: "Departamento", key: "department" }, { label: "Municipio o barrio", key: "municipality" },
@@ -3218,7 +3220,7 @@ function MaestroViaticos({ db, persist, addAudit, session }) {
   );
 }
 
-function MaestroLista({ entity, table, select = "*", pk = "id", columns, searchCols, searchPlaceholder, orderBy, ascending = true, thenBy, filtersDef = [], fields, hasActive, newLabel, rowLabel, rowActions, defaults, reloadSignal, db, persist, addAudit, session }) {
+function MaestroLista({ entity, table, select = "*", pk = "id", columns, searchCols, searchPlaceholder, orderBy, ascending = true, thenBy, filtersDef = [], fields, hasActive, newLabel, rowLabel, rowActions, defaults, reloadSignal, exportar, db, persist, addAudit, session }) {
   const PAGE = 50;
   const [rows, setRows] = useState([]);
   const [count, setCount] = useState(0);
@@ -3231,7 +3233,31 @@ function MaestroLista({ entity, table, select = "*", pk = "id", columns, searchC
   const [modal, setModal] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [tick, setTick] = useState(0);
+  const [exportando, setExportando] = useState("");
   const filtersKey = JSON.stringify(filters);
+
+  // exportar: { archivo, hoja, headers, fila } → descarga TODOS los registros que cumplen la búsqueda y los filtros (no solo la página que se ve).
+  const descargar = async (formato) => {
+    setExportando("Exportando..."); setError("");
+    try {
+      const todo = [];
+      for (let p = 0; ; p++) {
+        const r = await maestrosApi.listPage(table, { select, search: q, searchCols, filters, orderBy, ascending, thenBy, page: p, pageSize: 1000 });
+        todo.push(...r.rows);
+        if (r.rows.length < 1000) break;
+      }
+      const filas = todo.map(exportar.fila);
+      if (formato === "csv") downloadCSV(`${exportar.archivo}.csv`, exportar.headers, filas);
+      else {
+        const libro = XLSX.utils.book_new();
+        const hoja = XLSX.utils.aoa_to_sheet([exportar.headers, ...filas]);
+        hoja["!cols"] = exportar.headers.map((h, i) => ({ wch: Math.min(45, Math.max(h.length, ...filas.map((f) => String(f[i] ?? "").length)) + 2) }));
+        XLSX.utils.book_append_sheet(libro, hoja, exportar.hoja);
+        XLSX.writeFile(libro, `${exportar.archivo}.xlsx`);
+      }
+    } catch (e) { setError(e.message); }
+    setExportando("");
+  };
 
   useEffect(() => { const t = setTimeout(() => { setQDeb(q); setPage(0); }, 350); return () => clearTimeout(t); }, [q]);
   useEffect(() => {
@@ -3291,6 +3317,7 @@ function MaestroLista({ entity, table, select = "*", pk = "id", columns, searchC
           </select>
         ))}
         <button className="amg-btn primary" onClick={() => setModal({})}><Plus size={14} /> {newLabel}</button>
+        {exportar && <ExportMenu busy={exportando} nota="Descarga todos los registros que cumplen la búsqueda y los filtros." items={[{ label: "Excel", onClick: () => descargar("xlsx") }, { label: "CSV", onClick: () => descargar("csv") }]} />}
       </div>
 
       {error && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> {error}. {SQL_ASIGNACION_AVISO}</div>}
