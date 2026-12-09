@@ -10,7 +10,8 @@ import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/arma
 import { useZonaCoord } from "./lib/useCoordinadores";
 import { cargarCierresParaHistorico, cargarCierresPorServicio, cierreMismoDia } from "./lib/cierreExtreme";
 import { empresaDeFilaCsv } from "./lib/informeJamar";
-import { cargarTvEfectivas } from "./lib/tv/tvHistorico";
+import { cargarTvEfectivas, cargarValoresTvFaltantes } from "./lib/tv/tvHistorico";
+import { loadTvConfig, esProductoTv, esParticular } from "./lib/tv/tvData";
 
 /* ============================================================================
    HISTÓRICO DE ASIGNACIÓN
@@ -300,9 +301,21 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
     const filas = filasCsvDeHistorico({ rows: orden, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: label, coordDe: ctx.coordDe, empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
     let armadoEn = new Map();
     try { armadoEn = await fechasDeArmado(orden); } catch (e) { /* sin leer los armados: la columna usa el día de la fila */ }
+    // Instalaciones de TV marcadas Realizada después del cierre del día: su valor no quedó guardado en la fila, se completa en el CSV.
+    const iTv = CSV_CARGA_HEADERS.indexOf("VALOR INSTALACION DE TV");
+    let valorTv = new Map();
+    try {
+      const cfgTv = await loadTvConfig();
+      const asigDe = new Map((db.services || []).map((s) => [s.id, s.asig]));
+      valorTv = await cargarValoresTvFaltantes({
+        servicios: orden.map((r) => r.servicio), from,
+        esTv: (r) => esParticular(r.servicio) || esProductoTv(asigDe.get(r.service_id), cfgTv),
+        tieneValor: (r) => (r.valor_tv !== null && r.valor_tv !== undefined) || (Array.isArray(r.fila_csv) && String(r.fila_csv[iTv] ?? "").trim() !== ""),
+      });
+    } catch (e) { setErrorTv(`el CSV se descargó sin completar los valores de TV registrados después del cierre: ${e.message}`); }
     // Al final: ¿el cierre en Extreme fue el mismo día? (lo que dice Extreme, o lo marcado a mano si el servicio no está en Extreme) y el día en que cerró.
     const cierreTxt = (r) => { const c = cierreDe(r); if (!c) return ["", ""]; if (c.origen === "extreme") return [c.estado === "mismo" ? "Mismo día" : "Otro día", ddmmyyyy(c.dia)]; if (c.origen === "manual") return [`${c.manual} (a mano)`, ""]; return ["Sin dato", ""]; };
-    ui.downloadCSV("historico_detalle.csv", [...CSV_CARGA_HEADERS, "FECHA DE ARMADO", "CIERRE EXTREME", "FECHA CIERRE EXTREME"], filas.map((fila, i) => [...fila, ddmmyyyy(armadoEn.get(orden[i].service_id) || orden[i].day), ...cierreTxt(orden[i])]));
+    ui.downloadCSV("historico_detalle.csv", [...CSV_CARGA_HEADERS, "FECHA DE ARMADO", "CIERRE EXTREME", "FECHA CIERRE EXTREME"], filas.map((fila, i) => [...(valorTv.has(orden[i].id) ? fila.map((v, k) => (k === iTv ? valorTv.get(orden[i].id) : v)) : fila), ddmmyyyy(armadoEn.get(orden[i].service_id) || orden[i].day), ...cierreTxt(orden[i])]));
   };
 
   const confirmarAnular = async () => {
