@@ -9,13 +9,24 @@ import { CSV_HEADERS } from "./asignacion/outputs";
 
 // Día vencido hábil: el día anterior a la fecha de pago, sin contar domingos ni festivos de Colombia (el lunes se pagan los viáticos del sábado; si ese sábado fue festivo, los del viernes;
 // el martes después de un lunes festivo, los del sábado). Los sábados sí cuentan: se trabaja. Si hace falta otro día, se cambia a mano en "Viáticos del día".
+const sumarDia = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const festivosPorAnio = new Map();
+const esFestivo = (iso) => { const y = Number(iso.slice(0, 4)); if (!festivosPorAnio.has(y)) festivosPorAnio.set(y, festivosColombia(y)); return festivosPorAnio.get(y).has(iso); };
+const esNoHabil = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay() === 0 || esFestivo(iso); // domingo o festivo (el sábado sí es hábil)
+
 export function diaHabilAnterior(fecha) {
-  const sumar = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const cache = new Map();
-  const festivo = (iso) => { const y = Number(iso.slice(0, 4)); if (!cache.has(y)) cache.set(y, festivosColombia(y)); return cache.get(y).has(iso); };
-  let d = sumar(fecha, -1);
-  for (let i = 0; i < 10 && (new Date(`${d}T12:00:00Z`).getUTCDay() === 0 || festivo(d)); i++) d = sumar(d, -1);
+  let d = sumarDia(fecha, -1);
+  for (let i = 0; i < 10 && esNoHabil(d); i++) d = sumarDia(d, -1);
   return d;
+}
+
+// Días de cumpleaños que se pagan en una fecha de pago. El bono se paga en día hábil: el de un domingo o un festivo se paga el siguiente día hábil (si son varios días seguidos, todos juntos).
+// Si la fecha de pago es domingo o festivo no se paga ninguno ese día. Devuelve los días en orden.
+export function diasDeCumpleParaPago(fecha) {
+  if (esNoHabil(fecha)) return [];
+  const dias = [fecha];
+  for (let d = sumarDia(fecha, -1), i = 0; i < 10 && esNoHabil(d); i++, d = sumarDia(d, -1)) dias.unshift(d);
+  return dias;
 }
 
 export const plano = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
