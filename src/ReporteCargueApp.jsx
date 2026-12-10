@@ -8,7 +8,11 @@ import { useZonaCoord } from "./lib/useCoordinadores";
    CARGUE A APP DE BIVER (Reportes)
    Archivo de servicios del día para subir a la APP Biver, con el formato de la aplicación (template_servicios). Salen los servicios de la fecha asignados en Carga
    a técnicos marcados "Usa la APP Biver" en Personal; TECNICO SUGERIDO es su código o ID de la APP. Muestra qué queda por fuera y por qué.
+   Con la lista de chequeo se elige de cuáles de esos técnicos sale el archivo (por ejemplo, los del piloto); la elección se recuerda en este equipo.
 ============================================================================ */
+
+const CLAVE_ELEGIDOS = "amg_cargue_app_tecnicos"; // ids elegidos; sin nada guardado salen todos
+const leerElegidos = () => { try { const v = JSON.parse(localStorage.getItem(CLAVE_ELEGIDOS)); return Array.isArray(v) ? v : null; } catch (e) { return null; } };
 
 export default function ReporteCargueApp({ db, ui }) {
   const [fecha, setFecha] = useState(ui.todayISO());
@@ -18,7 +22,27 @@ export default function ReporteCargueApp({ db, ui }) {
 
   const deptos = useMemo(() => [...new Set((db.services || []).filter((s) => s.servicioExterno && s.date === fecha).map((s) => (s.asig && s.asig.depto) || s.departamentoExterno).filter(Boolean))].sort(), [db.services, fecha]);
   const coordinadores = useMemo(() => [...new Set(deptos.map((d) => zona.coordDe(d)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [deptos, zona.nombres]);
-  const { items, fuera } = useMemo(() => A.serviciosParaApp({ services: db.services, technicians: db.technicians, fecha, pasa: (d) => (!depto || d === depto) && (!coord || zona.coordDe(d) === coord) }), [db.services, db.technicians, fecha, depto, coord, zona.nombres]);
+  const { items: delDia, fuera } = useMemo(() => A.serviciosParaApp({ services: db.services, technicians: db.technicians, fecha, pasa: (d) => (!depto || d === depto) && (!coord || zona.coordDe(d) === coord) }), [db.services, db.technicians, fecha, depto, coord, zona.nombres]);
+  // elegidos: null = todos (también los que se marquen después en Personal).
+  const [elegidos, setElegidos] = useState(leerElegidos);
+  const [buscar, setBuscar] = useState("");
+  const guardar = (v) => {
+    setElegidos(v);
+    try { if (v === null) localStorage.removeItem(CLAVE_ELEGIDOS); else localStorage.setItem(CLAVE_ELEGIDOS, JSON.stringify(v)); } catch (e) { /* sin almacenamiento: vale mientras la pantalla esté abierta */ }
+  };
+  // La lista: los técnicos activos con la APP y su ID (tengan o no servicios ese día), con cuántos productos tienen en la fecha.
+  const conApp = useMemo(() => {
+    const n = new Map(); delDia.forEach((x) => n.set(x.tecnico.id, (n.get(x.tecnico.id) || 0) + 1));
+    return (db.technicians || []).filter((t) => n.has(t.id) || (t.usaAppBiver && String(t.appBiverId || "").trim() && t.status === "Activo"))
+      .map((t) => ({ id: t.id, nombre: t.name, productos: n.get(t.id) || 0 }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [db.technicians, delDia]);
+  const marcado = (id) => elegidos === null || elegidos.includes(id);
+  const alternar = (id) => { const base = elegidos === null ? conApp.map((t) => t.id) : elegidos; guardar(base.includes(id) ? base.filter((x) => x !== id) : [...base, id]); };
+  const marcados = conApp.filter((t) => marcado(t.id)).length;
+  const sinElegir = conApp.filter((t) => t.productos > 0 && !marcado(t.id));
+  const visibles = conApp.filter((t) => t.nombre.toLowerCase().replace(/_/g, " ").includes(buscar.trim().toLowerCase().replace(/_/g, " ")));
+  const items = useMemo(() => delDia.filter((x) => marcado(x.tecnico.id)), [delDia, elegidos]);
   const filas = useMemo(() => A.filasApp(items, fecha), [items, fecha]);
   const servicios = new Set(items.map((x) => x.s.servicioExterno)).size;
   const tecnicos = new Set(items.map((x) => x.tecnico.id)).size;
@@ -41,7 +65,28 @@ export default function ReporteCargueApp({ db, ui }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Filas del archivo" value={filas.length} sub="una por producto" accent />
         <ui.StatCard label="Servicios" value={servicios} />
-        <ui.StatCard label="Técnicos con la APP" value={tecnicos} />
+        <ui.StatCard label="Técnicos en el archivo" value={tecnicos} />
+      </div>
+
+      <div className="amg-card amg-piloto" style={{ padding: 12, marginBottom: 14 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 8 }}>
+          <b style={{ fontSize: 13 }}>Técnicos que salen en el archivo</b>
+          <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{marcados} de {conApp.length} elegidos</span>
+          <input className="amg-input" style={{ width: 220, marginLeft: "auto" }} placeholder="Buscar técnico..." value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+          <button className="amg-btn" onClick={() => guardar(null)}>Marcar todos</button>
+          <button className="amg-btn" onClick={() => guardar([])}>Quitar todos</button>
+        </div>
+        {conApp.length === 0
+          ? <div style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Ningún técnico activo tiene marcado "Usa la APP Biver" con su ID en Personal.</div>
+          : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px,1fr))", gap: "6px 14px", maxHeight: 220, overflowY: "auto" }}>
+            {visibles.map((t) => (
+              <label key={t.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, cursor: "pointer" }}>
+                <input type="checkbox" checked={marcado(t.id)} onChange={() => alternar(t.id)} />
+                <span>{t.nombre} <span style={{ color: "var(--text-faint)" }}>· {t.productos ? `${t.productos} producto${t.productos === 1 ? "" : "s"}` : "sin servicios ese día"}</span></span>
+              </label>
+            ))}
+          </div>}
+        {sinElegir.length > 0 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>{sinElegir.length} técnico(s) con servicios ese día no están elegidos: no van en el archivo.</div>}
       </div>
 
       {(fuera.sinApp.length > 0 || fuera.sinId.length > 0 || fuera.sinTecnico > 0 || sinTiempo > 0 || sinTelefono > 0 || sinCedula > 0) && (
@@ -67,7 +112,7 @@ export default function ReporteCargueApp({ db, ui }) {
                 <td>{x.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.barrio}</div></td><td>{x.producto}</td><td className="amg-mono">{x.codigo}</td><td className="amg-mono">{x.minutos || "-"}</td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay servicios de esa fecha asignados a técnicos que usen la APP Biver (marca "Usa la APP Biver" y su ID en Personal).</td></tr>}
+            {items.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>{delDia.length ? "Ninguno de los técnicos elegidos tiene servicios en esa fecha." : 'No hay servicios de esa fecha asignados a técnicos que usen la APP Biver (marca "Usa la APP Biver" y su ID en Personal).'}</td></tr>}
           </tbody>
         </table>
         {items.length > 300 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 300; el archivo trae todos.</div>}
