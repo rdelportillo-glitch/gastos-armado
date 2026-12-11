@@ -148,6 +148,22 @@ function FiltrosZona({ zona, depto, setDepto, coord, setCoord, deptos }) {
 
 /* ---------------------------------- Agenda ---------------------------------- */
 
+// Instalaciones sin técnico porque el servicio se devolvió en la asignación (SOBRECARGA, ALMACEN...): devuelve el motivo, tomado de Carga o, si ya no está allí, del histórico.
+function useDevoluciones(services, sinTecnico) {
+  const [hist, setHist] = useState({});
+  const clave = sinTecnico.join("|");
+  useEffect(() => {
+    if (!sinTecnico.length) return undefined;
+    let alive = true;
+    T.devolucionesDeHistorico(sinTecnico).then((m) => { if (alive) setHist(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [clave]);
+  const enCarga = useMemo(() => Object.fromEntries((services || []).filter((s) => s.servicioExterno && !s.technicianId && s.asig && s.asig.motivoDevolucion).map((s) => [String(s.servicioExterno), s.asig.motivoDevolucion])), [services]);
+  return (servicio) => enCarga[String(servicio)] || hist[String(servicio)] || "";
+}
+
+const Devuelto = ({ ui, motivo }) => (motivo ? <div className="amg-devuelto" style={{ marginTop: 3, whiteSpace: "nowrap" }} title="El servicio se devolvió en la asignación"><ui.Badge text={`Devuelto: ${motivo}`} color="amber" /></div> : null);
+
 function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onReload, loading, db, persist, addAudit, session, onMsg, onError }) {
   const [busyDeshacer, setBusyDeshacer] = useState("");
   const [estado, setEstado] = useState("");
@@ -179,6 +195,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
     const id = (r.o && r.o.tecnico_id) || r.c.tecnicoId || tecHist[String(r.c.servicio)] || null;
     return { nombre: (id && tecName[id]) || "", deHistorico: !!id && !(r.o && r.o.tecnico_id) && !r.c.tecnicoId };
   };
+  const devueltoPor = useDevoluciones(db.services, [...new Set(filas.filter((r) => !r.c.tecnicoNombre && !r.c.tecnicoId && !r.c.retirado && !(r.o && r.o.tecnico_id) && (!desde || r.c.fechaProg >= desde) && (!hasta || r.c.fechaProg <= hasta)).map((r) => String(r.c.servicio)))].sort());
   const estadoDe = (r) => (r.c.retirado ? "Retirado" : r.o ? r.o.estado : "Por llamar");
   // Deshacer un retiro hecho desde la llamada (o desde Gestión preventiva): el servicio vuelve a la asignación como estaba y se avisa de nuevo a quienes asignan.
   const deshacer = async (c) => {
@@ -263,7 +280,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
                 <td style={{ width: 240, minWidth: 200 }}><div style={{ whiteSpace: "normal", lineHeight: 1.3, wordBreak: "break-word" }}>{r.c.productos.join(" · ")}</div></td>
                 <td style={{ fontSize: 11.5 }}>{(r.c.tipoArmado || []).join(" · ") || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(r.c.fechaProg)}</td>
-                <td>{(() => { const t = tecnicoDe(r); return t.nombre ? <span title={t.deHistorico ? "Según el histórico de asignación (el servicio sigue sin técnico en Asignación)" : undefined}>{t.nombre}</span> : <span style={{ color: "var(--text-faint)" }}>sin asignar</span>; })()}</td>
+                <td>{(() => { const t = tecnicoDe(r); return t.nombre ? <span title={t.deHistorico ? "Según el histórico de asignación (el servicio sigue sin técnico en Asignación)" : undefined}>{t.nombre}</span> : <><span style={{ color: "var(--text-faint)" }}>sin asignar</span><Devuelto ui={ui} motivo={devueltoPor(r.c.servicio)} /></>; })()}</td>
                 <td><ui.Badge text={estadoDe(r)} color={ESTADO_COLOR[estadoDe(r)]} />{vencida(r) && <div style={{ fontSize: 10.5, color: "var(--red)" }}>rellamada vencida</div>}{r.c.retirado && <div style={{ fontSize: 10.5, color: "var(--red)" }}>{P.TEXTO_RESULTADO[r.c.retirado.resultado] || r.c.retirado.resultado} · fuera de la asignación</div>}</td>
                 <td className="amg-mono">{r.o ? r.o.intentos : 0}</td>
                 <td className="amg-mono" style={{ fontSize: 11.5 }}>{r.o && r.o.proxima_llamada ? fmtHora(r.o.proxima_llamada) : "-"}</td>
@@ -601,6 +618,8 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
   }, [faltanClave]);
   const tecDe = (o) => (o.sin_tecnico ? null : o.tecnico_id || tecDeServicio[String(o.servicio)] || tecHist[String(o.servicio)] || null); // "Sin técnico" no se le atribuye a nadie
   const ejecDe = (o) => o.ejecucion || "Pendiente";
+  const devueltoPor = useDevoluciones(db.services, esTecnico ? [] : [...new Set(offers.filter((o) => (o.estado === "Aceptó" || o.estado === "Indeciso") && (!desde || (o.fecha_prog || "") >= desde) && (!hasta || (o.fecha_prog || "") <= hasta) && !o.tecnico_id && !tecDeServicio[String(o.servicio)]).map((o) => String(o.servicio)))].sort());
+  const motivoDevuelto = (o) => (tecDe(o) ? "" : devueltoPor(o.servicio));
 
   const progs = offers.filter((o) => o.estado === "Aceptó" || o.estado === "Indeciso");
   const enRango = progs.filter((o) => (!desde || (o.fecha_prog || "") >= desde) && (!hasta || (o.fecha_prog || "") <= hasta)
@@ -704,7 +723,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
           <option value="">Auditoría: todo</option><option value="pendiente">No realizadas por auditar</option><option value="auditada">Auditadas</option><option value="aparte">Lo realizó por aparte</option><option value="descuento">Con descuento</option>
         </select>}
         {!esTecnico && <button className="amg-btn" disabled={!vis.some((o) => o.ejecucion === "No realizada")} title="Las no realizadas que se ven, con su auditoría" onClick={() => ui.downloadCSV(`auditoria_tv_${desde || "todo"}_${hasta || hoy}.csv`, ["Servicio", "Fecha servicio", "Cliente", "Teléfonos", "Ciudad", "Departamento", "Técnico", "Valor acordado", "Motivo no realizada", "Resultado auditoría", "Aplica descuento", "Valor descuento", "Motivo del cliente", "Comentarios", "Auditó", "Fecha auditoría"],
-          vis.filter((o) => o.ejecucion === "No realizada").map((o) => { const a = auditorias.get(o.id) || {}; const c = G.separarMotivo(a.comentarios); return [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", o.cliente, o.telefonos || "", o.ciudad || "", o.departamento || "", tecName[tecDe(o)] || "", o.valor_total ?? "", o.ejecucion_nota || "", a.resultado || "Pendiente", a.resultado ? (a.aplica_descuento ? "Sí" : "No") : "", a.valor ?? "", c.motivo, c.resto,a.auditado_por_nombre || "", a.auditado_at ? fmtHora(a.auditado_at) : ""]; }))}><Download size={14} /> Auditoría (CSV)</button>}
+          vis.filter((o) => o.ejecucion === "No realizada").map((o) => { const a = auditorias.get(o.id) || {}; const c = G.separarMotivo(a.comentarios); return [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", o.cliente, o.telefonos || "", o.ciudad || "", o.departamento || "", tecName[tecDe(o)] || (motivoDevuelto(o) ? `Devuelto: ${motivoDevuelto(o)}` : ""), o.valor_total ?? "", o.ejecucion_nota || "", a.resultado || "Pendiente", a.resultado ? (a.aplica_descuento ? "Sí" : "No") : "", a.valor ?? "", c.motivo, c.resto,a.auditado_por_nombre || "", a.auditado_at ? fmtHora(a.auditado_at) : ""]; }))}><Download size={14} /> Auditoría (CSV)</button>}
         <label style={{ fontSize: 12.5 }}>Servicio desde <input type="date" className="amg-input" style={{ width: 145 }} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <button className="amg-btn" onClick={() => { setDesde(hoy); setHasta(hoy); }}>Hoy</button>
@@ -755,7 +774,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td className="amg-mono">{o.servicio}{T.esParticular(o.servicio) && <div><ui.Badge text="Particular" color="blue" /></div>}</td>
                 <td>{o.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.ciudad}</div></td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(o.fecha_prog)}</td>
-                <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}</td>
+                <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}<Devuelto ui={ui} motivo={motivoDevuelto(o)} /></td>
                 <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
                 <td>{o.forma_pago || "-"}</td>
                 <td><ui.Badge text={ejecDe(o)} color={EJEC_COLOR[ejecDe(o)]} />{o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
