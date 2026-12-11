@@ -1,28 +1,31 @@
-// Viático Biver de una zona equivalente = kilómetros desde la sede × valor del kilómetro (Maestros → Barrios y zonas equivalentes).
-// El valor del kilómetro es uno general (se guarda para todo el equipo en assignment_settings, clave "viatico_biver") y cada zona puede tener el suyo
-// (geo_zones.valor_km, sql/101). El viático no se guarda: se calcula, así cambia solo cuando cambia el valor o la distancia.
+// Viáticos por distancia de una zona equivalente (Maestros → Barrios y zonas equivalentes). Los dos se calculan como kilómetros desde la sede × valor del kilómetro:
+//   Viático Biver   : valor general (inicia en 2.000) o el propio de la zona (geo_zones.valor_km, sql/101).
+//   Viático Técnico : valor general (inicia en 1.400). Es el que antes venía fijo en el Excel como "Valor por distancia".
+// Los valores generales se guardan para todo el equipo en assignment_settings, clave "viatico_biver". Los viáticos no se guardan: se calculan, así cambian solos con el valor o la distancia.
 import { supabase } from "./supabaseClient";
 
-export const VALOR_KM_INICIAL = 2000;
+export const VALORES_KM_INICIALES = { biver: 2000, tecnico: 1400 };
 const KEY = "viatico_biver";
 const numero = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
-export async function cargarValorKm() {
+export async function cargarValoresKm() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", KEY).maybeSingle();
   if (error) throw new Error(error.message);
-  const v = numero(data && data.value && data.value.valorKm);
-  return v === null ? VALOR_KM_INICIAL : v;
+  const v = (data && data.value) || {};
+  return { biver: numero(v.valorKm) ?? VALORES_KM_INICIALES.biver, tecnico: numero(v.valorKmTecnico) ?? VALORES_KM_INICIALES.tecnico };
 }
 
-export async function guardarValorKm(valorKm, userId) {
-  const { error } = await supabase.from("assignment_settings").upsert({ key: KEY, value: { valorKm: Number(valorKm) }, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "key" });
+export async function guardarValoresKm({ biver, tecnico }, userId) {
+  const { error } = await supabase.from("assignment_settings").upsert({ key: KEY, value: { valorKm: Number(biver), valorKmTecnico: Number(tecnico) }, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
 }
 
-export const valorKmDe = (zona, general) => numero(zona.valor_km) ?? general;
 // null cuando la zona no tiene distancia.
-export function viaticoBiver(zona, general) {
+const porDistancia = (zona, valor) => {
   const km = numero(zona.distance_km);
-  return km === null ? null : Math.round(km * valorKmDe(zona, general));
-}
+  return km === null ? null : Math.round(km * valor);
+};
+export const valorKmDe = (zona, general) => numero(zona.valor_km) ?? general;
+export const viaticoBiver = (zona, general) => porDistancia(zona, valorKmDe(zona, general));
+export const viaticoTecnico = (zona, general) => porDistancia(zona, general);
 export const pesosZona = (v) => `$ ${Math.round(v).toLocaleString("es-CO")}`;
