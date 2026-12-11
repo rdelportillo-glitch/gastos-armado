@@ -3538,8 +3538,7 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
           columns={[
             { label: "Zona equivalente", key: "name" }, { label: "Tipo", key: "zone_type" }, { label: "Región", key: "region", mono: true }, { label: "IDZona", key: "zone_id", mono: true },
             { label: "Compat.", key: "compatibility", mono: true }, { label: "Km", key: "distance_km", mono: true },
-            { label: "Valor km", mono: true, render: (r) => <span style={{ whiteSpace: "nowrap" }} title={r.valor_km !== null && r.valor_km !== undefined ? "Valor propio de esta zona" : "Valor general"}>{pesosZona(valorKmDe(r, valorKm))}{r.valor_km !== null && r.valor_km !== undefined ? " *" : ""}</span> },
-            { label: "Viático Biver", mono: true, render: (r) => { const v = viaticoBiver(r, valorKm); return v === null ? "-" : <b style={{ whiteSpace: "nowrap" }}>{pesosZona(v)}</b>; } },
+            { label: "Viático Biver", mono: true, render: (r) => { const v = viaticoBiver(r, valorKm), propio = r.valor_km !== null && r.valor_km !== undefined; return v === null ? "-" : <b style={{ whiteSpace: "nowrap" }} title={propio ? `Con el valor propio de esta zona: ${pesosZona(r.valor_km)} por km` : undefined}>{pesosZona(v)}{propio ? " *" : ""}</b>; } },
             { label: "Min", key: "travel_time", mono: true },
             { label: "Coordenadas", render: (r) => (r.latitude !== null && r.longitude !== null ? <span className="amg-mono" style={{ fontSize: 11.5 }}>{Number(r.latitude).toFixed(4)}, {Number(r.longitude).toFixed(4)}</span> : <span style={{ color: "var(--text-faint)" }}>sin coordenadas</span>) },
           ]} />
