@@ -591,17 +591,26 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(null);
   const [error, setError] = useState("");
-  // Auditoría de las no realizadas (el técnico no la ve): llamada al cliente, descuento, valor y comentarios.
+  // Auditoría de las realizadas y las no realizadas (el técnico no la ve): llamada al cliente, descuento, valor y comentarios.
   const [auditorias, setAuditorias] = useState(new Map());
   const [errorAud, setErrorAud] = useState("");
   const [audDe, setAudDe] = useState(null);
   const [filtroAud, setFiltroAud] = useState("");
-  const noRealizadasIds = offers.filter((o) => o.ejecucion === "No realizada").map((o) => o.id);
-  const claveAud = noRealizadasIds.join("|");
-  const leerAuditorias = () => T.cargarAuditoriasTv(noRealizadasIds).then((m) => { setAuditorias(m); setErrorAud(""); }).catch((e) => setErrorAud(e.message));
+  const auditablesIds = offers.filter(T.sePuedeAuditar).map((o) => o.id);
+  const claveAud = auditablesIds.join("|");
+  const leerAuditorias = () => T.cargarAuditoriasTv(auditablesIds).then((m) => { setAuditorias(m); setErrorAud(""); }).catch((e) => setErrorAud(e.message));
   useEffect(() => { if (!esTecnico) leerAuditorias(); }, [claveAud, esTecnico]);
-  const audDeOferta = (o) => (o.ejecucion === "No realizada" ? auditorias.get(o.id) || null : null);
-  const pasaAud = (o) => !filtroAud || (o.ejecucion === "No realizada" && (filtroAud === "pendiente" ? !audDeOferta(o) : filtroAud === "auditada" ? !!audDeOferta(o) : filtroAud === "descuento" ? !!(audDeOferta(o) || {}).aplica_descuento : (audDeOferta(o) || {}).resultado === "Lo realizó por aparte"));
+  const audDeOferta = (o) => (T.sePuedeAuditar(o) ? auditorias.get(o.id) || null : null);
+  const pasaAud = (o) => {
+    if (!filtroAud) return true;
+    const a = audDeOferta(o);
+    if (filtroAud === "pendiente") return o.ejecucion === "No realizada" && !a;
+    if (filtroAud === "pendienteRealizada") return o.ejecucion === "Realizada" && !a;
+    if (!a) return false;
+    if (filtroAud === "descuento") return !!a.aplica_descuento;
+    if (filtroAud === "novedad") return T.NOVEDADES_REALIZADA.includes(a.resultado);
+    return filtroAud === "auditada" || a.resultado === "Lo realizó por aparte";
+  };
 
   const tecName = useMemo(() => ({ ...(esTecnico && session.technicianId ? { [session.technicianId]: session.name } : {}), ...Object.fromEntries(db.technicians.map((t) => [t.id, t.name])) }), [db.technicians, esTecnico]);
   // El técnico asignado al servicio de armado (si no se ha registrado uno en la oferta)
@@ -706,6 +715,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
         <ui.StatCard label="Realizadas sin soporte" value={realizadas.filter((o) => !o.soporte_pago_path).length} />
         <ui.StatCard label="Comprobantes pendientes" value={realizadas.filter((o) => !o.comprobante_ok).length} />
         {!esTecnico && <ui.StatCard label="No realizadas por auditar" value={n((o) => o.ejecucion === "No realizada" && !auditorias.get(o.id))} sub={`${n((o) => (audDeOferta(o) || {}).resultado === "Lo realizó por aparte")} lo hicieron por aparte`} />}
+        {!esTecnico && <ui.StatCard label="Realizadas por auditar" value={n((o) => o.ejecucion === "Realizada" && !auditorias.get(o.id))} sub={`${n((o) => T.NOVEDADES_REALIZADA.includes((audDeOferta(o) || {}).resultado))} con novedad`} />}
         {!esTecnico && <ui.StatCard label="Descuentos por auditoría" value={T.fmtCOP(enRango.reduce((s, o) => s + ((audDeOferta(o) || {}).aplica_descuento ? Number(audDeOferta(o).valor) || 0 : 0), 0))} sub={`${n((o) => (audDeOferta(o) || {}).aplica_descuento)} con descuento`} />}
       </div>
       {!esTecnico && errorAud && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudo leer la auditoría ({errorAud}). Si es la primera vez, falta correr el SQL sql/80 en Supabase.</div>}
@@ -719,11 +729,11 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
           <option value="">Todos los técnicos</option>{tecnicosCampo.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>}
         {!esTecnico && <FiltrosZona zona={zona} depto={depto} setDepto={setDepto} coord={coord} setCoord={setCoord} deptos={deptosEj} />}
-        {!esTecnico && <select className="amg-select" style={{ width: 200 }} value={filtroAud} onChange={(e) => setFiltroAud(e.target.value)} title="Auditoría de las no realizadas">
-          <option value="">Auditoría: todo</option><option value="pendiente">No realizadas por auditar</option><option value="auditada">Auditadas</option><option value="aparte">Lo realizó por aparte</option><option value="descuento">Con descuento</option>
+        {!esTecnico && <select className="amg-select" style={{ width: 200 }} value={filtroAud} onChange={(e) => setFiltroAud(e.target.value)} title="Auditoría de las instalaciones">
+          <option value="">Auditoría: todo</option><option value="pendiente">No realizadas por auditar</option><option value="pendienteRealizada">Realizadas por auditar</option><option value="auditada">Auditadas</option><option value="aparte">Lo realizó por aparte</option><option value="novedad">Realizadas con novedad</option><option value="descuento">Con descuento</option>
         </select>}
-        {!esTecnico && <button className="amg-btn" disabled={!vis.some((o) => o.ejecucion === "No realizada")} title="Las no realizadas que se ven, con su auditoría" onClick={() => ui.downloadCSV(`auditoria_tv_${desde || "todo"}_${hasta || hoy}.csv`, ["Servicio", "Fecha servicio", "Cliente", "Teléfonos", "Ciudad", "Departamento", "Técnico", "Valor acordado", "Motivo no realizada", "Resultado auditoría", "Aplica descuento", "Valor descuento", "Motivo del cliente", "Comentarios", "Auditó", "Fecha auditoría"],
-          vis.filter((o) => o.ejecucion === "No realizada").map((o) => { const a = auditorias.get(o.id) || {}; const c = G.separarMotivo(a.comentarios); return [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", o.cliente, o.telefonos || "", o.ciudad || "", o.departamento || "", tecName[tecDe(o)] || (motivoDevuelto(o) ? `Devuelto: ${motivoDevuelto(o)}` : ""), o.valor_total ?? "", o.ejecucion_nota || "", a.resultado || "Pendiente", a.resultado ? (a.aplica_descuento ? "Sí" : "No") : "", a.valor ?? "", c.motivo, c.resto,a.auditado_por_nombre || "", a.auditado_at ? fmtHora(a.auditado_at) : ""]; }))}><Download size={14} /> Auditoría (CSV)</button>}
+        {!esTecnico && <button className="amg-btn" disabled={!vis.some(T.sePuedeAuditar)} title="Las realizadas y no realizadas que se ven, con su auditoría" onClick={() => ui.downloadCSV(`auditoria_tv_${desde || "todo"}_${hasta || hoy}.csv`, ["Servicio", "Fecha servicio", "Cliente", "Teléfonos", "Ciudad", "Departamento", "Técnico", "Valor acordado", "Motivo no realizada", "Resultado auditoría", "Aplica descuento", "Valor descuento", "Motivo del cliente", "Comentarios", "Auditó", "Fecha auditoría", "Ejecución", "Valor cobrado"],
+          vis.filter(T.sePuedeAuditar).map((o) => { const a = auditorias.get(o.id) || {}; const c = G.separarMotivo(a.comentarios); return [o.servicio, o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "", o.cliente, o.telefonos || "", o.ciudad || "", o.departamento || "", tecName[tecDe(o)] || (motivoDevuelto(o) ? `Devuelto: ${motivoDevuelto(o)}` : ""), o.valor_total ?? "", o.ejecucion === "No realizada" ? o.ejecucion_nota || "" : "", a.resultado || "Pendiente", a.resultado ? (a.aplica_descuento ? "Sí" : "No") : "", a.valor ?? "", c.motivo, c.resto,a.auditado_por_nombre || "", a.auditado_at ? fmtHora(a.auditado_at) : "", o.ejecucion, o.ejecucion === "Realizada" ? o.valor_cobrado ?? "" : ""]; }))}><Download size={14} /> Auditoría (CSV)</button>}
         <label style={{ fontSize: 12.5 }}>Servicio desde <input type="date" className="amg-input" style={{ width: 145 }} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
         <button className="amg-btn" onClick={() => { setDesde(hoy); setHasta(hoy); }}>Hoy</button>
@@ -767,7 +777,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
       ) : (
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Servicio</th><th>Cliente</th><th>Fecha serv.</th><th>Técnico</th><th>Oferta</th><th>Pago acordado</th><th>Ejecución</th><th>Cobrado</th><th>Valor enviado a Biver</th><th>Control del cobro</th><th>Auditoría (no realizadas)</th><th></th></tr></thead>
+          <thead><tr><th>Servicio</th><th>Cliente</th><th>Fecha serv.</th><th>Técnico</th><th>Oferta</th><th>Pago acordado</th><th>Ejecución</th><th>Cobrado</th><th>Valor enviado a Biver</th><th>Control del cobro</th><th>Auditoría</th><th></th></tr></thead>
           <tbody>
             {vis.map((o) => (
               <tr key={o.id}>
@@ -783,9 +793,9 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td className="amg-mono">{o.ejecucion === "Realizada" ? (Number(o.valor_facturado) > 0 ? T.fmtCOP(o.valor_facturado) : <span style={{ color: "var(--text-faint)" }}>sin enviar</span>) : "-"}</td>
                 <td style={{ fontSize: 11.5 }}>{controlCobro(o)}
                 </td>
-                <td style={{ fontSize: 11.5, maxWidth: 220 }}>{o.ejecucion !== "No realizada" ? <span style={{ color: "var(--text-faint)" }}>-</span> : (() => { const a = audDeOferta(o); return (
+                <td style={{ fontSize: 11.5, maxWidth: 220 }}>{!T.sePuedeAuditar(o) ? <span style={{ color: "var(--text-faint)" }}>-</span> : (() => { const a = audDeOferta(o); return (
                   <>
-                    {a ? <><ui.Badge text={a.resultado || `Desde monitoreo ${a.monitoreo_no || ""}`} color={!a.resultado ? "blue" : a.resultado === "Lo realizó por aparte" ? "red" : a.resultado === "No contesta" ? "amber" : "green"} />
+                    {a ? <><ui.Badge text={a.resultado || `Desde monitoreo ${a.monitoreo_no || ""}`} color={T.colorAuditoria(a.resultado)} />
                       <div className="amg-mono" style={{ marginTop: 2, color: a.aplica_descuento ? "var(--red)" : "var(--text-faint)" }}>{a.aplica_descuento ? `Descuento ${T.fmtCOP(a.valor)}` : "Sin descuento"}</div>
                       <ComentarioAuditoria texto={a.comentarios} max={70} /></>
                       : <ui.Badge text="Por auditar" color="gray" />}
@@ -827,13 +837,14 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   useEffect(() => { leer(); }, []);
   const ofertaDe = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
   const dia = (a) => String(a.auditado_at || "").slice(0, 10);
-  const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : "No realizada");
+  const esDeRealizada = (a) => T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio)));
+  const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : esDeRealizada(a) ? "Realizada" : "No realizada");
   const tecnicos = useMemo(() => [...new Set((lista || []).map((a) => a.tecnico_nombre).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [lista]);
   const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.soloDesc || a.aplica_descuento)
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const conDesc = vis.filter((a) => a.aplica_descuento);
   const motivos = G.contarMotivos(vis);
-  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, televisores: o.televisores ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "" }; };
+  const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, televisores: o.televisores ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "", ejecucion: esDeRealizada(a) ? "Realizada" : "", valor_cobrado: o.valor_cobrado ?? null }; };
   return (
     <div>
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudieron leer las auditorías ({error}). Falta correr los SQL sql/80 y sql/81 en Supabase.</div>}
@@ -866,7 +877,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(dia(a))}</td>
                 <td className="amg-mono">{a.servicio}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{(ofertaDe.get(String(a.servicio)) || {}).cliente || ""}</div></td>
                 <td>{a.tecnico_nombre || "-"}</td>
-                <td><ui.Badge text={origen(a)} color={a.monitoreo_no ? "blue" : "gray"} /></td>
+                <td><ui.Badge text={origen(a)} color={a.monitoreo_no ? "blue" : esDeRealizada(a) ? "green" : "gray"} /></td>
                 <td>{a.resultado || "-"}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap", color: a.aplica_descuento ? "var(--red)" : "var(--text-faint)" }}>{a.aplica_descuento ? T.fmtCOP(a.valor) : "No"}</td>
                 <td style={{ maxWidth: 360, whiteSpace: "normal" }}>{a.comentarios ? <ComentarioAuditoria texto={a.comentarios} max={140} /> : "-"}</td>
@@ -877,7 +888,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
                 </td>
               </tr>
             ))}
-            {lista !== null && vis.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{lista.length ? "Ninguna auditoría coincide con los filtros." : "Aún no hay auditorías. Se crean desde Ejecución y cobro, en las instalaciones No realizadas."}</td></tr>}
+            {lista !== null && vis.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{lista.length ? "Ninguna auditoría coincide con los filtros." : "Aún no hay auditorías. Se crean desde Ejecución y cobro, en las instalaciones realizadas o no realizadas."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -946,9 +957,11 @@ function ComentarioAuditoria({ texto, max }) {
   );
 }
 
-// Auditoría de una instalación no realizada: llamar al cliente y registrar si el técnico la hizo por aparte, si aplica descuento, el valor y comentarios.
+// Auditoría de una instalación: llamar al cliente y registrar el resultado (según si quedó Realizada o No realizada), si aplica descuento, el valor y comentarios.
 export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico, tecnicoId, canEdit, ui, onClose, onSaved }) {
   const deMonitoreo = !!(a && a.monitoreo_id); // copiada de un monitoreo: el resultado de la llamada es opcional
+  const realizada = o.ejecucion === "Realizada";
+  const resultados = realizada ? T.RESULTADOS_REALIZADA : T.RESULTADOS_AUDITORIA;
   const [resultado, setResultado] = useState(a ? a.resultado || "" : "");
   const [descuento, setDescuento] = useState(a ? (a.aplica_descuento ? "si" : "no") : "");
   const [valor, setValor] = useState(a && a.valor !== null && a.valor !== undefined ? String(a.valor) : "");
@@ -961,7 +974,8 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
   const telefonos = [...new Set((String(o.telefonos || "").match(/\d{7,}/g) || []))];
   useEffect(() => { setError(""); }, [resultado, descuento, valor]); // el aviso se quita al corregir el campo
   // El descuento al técnico es fijo: lo que se envía a Biver por ese servicio (lib/tv/tvCobro). Solo se escribe a mano si el servicio no tiene uno de los dos precios.
-  const fijo = valorBiver(o);
+  // En una realizada no hay valor fijo: se escribe según lo que se haya encontrado.
+  const fijo = realizada ? null : valorBiver(o);
   // Una auditoría que ya tenía descuento conserva su valor; al quitarlo y volverlo a poner toma el valor fijo.
   const [conservaValor, setConservaValor] = useState(!!(a && a.aplica_descuento && Number(a.valor) > 0));
   const elegirDescuento = (v) => {
@@ -969,7 +983,7 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
     if (v !== "si") setConservaValor(false);
     else if (!conservaValor && fijo !== null) setValor(String(fijo));
   };
-  const bloqueado = fijo !== null || conservaValor;
+  const bloqueado = !realizada && (fijo !== null || conservaValor);
   const guardar = async () => {
     setError("");
     if (!resultado && !deMonitoreo) { setError("Elige el resultado de la llamada."); return; }
@@ -985,15 +999,22 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
       <div style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 12 }}>
         <div><b>{o.cliente}</b> · {[o.ciudad, o.direccion].filter(Boolean).join(" · ")}</div>
         <div>Fecha del servicio: {o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "-"} · Técnico: <b>{tecnico || "sin técnico"}</b> · Valor acordado: {T.fmtCOP(o.valor_total)}</div>
-        {o.ejecucion_nota && <div style={{ color: "var(--text-dim)" }}>Motivo de no realizada: {o.ejecucion_nota}</div>}
+        {realizada && <div className="amg-aud-cobrado">Instalación realizada · Cobrado registrado: <b>{o.valor_cobrado !== null && o.valor_cobrado !== undefined ? T.fmtCOP(o.valor_cobrado) : "sin dato"}</b></div>}
+        {!realizada && o.ejecucion_nota && <div style={{ color: "var(--text-dim)" }}>Motivo de no realizada: {o.ejecucion_nota}</div>}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
           {telefonos.length ? telefonos.map((t) => <a key={t} className="amg-btn" style={{ textDecoration: "none", padding: "3px 10px" }} href={`tel:${t}`}><Phone size={12} /> {t}</a>) : <span style={{ color: "var(--red)" }}>Sin teléfono</span>}
         </div>
       </div>
       {deMonitoreo && <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Copiada del monitoreo <b>{a.monitoreo_no}</b>.</div>}
-      {canEdit && <GuionLlamada ramas={G.RAMAS} tono="Es una llamada para saber cómo le fue: no diga que es una auditoría, no acuse al técnico ni mencione descuentos." saludo={G.saludo({ cliente: o.cliente, agente: session && session.name, fecha: o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "" })} resultado={resultado} onResultado={setResultado} inicial={!a || a.resultado === "No contesta"} />}
+      {canEdit && realizada && (
+        <div className="amg-guion-realizada amg-card" style={{ padding: 10, marginBottom: 10, fontSize: 12.5, lineHeight: 1.6, background: "var(--panel-2)" }}>
+          <b>Pregúntele al cliente:</b> ¿le instalaron el televisor?, ¿quedó a su gusto? y ¿cuánto pagó por la instalación?
+          <div style={{ color: "var(--text-faint)" }}>Es una llamada para saber cómo le fue: no diga que es una auditoría ni mencione descuentos.</div>
+        </div>
+      )}
+      {canEdit && !realizada && <GuionLlamada ramas={G.RAMAS} tono="Es una llamada para saber cómo le fue: no diga que es una auditoría, no acuse al técnico ni mencione descuentos." saludo={G.saludo({ cliente: o.cliente, agente: session && session.name, fecha: o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "" })} resultado={resultado} onResultado={setResultado} inicial={!a || a.resultado === "No contesta"} />}
       <label className="amg-label">Resultado de la llamada al cliente{deMonitoreo ? "" : " *"}</label>
-      <select className="amg-select" value={resultado} disabled={!canEdit} onChange={(e) => setResultado(e.target.value)} style={{ marginBottom: 10 }}><option value="">Seleccionar...</option>{T.RESULTADOS_AUDITORIA.map((r) => <option key={r}>{r}</option>)}</select>
+      <select className="amg-select" value={resultado} disabled={!canEdit} onChange={(e) => setResultado(e.target.value)} style={{ marginBottom: 10 }}><option value="">Seleccionar...</option>{(resultado && !resultados.includes(resultado) ? [resultado, ...resultados] : resultados).map((r) => <option key={r}>{r}</option>)}</select>
       {noTomo && (
         <div style={{ marginBottom: 10 }}>
           <label className="amg-label">¿Por qué no la tomó con nosotros? (motivo que da el cliente)</label>
@@ -1011,7 +1032,7 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
       </div>
       {descuento === "si" && (
         <div className="amg-nota-descuento" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: -4, marginBottom: 10 }}>
-          {conservaValor && Number(valor) !== fijo
+          {realizada ? "Escriba el valor a descontar." : conservaValor && Number(valor) !== fijo
             ? `Valor guardado antes.${fijo !== null ? ` Para dejar el valor fijo (${T.fmtCOP(fijo)}), cambie a «No aplica» y vuelva a «Sí aplica».` : ""}`
             : fijo !== null
               ? `Valor fijo: lo que se envía a Biver por este servicio${o.descuento_cliente ? " (con descuento al cliente)" : ""}.`

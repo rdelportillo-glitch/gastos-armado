@@ -26,10 +26,14 @@ export function enLetras(valor) {
 export const valorEnLetras = (v) => { const n = Math.round(Number(v) || 0); return `${enLetras(n)} ${n % 1e6 === 0 && n >= 1e6 ? "de pesos" : n === 1 ? "peso" : "pesos"} m/cte`; };
 
 // Texto del hallazgo propuesto (quien genera la carta puede ajustarlo antes).
+const HALLAZGOS = {
+  "Lo realizó por aparte": "Según lo informado por el cliente, la instalación del televisor se realizó por aparte, sin registrarse como un servicio de la empresa.",
+  "Le cobraron un valor diferente": "Según lo informado por el cliente, el valor que se le cobró por la instalación del televisor es diferente al registrado.",
+  "No se la instalaron": "Según lo informado por el cliente, el televisor no se instaló, aunque el servicio figura como realizado.",
+  Inconforme: "El cliente manifestó inconformidad con la instalación del televisor.",
+};
 export function hallazgoSugerido(a) {
-  const base = a.resultado === "Lo realizó por aparte"
-    ? "Según lo informado por el cliente, la instalación del televisor se realizó por aparte, sin registrarse como un servicio de la empresa."
-    : "En la auditoría del servicio se identificó una novedad que da lugar al descuento.";
+  const base = HALLAZGOS[a.resultado] || "En la auditoría del servicio se identificó una novedad que da lugar al descuento.";
   const detalle = String(a.comentarios || "").trim();
   return detalle ? `${base}\n\nObservaciones de la auditoría: ${detalle}` : base;
 }
