@@ -695,7 +695,7 @@ function StepTecnicos({ db, persist, addAudit, session, ui, canEdit, techs, regi
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr>
-            <th>Orden</th><th>Técnico</th><th>Depto.</th><th>Cargo</th><th>Ubicación</th><th>Capacidad base</th><th>Estado del día</th><th>Novedad (min)</th><th>Cap. del día</th><th>Transporte</th><th>Pico y placa</th><th>Coordinador</th><th>Vivienda (zona)</th>
+            <th>Orden</th><th>Técnico</th><th>Depto.</th><th>Cargo</th><th>Tipo de contrato</th><th>Ubicación</th><th>Capacidad base</th><th>Estado del día</th><th>Novedad (min)</th><th>Cap. del día</th><th>Transporte</th><th>Pico y placa</th><th>Coordinador</th><th>Vivienda (zona)</th>
           </tr></thead>
           <tbody>
             {rows.map((t) => {
@@ -706,6 +706,7 @@ function StepTecnicos({ db, persist, addAudit, session, ui, canEdit, techs, regi
                   <td><b>{t.n}</b><div style={{ fontSize: 11, color: "var(--text-faint)" }}>{t.code}{t.reg === null && " · sin región (revisa el departamento)"}</div></td>
                   <td>{t.dep || "-"}</td>
                   <td><EditCell width={120} options={TIPOS} value={p.type} disabled={!canEdit} onCommit={(v) => commit(t, "type", v, "Cargo")} /></td>
+                  <td className="amg-contrato" title="Se edita en Personal">{t.contrato ? <ui.Badge text={t.contrato} color={colorContrato(t.contrato)} /> : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                   <td><EditCell width={110} options={[{ value: "Disponible", label: "Disponible" }, { value: "Sede", label: "En sede" }, { value: "Almacén", label: "Almacén" }]} value={p.operationSite || "Disponible"} disabled={!canEdit} onCommit={(v) => commit(t, "operationSite", v, "Ubicación")} /></td>
                   <td><EditCell width={70} type="number" value={p.capacityMinutes} disabled={!canEdit} onCommit={(v) => commit(t, "capacityMinutes", v, "Capacidad")} /></td>
                   <td>
@@ -727,7 +728,7 @@ function StepTecnicos({ db, persist, addAudit, session, ui, canEdit, techs, regi
                 </tr>
               );
             })}
-            {rows.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay técnicos activos de campo (junior o senior) en Personal.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={14} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay técnicos activos de campo (junior o senior) en Personal.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -738,6 +739,7 @@ function StepTecnicos({ db, persist, addAudit, session, ui, canEdit, techs, regi
 
 /* ------------------------------- 3 · Asignación ------------------------------- */
 
+const colorContrato = (c) => (c === "Producción" ? "blue" : c === "Temporal" ? "amber" : "gray");
 const occClass = (p, rules) => { const r = p.used / (p.cap || 1); return r > 1 + (rules.tolerancia || 0) + 0.001 ? "over" : r < 0.6 ? "low" : ""; };
 
 function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, rules, fecha, techs, selectedPool, regionName, modo, coord, deptos, desde, incluirAsignados, excluded, borradores, recargarBorradores, porRestaurar, setPorRestaurar, recuperar, availFecha, setHayPlan }) {
@@ -1180,6 +1182,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
             <summary style={{ padding: "10px 14px", cursor: "pointer", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
               <b>{p.n}</b>
               <ui.Badge text={p.t.perf} color={p.t.perf === "Maestro" ? "blue" : "gray"} />
+              {p.t.contrato && <span className="amg-contrato" title="Tipo de contrato"><ui.Badge text={p.t.contrato} color={colorContrato(p.t.contrato)} /></span>}
               <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{p.t.dep} · {sv.length} serv. · {fmt(p.used)} / {fmt(p.cap)} min ({pct(p.used, p.cap)}%)</span>
               <span style={{ fontSize: 12, color: "var(--text-dim)" }} title="Suma en línea recta entre paradas, ×1,3 como estimación por vía">≈ {D.kmVia(p.km)} km de ruta</span>
               {pypCorto(p.t) && <span title={pypHoy(p.t) ? `Tiene pico y placa el ${ui.fmtDate(fechaEjec)}, día en que se ejecuta la ruta` : "Día de pico y placa"}><ui.Badge text={`PyP ${pypCorto(p.t)}${pypHoy(p.t) ? " · ese día" : ""}`} color={pypHoy(p.t) ? "red" : "gray"} /></span>}
@@ -1236,9 +1239,9 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>Resumen por técnico (servicios, movimientos y tiempo)</summary>
         <div style={{ overflowX: "auto", marginTop: 8 }}>
           <table className="amg-table" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Técnico</th><th>Depto.</th><th>Perfil</th><th>Servicios</th><th>Productos</th><th>Movimientos (direcciones)</th><th>Minutos</th><th>Capacidad</th><th>Ocupación</th><th>Km ruta aprox.</th><th>Pico y placa</th></tr></thead>
+            <thead><tr><th>Técnico</th><th>Depto.</th><th>Perfil</th><th>Tipo de contrato</th><th>Servicios</th><th>Productos</th><th>Movimientos (direcciones)</th><th>Minutos</th><th>Capacidad</th><th>Ocupación</th><th>Km ruta aprox.</th><th>Pico y placa</th></tr></thead>
             <tbody>{summary.sort((a, b) => a.dep.localeCompare(b.dep) || b.minutos - a.minutos).map((r) => (
-              <tr key={r.n}><td>{r.n}</td><td>{r.dep}</td><td>{r.perf}</td><td className="amg-mono">{r.servicios}</td><td className="amg-mono">{r.productos}</td><td className="amg-mono">{r.movimientos}</td><td className="amg-mono">{fmt(r.minutos)}</td><td className="amg-mono">{fmt(r.capacidad)}</td><td className="amg-mono">{pct(r.minutos, r.capacidad)}%</td><td className="amg-mono">{r.km}</td><td>{pypCorto(techs.find((t) => t.n === r.n) || {}) || "—"}</td></tr>
+              <tr key={r.n}><td>{r.n}</td><td>{r.dep}</td><td>{r.perf}</td><td>{r.contrato || "-"}</td><td className="amg-mono">{r.servicios}</td><td className="amg-mono">{r.productos}</td><td className="amg-mono">{r.movimientos}</td><td className="amg-mono">{fmt(r.minutos)}</td><td className="amg-mono">{fmt(r.capacidad)}</td><td className="amg-mono">{pct(r.minutos, r.capacidad)}%</td><td className="amg-mono">{r.km}</td><td>{pypCorto(techs.find((t) => t.n === r.n) || {}) || "—"}</td></tr>
             ))}</tbody>
           </table>
         </div>
