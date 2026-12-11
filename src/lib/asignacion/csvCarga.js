@@ -23,7 +23,7 @@ export function ordenarComoAsignacion(lista, techById) {
 }
 
 // Filas del CSV de Carga para registros YA ordenados (el tipo de pago "Desplazamiento" va una sola vez por servicio y técnico, en el primero).
-// regionLabelDe(registro) y coordDe(departamento) los da quien llama; valorTvDe(registro) es la función de cargarValoresTv.
+// regionLabelDe(registro) y coordDe(departamento, registro) los da quien llama; valorTvDe(registro) es la función de cargarValoresTv.
 export function filasCsvCarga({ registros, technicians, causales, valorTvDe, regionLabelDe, coordDe }) {
   const techById = Object.fromEntries(technicians.map((t) => [t.id, t]));
   const extremeDe = (nombre) => { const t = nombre ? technicians.find((x) => plano(x.name) === plano(nombre)) : null; return (t && t.extremeUser) || ""; };
@@ -41,7 +41,7 @@ export function filasCsvCarga({ registros, technicians, causales, valorTvDe, reg
     const base = filaCsvDeRegistro(s, nombreTecnico(s, techById));
     return [...base.slice(0, 18), (techById[s.technicianId] && techById[s.technicianId].extremeUser) || extremeDe(s.tecnico2Nombre), extremeDe(s.tecnico3Nombre),
       ...cierreAFila(calcularCierre(s, valorTvDe ? valorTvDe(s) : "")), s.causalAuditada || "", s.diagnostico || "", tipoPagoDe(s),
-      ...base.slice(18), s.estadoGestion || "Realizado", s.estadoExtreme || "", s.causalExtreme || "", regionLabelDe(s), (s.asig && s.asig.idzona) ?? "", coordDe(deptoDe(s))];
+      ...base.slice(18), s.estadoGestion || "Realizado", s.estadoExtreme || "", s.causalExtreme || "", regionLabelDe(s), (s.asig && s.asig.idzona) ?? "", coordDe(deptoDe(s), s)];
   });
 }
 

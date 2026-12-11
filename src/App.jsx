@@ -91,6 +91,7 @@ import { esFotoReprogramada } from "./lib/asignacion/reprogramar";
 import { motivoNoVaAPorAsignar, aPorAsignar } from "./lib/asignacion/enviarPorAsignar";
 import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
+import { deptoPorRegion } from "./lib/coordinadores";
 import ArmadosInforme from "./ArmadosInforme";
 import { buildSnapshot, saveSnapshot, fetchHistory, aggregateHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { empresaDeFila } from "./lib/quejas";
@@ -4245,7 +4246,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
   const [auditadoQ, setAuditadoQ] = useState("");
   const [gestionQ, setGestionQ] = useState("");
   const [regionQ, setRegionQ] = useState("");
-  const [coordQ, setCoordQ] = useState(""); // coordinador (según el departamento del registro, Maestros → Coordinadores)
+  const [coordQ, setCoordQ] = useState(""); // coordinador (según la región que atiende el registro, Maestros → Coordinadores)
   const [empresaFQ, setEmpresaFQ] = useState(""); // empresa del servicio ("" = todas)
   // Por defecto muestra solo los servicios de hoy (la fecha se toma al abrir la pantalla, así cambia cada día).
   const [dateFrom, setDateFrom] = useState(todayISO());
@@ -4271,7 +4272,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
   const [cancelarOpen, setCancelarOpen] = useState(false);
   const [mapaOpen, setMapaOpen] = useState(false); // mapa de rutas por región
   const [cambioFecha, setCambioFecha] = useState(null); // fecha elegida para el documento de Cambio de técnico; null = cerrado
-  const zona = useZonaCoord(db); // coordinador de cada departamento (para el CSV)
+  const zona = useZonaCoord(db); // coordinador de cada departamento (filtro y CSV)
   const [sel, setSel] = useState(() => new Set()); // registros marcados para acciones masivas
   const [masivo, setMasivo] = useState(null); // null | "tecnico" | "causal"
   const [devolver, setDevolver] = useState(null); // null = cerrado; { ids } = devolver solo esos registros; {} = devolver un día
@@ -4291,11 +4292,14 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         const bonito = DEPARTAMENTOS_CO.find((d) => plain(d) === key || plain(d).replace(/^LA /, "") === key) || key.charAt(0) + key.slice(1).toLowerCase();
         if (!nameOf[a.region_id]) nameOf[a.region_id] = bonito;
       });
-      setRegionInfo({ byDept, nameOf, plain });
+      setRegionInfo({ byDept, nameOf, plain, abbr });
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
   const regionOf = (s) => (s.asig && s.asig.region != null ? s.asig.region : (regionInfo.plain ? (regionInfo.byDept[regionInfo.plain(s.departamentoExterno)] ?? null) : null));
+  // El coordinador va por región, como en Asignación: se toma el departamento que atiende el registro.
+  const deptoAtiende = (s) => deptoPorRegion((s.asig && s.asig.depto) || s.departamentoExterno, regionOf(s), regionInfo.abbr);
+  const coordDeRegistro = (depto, s) => zona.coordDe(s ? deptoAtiende(s) : depto);
   // Días anteriores que siguen en Carga (por ejemplo, con causales de Extreme sin auditar): se avisan, porque la tabla muestra por defecto solo hoy.
   const diasAtrasados = Object.entries(activosDeCarga(db.services).filter((s) => s.date && s.date < todayISO()).reduce((m, s) => {
     const d = m[s.date] || (m[s.date] = { n: 0, sinAuditar: 0 });
@@ -4322,7 +4326,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
     (!gestionQ || (s.estadoGestion || "Realizado") === gestionQ) &&
     (!regionQ || String(regionOf(s)) === regionQ) &&
     (!empresaFQ || empresaDeReg(s) === empresaFQ) &&
-    (!coordQ || zona.pasa((s.asig && s.asig.depto) || s.departamentoExterno, "", coordQ)) &&
+    (!coordQ || zona.pasa(deptoAtiende(s), "", coordQ)) &&
     (!auditadoQ || (auditadoQ === "si" ? !!s.causalAuditada : !s.causalAuditada)) &&
     (!dateFrom || (s.date || "") >= dateFrom) &&
     (!dateTo || (s.date || "") <= dateTo);
@@ -4592,7 +4596,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
     const ordenadas = ordenarComoAsignacion(rows);
     const valorTvDe = await cargarValoresTv(ordenadas);
     // Las filas y los encabezados salen de csvCarga.js: el cierre del día guarda la misma fila en el histórico, así el CSV del Histórico de asignación es igual a este.
-    const filas = filasCsvCarga({ registros: ordenadas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOf(s)), coordDe: (d) => zona.coordDe(d) });
+    const filas = filasCsvCarga({ registros: ordenadas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOf(s)), coordDe: coordDeRegistro });
     downloadCSV("auditoria_carga.csv", CSV_CARGA_HEADERS, filas);
   };
 
@@ -4670,7 +4674,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
         <select className="amg-select" style={{ width: 190 }} value={regionQ} onChange={(e) => setRegionQ(e.target.value)}>
           <option value="">Todas las regiones</option>{regionesPresentes.map((r) => <option key={r} value={String(r)}>{regionLabel(r)}</option>)}
         </select>
-        <select className="amg-select" style={{ width: 190 }} value={coordQ} title="Filtra por los departamentos que tiene a cargo cada coordinador (Maestros → Coordinadores)" onChange={(e) => setCoordQ(e.target.value)}>
+        <select className="amg-select" style={{ width: 190 }} value={coordQ} title="Filtra por la región que atiende cada coordinador (Maestros → Coordinadores), igual que en Asignación" onChange={(e) => setCoordQ(e.target.value)}>
           <option value="">Todos los coordinadores</option>{zona.nombres.map((n) => <option key={n} value={n}>{n}</option>)}<option value={SIN_COORD}>Sin coordinador</option>
         </select>
         <select className="amg-select" style={{ width: 150 }} value={auditadoQ} onChange={(e) => setAuditadoQ(e.target.value)}>
@@ -4841,10 +4845,10 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
 
       {masivo === "tecnico" && <ReasignarMasivoModal db={db} rows={seleccionados} onApply={reasignarMasivo} onClose={() => setMasivo(null)} />}
       {masivo === "causal" && <AuditarCausalesMasivoModal db={db} rows={seleccionados} onApply={auditarMasivo} onClose={() => setMasivo(null)} />}
-      {cancelarOpen && <CancelarMasivoModal Modal={Modal} db={db} registros={registros} causalActiva={causalEsActiva(CAUSAL_CANCELA)} onConfirm={cancelarMasivo} onClose={() => setCancelarOpen(false)} />}
+      {cancelarOpen && <CancelarMasivoModal Modal={Modal} db={db} registros={registros} causalActiva={causalEsActiva(CAUSAL_CANCELA)} deptoDe={deptoAtiende} onConfirm={cancelarMasivo} onClose={() => setCancelarOpen(false)} />}
       {cambioFecha && <CambioTecnicoCargaModal ui={{ Modal, fmtDate }} db={db} fecha={cambioFecha} onFecha={setCambioFecha} onClose={() => setCambioFecha(null)} />}
       {editing !== null && <EditarServicioCargaModal db={db} data={editing} region={editing.id ? regionOf(editing) : null} onSave={saveEdit} onClose={() => setEditing(null)} />}
-      {finalizar && esAdmin && <FinalizarDiaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} regionOfService={regionOf} regionLabel={regionLabel} coordDe={(d) => zona.coordDe(d)} onClose={() => setFinalizar(false)} />}
+      {finalizar && esAdmin && <FinalizarDiaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} regionOfService={regionOf} regionLabel={regionLabel} coordDe={coordDeRegistro} onClose={() => setFinalizar(false)} />}
       {devolver !== null && <DevolverCargaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} ids={devolver.ids} onClose={() => setDevolver(null)} />}
     </div>
   );

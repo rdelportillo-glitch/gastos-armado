@@ -162,12 +162,12 @@ export async function terminarCierre(day, ok, detalle) {
   if (error) throw new Error(error.message);
 }
 
-// Lo que necesita el cierre y vive en pantallas: región de cada servicio y coordinador de cada departamento.
+// Lo que necesita el cierre y vive en pantallas: región de cada servicio y su coordinador (por la región que lo atiende, como en Carga).
 export async function contextoCierre(technicians) {
   const info = await loadRegionInfo();
   let ef = null;
   try { const r = await loadCoordinadores(); ef = cfgEfectiva(r.cfg, technicians); } catch (e) { /* sin coordinadores: el CSV sale sin coordinador */ }
   // Mismo rótulo de región que usa la pantalla de Carga para el CSV ("-" cuando no hay región).
   const regionLabel = (r) => (r === null || r === undefined ? "-" : `Región ${r}${info.nameOf[r] ? ` (${info.nameOf[r]})` : ""}`);
-  return { regionOfService: info.regionOfService, regionLabel, coordDe: (d) => (ef ? coordinadorDe(ef, d) || "" : "") };
+  return { regionOfService: info.regionOfService, regionLabel, coordDe: (d, s) => (ef ? coordinadorDe(ef, s ? info.deptoAtiende((s.asig && s.asig.depto) || d, info.regionOfService(s)) : d) || "" : "") };
 }

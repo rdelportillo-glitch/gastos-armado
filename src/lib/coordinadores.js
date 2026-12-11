@@ -24,6 +24,16 @@ export async function saveCoordinadores(cfg, userId) {
   if (error) throw new Error(error.message);
 }
 
+// Departamento que atiende un servicio según su región, para saber quién lo coordina (la misma regla de Asignación): el del cliente, salvo que la región
+// sea de otro departamento (Caucasia es de Antioquia y se atiende desde Córdoba). abbr: maestro geo_abbreviations.
+export function deptoPorRegion(depto, region, abbr) {
+  if (region === null || region === undefined) return depto;
+  const deptos = (abbr || []).filter((a) => a.level === "MUNICIPIO");
+  if (deptos.some((a) => llaveDepto(a.name) === llaveDepto(depto) && Number(a.region_id) === Number(region))) return depto;
+  const otro = deptos.find((a) => Number(a.region_id) === Number(region));
+  return otro ? otro.name : depto;
+}
+
 // Nombre del coordinador de un departamento, o null si no tiene (o el coordinador ya no existe).
 export function coordinadorDe(cfg, depto) {
   if (!cfg) return null;
