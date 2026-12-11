@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Download, AlertTriangle } from "lucide-react";
 import * as A from "./lib/cargueAppBiver";
 import { downloadBlob } from "./lib/asignacion/outputs";
@@ -42,7 +42,16 @@ export default function ReporteCargueApp({ db, ui }) {
   const marcados = conApp.filter((t) => marcado(t.id)).length;
   const sinElegir = conApp.filter((t) => t.productos > 0 && !marcado(t.id));
   const visibles = conApp.filter((t) => t.nombre.toLowerCase().replace(/_/g, " ").includes(buscar.trim().toLowerCase().replace(/_/g, " ")));
-  const items = useMemo(() => delDia.filter((x) => marcado(x.tecnico.id)), [delDia, elegidos]);
+  // Línea y sublínea del maestro de productos para los códigos del día; si no carga, salen las que trae la base.
+  const [maestro, setMaestro] = useState(() => new Map());
+  const codigos = useMemo(() => [...new Set(delDia.map((x) => String(x.codigo).trim()).filter(Boolean))].sort().join("|"), [delDia]);
+  useEffect(() => {
+    if (!codigos) return undefined;
+    let alive = true;
+    A.lineasDelMaestro(codigos.split("|")).then((m) => { if (alive) setMaestro(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [codigos]);
+  const items = useMemo(() => A.conLinea(delDia.filter((x) => marcado(x.tecnico.id)), maestro), [delDia, elegidos, maestro]);
   const filas = useMemo(() => A.filasApp(items, fecha), [items, fecha]);
   const servicios = new Set(items.map((x) => x.s.servicioExterno)).size;
   const tecnicos = new Set(items.map((x) => x.tecnico.id)).size;
@@ -103,16 +112,16 @@ export default function ReporteCargueApp({ db, ui }) {
 
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table amg-cargue-app" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Técnico (ID APP)</th><th>Servicio</th><th>Cliente</th><th>Cédula</th><th>Teléfonos</th><th>Ciudad / barrio</th><th>Producto</th><th>Código</th><th>Min</th></tr></thead>
+          <thead><tr><th>Técnico (ID APP)</th><th>Servicio</th><th>Cliente</th><th>Cédula</th><th>Teléfonos</th><th>Ciudad / barrio</th><th>Producto</th><th>Código</th><th>Línea</th><th>Sublínea</th><th>Min</th></tr></thead>
           <tbody>
             {items.slice(0, 300).map((x) => (
               <tr key={x.s.id}>
                 <td>{x.tecnico.name} <span className="amg-mono" style={{ color: "var(--accent)" }}>({x.tecnico.appBiverId})</span></td>
                 <td className="amg-mono">{x.s.servicioExterno}</td><td>{x.cliente}</td><td className="amg-mono">{x.cedula || "-"}</td><td className="amg-mono" style={{ fontSize: 11.5 }}>{x.telefono || "-"}</td>
-                <td>{x.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.barrio}</div></td><td>{x.producto}</td><td className="amg-mono">{x.codigo}</td><td className="amg-mono">{x.minutos || "-"}</td>
+                <td>{x.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.barrio}</div></td><td>{x.producto}</td><td className="amg-mono">{x.codigo}</td><td>{x.linea || "-"}</td><td>{x.sublinea || "-"}</td><td className="amg-mono">{x.minutos || "-"}</td>
               </tr>
             ))}
-            {items.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>{delDia.length ? "Ninguno de los técnicos elegidos tiene servicios en esa fecha." : 'No hay servicios de esa fecha asignados a técnicos que usen la APP Biver (marca "Usa la APP Biver" y su ID en Personal).'}</td></tr>}
+            {items.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>{delDia.length ? "Ninguno de los técnicos elegidos tiene servicios en esa fecha." : 'No hay servicios de esa fecha asignados a técnicos que usen la APP Biver (marca "Usa la APP Biver" y su ID en Personal).'}</td></tr>}
           </tbody>
         </table>
         {items.length > 300 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 300; el archivo trae todos.</div>}
