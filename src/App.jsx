@@ -93,7 +93,7 @@ import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } f
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import { deptoPorRegion } from "./lib/coordinadores";
 import ValorKmPanel from "./ValorKmPanel";
-import { cargarValoresKm, valorKmDe, viaticoBiver, viaticoTecnico, pesosZona, VALORES_KM_INICIALES } from "./lib/viaticoBiver";
+import { cargarValoresKm, viaticoBiver, viaticoTecnico, pesosZona, VALORES_KM_INICIALES } from "./lib/viaticoBiver";
 import ArmadosInforme from "./ArmadosInforme";
 import { buildSnapshot, saveSnapshot, fetchHistory, aggregateHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { empresaDeFila } from "./lib/quejas";
@@ -3502,7 +3502,6 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
     { key: "valor_km", label: `Valor del kilómetro Biver ($) · vacío = ${pesosZona(valorKm)}`, type: "number" },
     { key: "viatico_biver", label: "Viático Biver (Km × valor del kilómetro)", soloVista: true, computed: (f) => { const v = viaticoBiver(f, valorKm); return v === null ? "Falta la distancia (km)" : pesosZona(v); } },
     { key: "viatico_tecnico", label: `Viático Técnico (Km × ${pesosZona(valorKmTec)})`, soloVista: true, computed: (f) => { const v = viaticoTecnico(f, valorKmTec); return v === null ? "Falta la distancia (km)" : pesosZona(v); } },
-    { key: "viatico", label: "Viático ($)", type: "number" },
     { key: "active", label: "Estado", type: "check", checkLabel: "Activa" },
   ];
   const barrioFields = [
@@ -3534,8 +3533,8 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
         <MaestroLista {...common} key="zonas" entity="zona equivalente" table="geo_zones" orderBy="name" hasActive newLabel="Nueva zona"
           searchCols={["name", "head"]} searchPlaceholder="Buscar zona..." fields={zonaFields} rowLabel={(r) => r.name}
           exportar={{ archivo: "zonas_equivalentes", hoja: "Zonas equivalentes",
-            headers: ["Zona equivalente", "Tipo", "Región", "IDZona", "Cluster", "Cabecera", "Abreviatura depto.", "Compatibilidad", "Peligrosidad", "Latitud", "Longitud", "Km", "Tiempo (min)", "Valor del kilómetro Biver", "Viático Biver", "Valor del kilómetro Técnico", "Viático Técnico", "Viático", "Estado"],
-            fila: (r) => [r.name, r.zone_type, r.region, r.zone_id, r.cluster, r.head, r.dept_abbr, r.compatibility, r.danger, r.latitude, r.longitude, r.distance_km, r.travel_time, valorKmDe(r, valorKm), viaticoBiver(r, valorKm), valorKmTec, viaticoTecnico(r, valorKmTec), r.viatico, r.active === false ? "Inactivo" : "Activo"].map((v) => v ?? "") }}
+            headers: ["Zona equivalente", "Tipo", "Región", "IDZona", "Cluster", "Cabecera", "Abreviatura depto.", "Compatibilidad", "Peligrosidad", "Latitud", "Longitud", "Km", "Tiempo (min)", "Viático Biver", "Viático Técnico", "Estado"],
+            fila: (r) => [r.name, r.zone_type, r.region, r.zone_id, r.cluster, r.head, r.dept_abbr, r.compatibility, r.danger, r.latitude, r.longitude, r.distance_km, r.travel_time, viaticoBiver(r, valorKm), viaticoTecnico(r, valorKmTec), r.active === false ? "Inactivo" : "Activo"].map((v) => v ?? "") }}
           filtersDef={[{ key: "region", label: "Todas las regiones", options: REGIONES_OPT }, { key: "zone_type", label: "Todos los tipos", options: [{ value: "MUNICIPIO", label: "Municipio" }, { value: "BARRIO", label: "Barrio" }] }]}
           columns={[
             { label: "Zona equivalente", key: "name" }, { label: "Tipo", key: "zone_type" }, { label: "Región", key: "region", mono: true }, { label: "IDZona", key: "zone_id", mono: true },
