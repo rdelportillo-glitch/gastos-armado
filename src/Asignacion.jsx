@@ -10,6 +10,8 @@ import { supabase } from "./lib/supabaseClient";
 import * as E from "./lib/asignacion/engine";
 import * as maestrosApi from "./lib/maestrosApi";
 import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv } from "./lib/tv/tvData";
+import { cargarBajaConcrecion } from "./lib/tv/bajaConcrecion";
+import AvisoConcrecionTv, { TEXTO_BAJA_CONCRECION, pctTv } from "./AvisoConcrecionTv";
 import { tvTexto, tvLlevaInstalacion } from "./lib/tv/tvText";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva, llaveDepto } from "./lib/coordinadores";
 import { regionsOfPlan, buildRegionPdf, buildSummaryWorkbook, buildSummaryPdf, buildAssignmentCsv, downloadBlob, downloadWorkbook } from "./lib/asignacion/outputs";
@@ -747,6 +749,15 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const [confirm, setConfirm] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(null);
   const [mapaOpen, setMapaOpen] = useState(false); // mapa de rutas del plan
+  // Concreción de TV del mes: para avisar cuando un panel o centro de entretenimiento le cae a un técnico bajo el promedio. Si no carga, se asigna sin aviso.
+  const [concTv, setConcTv] = useState(null); // { promedio, bajos: Map(id técnico), rango, cfg }
+  useEffect(() => {
+    let alive = true;
+    Promise.all([cargarBajaConcrecion({ hoy: ui.todayISO(), services: db.services }), loadTvConfig()])
+      .then(([r, cfg]) => { if (alive) setConcTv({ ...r, cfg }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   // Día de ejecución (para pico y placa): por defecto el mismo día de la fecha de la base; se puede cambiar a mano.
   const [ejecRaw, setEjecRaw] = useState(draft.ejec);
   const fechaEjec = ejecRaw && ejecRaw.base === fecha ? ejecRaw.f : fecha;
@@ -945,6 +956,14 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const cards = P.techs.filter((p) => (p.svcIds.length || p.help.length) && (fd === "Todos" || p.t.dep === fd)).sort((a, b) => (a.t.dep || "").localeCompare(b.t.dep || "") || (a.t.ord ?? 99) - (b.t.ord ?? 99));
   const UN = P.unassigned.filter((s) => fd === "Todos" || s.depto === fd);
   const summary = D.summaryByTech(P);
+  // Servicios con panel o centro de entretenimiento para armar, y su aviso si el técnico está bajo el promedio de concreción. No bloquea nada.
+  const serviciosTv = new Set(concTv ? selectedPool.filter((s) => esProductoTv(s.asig, concTv.cfg) && !sinMontajeTv(s.asig)).map((s) => String(s.servicioExterno)) : []);
+  const bajaDe = (nombre) => { const t = techs.find((q) => q.n === nombre); return (t && concTv && concTv.bajos.get(t.id)) || null; };
+  const avisoTv = (s) => (s.tech && serviciosTv.has(String(s.servicio)) ? bajaDe(s.tech) : null);
+  const alertasTv = P.techs.filter((p) => fd === "Todos" || p.t.dep === fd)
+    .map((p) => ({ nombre: p.n, dato: bajaDe(p.n), servicios: p.svcIds.map(svcById).filter((s) => s && avisoTv(s)).map((s) => s.servicio) }))
+    .filter((a) => a.dato && a.servicios.length);
+  const listaBajos = concTv ? [...concTv.bajos].map(([id, d]) => ({ id, nombre: (db.technicians.find((t) => t.id === id) || {}).name || "Técnico retirado", ...d })).sort((a, b) => a.pct - b.pct || a.nombre.localeCompare(b.nombre, "es")) : [];
 
   // TIPOARMADO del servicio (el mismo del CSV de Asignación): los distintos que traigan sus productos.
   const tipoArmadoDe = (s) => [...new Set(s.rows.map((r) => r.tipoArmado).filter(Boolean))].join(" · ") || "—";
@@ -1098,6 +1117,8 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
 
       <SobrecargaAsignacion items={SB.itemsDePlan(P)} fecha={fecha} ui={ui} conPlan />
 
+      {concTv && concTv.rango && <AvisoConcrecionTv alertas={alertasTv} lista={listaBajos} promedio={concTv.promedio} rango={concTv.rango} fmtDate={ui.fmtDate} />}
+
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Servicios asignados" value={`${fmt(asg.length)} / ${fmt(P.services.length)}`} sub={`${pct(minA, minT)}% de los minutos`} accent />
         <ui.StatCard label="Sin asignar" value={fmt(P.unassigned.length)} sub={P.unassigned.filter((s) => s.prio).length ? `${P.unassigned.filter((s) => s.prio).length} Prioridad 1` : "ninguna Prioridad 1"} />
@@ -1166,6 +1187,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
                 <div style={{ width: `${Math.min(100, pct(p.used, p.cap))}%`, height: "100%", borderRadius: 4, background: oc === "over" ? "var(--red)" : oc === "low" ? "var(--text-faint)" : "var(--green)" }} />
               </div>
               {p.geoCruces && p.geoCruces.length > 0 && <span style={{ fontSize: 11.5, color: "var(--red)" }}>⚠ ruta con zonas distantes: {p.geoCruces.join("; ")}</span>}
+              {sv.some(avisoTv) && <span className="amg-aviso-tecnico" style={{ fontSize: 11.5, color: "var(--accent)", fontWeight: 700 }}>⚠ {TEXTO_BAJA_CONCRECION} ({pctTv(bajaDe(p.n).pct)})</span>}
             </summary>
             <div style={{ overflowX: "auto", padding: "0 6px 8px" }}>
               <table className="amg-table" style={{ fontSize: 12.5 }}>
@@ -1183,6 +1205,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
                       <td style={{ minWidth: 200, maxWidth: 280, whiteSpace: "normal", wordBreak: "break-word" }}>
                         {s.rows.map((r) => r.producto).join(" · ")}
                         {tvDe(s) && <div style={{ fontSize: 11, color: "var(--accent)" }}>{tvTexto(tvDe(s))}{(s.rows.find((r) => r.tvMin) || {}).tvMin ? ` · +${s.rows.find((r) => r.tvMin).tvMin} min` : ""}</div>}
+                        {avisoTv(s) && <div className="amg-aviso-servicio" style={{ fontSize: 11, color: "var(--red)", fontWeight: 700 }}>⚠ {TEXTO_BAJA_CONCRECION}</div>}
                       </td>
                       <td style={{ whiteSpace: "normal", maxWidth: 140 }}>{tipoArmadoDe(s)}</td>
                       <td style={{ whiteSpace: "normal", maxWidth: 140 }}>{clientePrioritarioDe(s)}</td>
