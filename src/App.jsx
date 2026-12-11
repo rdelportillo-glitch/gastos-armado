@@ -92,6 +92,8 @@ import { motivoNoVaAPorAsignar, aPorAsignar } from "./lib/asignacion/enviarPorAs
 import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import { deptoPorRegion } from "./lib/coordinadores";
+import ValorKmPanel from "./ValorKmPanel";
+import { cargarValorKm, valorKmDe, viaticoBiver, pesosZona, VALOR_KM_INICIAL } from "./lib/viaticoBiver";
 import ArmadosInforme from "./ArmadosInforme";
 import { buildSnapshot, saveSnapshot, fetchHistory, aggregateHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { empresaDeFila } from "./lib/quejas";
@@ -3097,6 +3099,7 @@ const SQL_ASIGNACION_AVISO = "Si es la primera vez, falta correr en Supabase el 
 function buildMaestroPayload(fields, f) {
   const o = {};
   fields.forEach((fd) => {
+    if (fd.soloVista) return; // se muestra en el formulario pero no es una columna: no se guarda
     let v = fd.computed ? fd.computed(f) : (fd.showIf && !fd.showIf(f) ? null : f[fd.key]); // `computed`: campo que se calcula solo a partir de los demás; `showIf`: campo que solo aplica en ciertos casos (si no aplica, se guarda vacío)
     if (fd.type === "number") v = v === "" || v === null || v === undefined ? null : Number(v);
     else if (fd.type === "check") v = !!v;
@@ -3476,6 +3479,8 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
   const [importOpen, setImportOpen] = useState(false);
   const [reloadSignal, setReloadSignal] = useState(0);
   const common = { db, persist, addAudit, session, reloadSignal };
+  const [valorKm, setValorKm] = useState(VALOR_KM_INICIAL); // valor general del kilómetro (Viático Biver)
+  useEffect(() => { cargarValorKm().then(setValorKm).catch(() => {}); }, []);
   const SUBS = [{ key: "zonas", label: "Zonas equivalentes" }, { key: "barrios", label: "Barrios" }, { key: "deptos", label: "Departamentos y regiones" }, { key: "codigos", label: "Códigos de municipio" }];
   const codigoFields = [
     { key: "dept_code", label: "Código de departamento (como viene en la base)", required: true, upper: true },
@@ -3493,6 +3498,8 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
     { key: "compatibility", label: "Z.Compatibilidad", type: "number" }, { key: "danger", label: "Peligrosidad" },
     { key: "latitude", label: "Latitud", type: "number" }, { key: "longitude", label: "Longitud", type: "number" },
     { key: "distance_km", label: "Distancia desde la sede (km)", type: "number" }, { key: "travel_time", label: "Tiempo de desplazamiento (min)", type: "number" },
+    { key: "valor_km", label: `Valor del kilómetro ($) · vacío = ${pesosZona(valorKm)}`, type: "number" },
+    { key: "viatico_biver", label: "Viático Biver (Km × valor del kilómetro)", soloVista: true, computed: (f) => { const v = viaticoBiver(f, valorKm); return v === null ? "Falta la distancia (km)" : pesosZona(v); } },
     { key: "viatico", label: "Viático ($)", type: "number" }, { key: "distance_value", label: "Valor por distancia ($)", type: "number" },
     { key: "active", label: "Estado", type: "check", checkLabel: "Activa" },
   ];
@@ -3519,13 +3526,21 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
       <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 12 }}>
         La zona equivalente agrupa barrios y municipios para armar rutas. Cada barrio apunta a una zona; las zonas de tipo municipio guardan además la distancia y el tiempo desde la sede.
       </div>
+      {sub === "zonas" && <ValorKmPanel valorKm={valorKm} puedeEditar={session.role === "admin"} userId={session.id}
+        onGuardado={(nuevo, antes) => { setValorKm(nuevo); persist(addAudit(db, { userId: session.id, action: "Cambio del valor del kilómetro (Viático Biver)", record: "viatico_biver", oldValue: pesosZona(antes), newValue: pesosZona(nuevo) })); }} />}
       {sub === "zonas" && (
         <MaestroLista {...common} key="zonas" entity="zona equivalente" table="geo_zones" orderBy="name" hasActive newLabel="Nueva zona"
           searchCols={["name", "head"]} searchPlaceholder="Buscar zona..." fields={zonaFields} rowLabel={(r) => r.name}
+          exportar={{ archivo: "zonas_equivalentes", hoja: "Zonas equivalentes",
+            headers: ["Zona equivalente", "Tipo", "Región", "IDZona", "Cluster", "Cabecera", "Abreviatura depto.", "Compatibilidad", "Peligrosidad", "Latitud", "Longitud", "Km", "Tiempo (min)", "Valor del kilómetro", "Viático Biver", "Viático", "Valor por distancia", "Estado"],
+            fila: (r) => [r.name, r.zone_type, r.region, r.zone_id, r.cluster, r.head, r.dept_abbr, r.compatibility, r.danger, r.latitude, r.longitude, r.distance_km, r.travel_time, valorKmDe(r, valorKm), viaticoBiver(r, valorKm), r.viatico, r.distance_value, r.active === false ? "Inactivo" : "Activo"].map((v) => v ?? "") }}
           filtersDef={[{ key: "region", label: "Todas las regiones", options: REGIONES_OPT }, { key: "zone_type", label: "Todos los tipos", options: [{ value: "MUNICIPIO", label: "Municipio" }, { value: "BARRIO", label: "Barrio" }] }]}
           columns={[
             { label: "Zona equivalente", key: "name" }, { label: "Tipo", key: "zone_type" }, { label: "Región", key: "region", mono: true }, { label: "IDZona", key: "zone_id", mono: true },
-            { label: "Compat.", key: "compatibility", mono: true }, { label: "Km", key: "distance_km", mono: true }, { label: "Min", key: "travel_time", mono: true },
+            { label: "Compat.", key: "compatibility", mono: true }, { label: "Km", key: "distance_km", mono: true },
+            { label: "Valor km", mono: true, render: (r) => <span style={{ whiteSpace: "nowrap" }} title={r.valor_km !== null && r.valor_km !== undefined ? "Valor propio de esta zona" : "Valor general"}>{pesosZona(valorKmDe(r, valorKm))}{r.valor_km !== null && r.valor_km !== undefined ? " *" : ""}</span> },
+            { label: "Viático Biver", mono: true, render: (r) => { const v = viaticoBiver(r, valorKm); return v === null ? "-" : <b style={{ whiteSpace: "nowrap" }}>{pesosZona(v)}</b>; } },
+            { label: "Min", key: "travel_time", mono: true },
             { label: "Coordenadas", render: (r) => (r.latitude !== null && r.longitude !== null ? <span className="amg-mono" style={{ fontSize: 11.5 }}>{Number(r.latitude).toFixed(4)}, {Number(r.longitude).toFixed(4)}</span> : <span style={{ color: "var(--text-faint)" }}>sin coordenadas</span>) },
           ]} />
       )}
