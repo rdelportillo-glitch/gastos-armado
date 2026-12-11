@@ -749,6 +749,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const [confirm, setConfirm] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(null);
   const [mapaOpen, setMapaOpen] = useState(false); // mapa de rutas del plan
+  const [sel, setSel] = useState([]); // servicios marcados para moverlos juntos (ids del plan)
   // Concreción de TV del mes: para avisar cuando un panel o centro de entretenimiento le cae a un técnico bajo el promedio. Si no carga, se asigna sin aviso.
   const [concTv, setConcTv] = useState(null); // { promedio, bajos: Map(id técnico), rango, cfg }
   useEffect(() => {
@@ -819,6 +820,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
       const L = keepLocks ? { ...locks } : {};
       if (!keepLocks) setLocks({});
       const P = await construir(L, fechaEjec);
+      setSel([]);
       // Con servicios fijados (técnico y apoyo puestos a mano) se recalculan los minutos de cada técnico, incluido el apoyo.
       setPlan(Object.keys(L).length ? E.recompute(P, techs) : P);
     } catch (e) { setError(`El motor falló: ${e.message}`); }
@@ -881,6 +883,14 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
     setLocks(L);
     setPlan(Object.assign({}, E.recompute(plan, techs)));
     setMsg(`${movidos} servicio(s) ${to === "__none" ? "quedaron sin asignar" : `movidos a ${to}`}.${omitidos ? ` ${omitidos} no se movieron porque ese técnico no es de la región del servicio.` : ""}`);
+  };
+  const alternarSel = (ids, poner) => setSel((a) => (poner ? [...new Set([...a, ...ids])] : a.filter((x) => !ids.includes(x))));
+  // Mover (o dejar sin asignar) los servicios marcados, de cualquier técnico, todos juntos.
+  const moverSeleccion = (to) => {
+    const ids = sel.filter((id) => svcById(id));
+    if (!to || !ids.length) return;
+    if (!window.confirm(to === "__none" ? `¿Dejar sin asignar los ${ids.length} servicios seleccionados?` : `¿Mover los ${ids.length} servicios seleccionados a ${to}?`)) return;
+    moveMany(ids, to); setSel([]);
   };
   const setHelperMany = (ids, n) => {
     if (!ids.length) return;
@@ -1045,6 +1055,12 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
     asig: { lat: s.lat ?? r.lat, lng: s.lng ?? r.lng, zona: s.zona, barrio: r.barrio || "", region: s.region, ciudad: s.ciudad, depto: s.depto },
   })));
 
+  const MoveSelCheck = ({ s }) => (
+    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <input type="checkbox" className="amg-sel-servicio" title="Elegir este servicio para moverlo junto con otros" disabled={!canEdit} checked={sel.includes(s.id)} onChange={(e) => alternarSel([s.id], e.target.checked)} />
+      <MoveSel s={s} />
+    </div>
+  );
   const MoveSel = ({ s }) => (
     <select className="amg-select" style={{ width: 190, padding: "3px 4px", fontSize: 12 }} disabled={!canEdit} value="" onChange={(e) => moveService(s.id, e.target.value)}>
       <option value="">Mover a…</option>
@@ -1143,7 +1159,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
           </div>
           <div style={{ overflowX: "auto" }}>
             <table className="amg-table" style={{ fontSize: 12.5 }}>
-              <thead><tr><th>Servicio</th><th>Ciudad / zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Motivo</th><th>Devolver por</th><th>Región que atiende</th><th>Asignar a</th></tr></thead>
+              <thead><tr><th>Servicio</th><th>Ciudad / zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Motivo</th><th>Devolver por</th><th>Región que atiende</th><th>Asignar a<label className="amg-sel-tecnico" style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11.5, fontWeight: 400, marginTop: 3, cursor: "pointer" }}><input type="checkbox" disabled={!canEdit} checked={UN.length > 0 && UN.every((s) => sel.includes(s.id))} onChange={(e) => alternarSel(UN.map((s) => s.id), e.target.checked)} /> Elegir todos</label></th></tr></thead>
               <tbody>{UN.map((s) => (
                 <tr key={s.id}>
                   <td className="amg-mono">{s.servicio}{s.prio ? <span style={{ marginLeft: 6 }}><ui.Badge text="P1" color="red" /></span> : null}</td>
@@ -1164,7 +1180,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
                       {Object.keys(regionName).map(Number).sort((a, b) => a - b).map((r) => <option key={r} value={r}>R{r} · {regionName[r]}</option>)}
                     </select>
                   </td>
-                  <td><MoveSel s={s} /></td>
+                  <td><MoveSelCheck s={s} /></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -1191,7 +1207,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
             </summary>
             <div style={{ overflowX: "auto", padding: "0 6px 8px" }}>
               <table className="amg-table" style={{ fontSize: 12.5 }}>
-                <thead><tr><th>#</th><th>Servicio</th><th>Cliente / dirección</th><th>Zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Mover a<div style={{ marginTop: 3 }}><MoveAll p={p} sv={sv} /></div></th><th>Apoyo<div style={{ marginTop: 3 }}><HelperAll p={p} sv={sv} /></div></th><th></th></tr></thead>
+                <thead><tr><th>#</th><th>Servicio</th><th>Cliente / dirección</th><th>Zona</th><th>ID zona</th><th>Productos</th><th>TIPOARMADO</th><th>Cliente prioritario</th><th>Min</th><th>Mover a<label className="amg-sel-tecnico" style={{ display: "flex", gap: 4, alignItems: "center", fontSize: 11.5, fontWeight: 400, marginTop: 3, cursor: "pointer" }}><input type="checkbox" disabled={!canEdit || !sv.length} checked={sv.length > 0 && sv.every((s) => sel.includes(s.id))} onChange={(e) => alternarSel(sv.map((s) => s.id), e.target.checked)} /> Elegir todos</label><div style={{ marginTop: 3 }}><MoveAll p={p} sv={sv} /></div></th><th>Apoyo<div style={{ marginTop: 3 }}><HelperAll p={p} sv={sv} /></div></th><th></th></tr></thead>
                 <tbody>
                   {sv.map((s) => (
                     <tr key={s.id}>
@@ -1210,7 +1226,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
                       <td style={{ whiteSpace: "normal", maxWidth: 140 }}>{tipoArmadoDe(s)}</td>
                       <td style={{ whiteSpace: "normal", maxWidth: 140 }}>{clientePrioritarioDe(s)}</td>
                       <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fmt(s.min)}</td>
-                      <td><MoveSel s={s} /></td>
+                      <td><MoveSelCheck s={s} /></td>
                       <td>
                         <select className="amg-select" style={{ width: 190, padding: "3px 4px", fontSize: 12 }} disabled={!canEdit} value={(s.helpers || [])[0] || ""}
                           title={s.need2 ? "Producto de 2 personas" : "Apoyo manual: puedes asignar cualquier técnico disponible"} onChange={(e) => setHelper(s.id, e.target.value)}>
@@ -1243,6 +1259,26 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
           </table>
         </div>
       </details>
+
+      {sel.some((id) => svcById(id)) && (() => {
+        const seleccion = sel.map(svcById).filter(Boolean), regSel = [...new Set(seleccion.map((s) => s.region))];
+        const variasRegiones = regSel.length > 1;
+        return (
+          <div className="amg-barra-seleccion" style={{ position: "sticky", bottom: 0, zIndex: 20, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", padding: "10px 14px", marginTop: 12, background: "var(--panel)", border: "1px solid var(--accent)", borderRadius: 8, boxShadow: "0 -4px 14px rgba(0,0,0,0.12)" }}>
+            <b>{seleccion.length} servicio{seleccion.length === 1 ? "" : "s"} seleccionado{seleccion.length === 1 ? "" : "s"}</b>
+            <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{fmt(seleccion.reduce((a, s) => a + s.min, 0))} min</span>
+            <select className="amg-select amg-mover-seleccion" style={{ width: 260 }} disabled={!canEdit} value="" onChange={(e) => moverSeleccion(e.target.value)}>
+              <option value="">Mover seleccionados a…</option>
+              {seleccion.some((s) => s.tech) && <option value="__none">— Dejar sin asignar</option>}
+              {variasRegiones
+                ? techs.filter((t) => elegible(t) && regSel.includes(t.reg)).map((t) => ({ t, libre: libreDe(t) })).sort((a, b) => (a.t.reg - b.t.reg) || (b.t.activo ? 1 : 0) - (a.t.activo ? 1 : 0) || b.libre - a.libre).map((o) => <option key={o.t.n} value={o.t.n}>{`R${o.t.reg} · ${etiquetaTec(o)}`}</option>)
+                : <OpcionesTec s={seleccion[0]} />}
+            </select>
+            {variasRegiones && <span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>Hay servicios de varias regiones: solo se mueven a un técnico de su misma región.</span>}
+            <button className="amg-btn" onClick={() => setSel([])}>Quitar selección</button>
+          </div>
+        );
+      })()}
 
       {confirm && (
         <ui.ConfirmModal title="Enviar la asignación a Carga" confirmLabel="Confirmar y enviar" onConfirm={confirmar} onClose={() => setConfirm(false)}
