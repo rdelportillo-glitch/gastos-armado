@@ -326,8 +326,19 @@ export async function loadOffersRange({ from, to }) {
   return out;
 }
 
-// Auditoría de las instalaciones no realizadas (sql/80): se llama al cliente para saber si el técnico la hizo por aparte. El técnico no puede leerla.
+// Auditoría de las instalaciones (sql/80): se llama al cliente. En las no realizadas, para saber si el técnico la hizo por aparte; en las realizadas (sql/100),
+// para confirmar que quedó bien y que le cobraron lo registrado. El técnico no puede leerla.
 export const RESULTADOS_AUDITORIA = ["Lo realizó por aparte", "No lo realizó", "No contesta"];
+export const NOVEDADES_REALIZADA = ["Inconforme", "Le cobraron un valor diferente", "No se la instalaron"];
+export const RESULTADOS_REALIZADA = ["Conforme", ...NOVEDADES_REALIZADA, "No contesta"];
+export const sePuedeAuditar = (o) => o.ejecucion === "Realizada" || o.ejecucion === "No realizada";
+export const colorAuditoria = (r) => (!r ? "blue" : r === "Lo realizó por aparte" || NOVEDADES_REALIZADA.includes(r) ? "red" : r === "No contesta" ? "amber" : "green");
+// ¿La auditoría es de una instalación realizada? Lo dice su resultado; si no contestaron, la ejecución de la instalación. Las copiadas de monitoreo no.
+export const auditoriaDeRealizada = (a, oferta) => {
+  if (a.monitoreo_id) return false;
+  if (a.resultado && a.resultado !== "No contesta") return RESULTADOS_REALIZADA.includes(a.resultado);
+  return !!oferta && oferta.ejecucion === "Realizada";
+};
 export async function cargarAuditoriasTv(offerIds) {
   const out = new Map();
   for (const part of chunk([...new Set((offerIds || []).filter(Boolean))], 150)) {
