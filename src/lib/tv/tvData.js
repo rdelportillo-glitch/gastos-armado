@@ -5,6 +5,7 @@ import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
 import { MENSAJES_WSP_DEFAULT, mensajesGuardados } from "./mensajeWsp.js";
 import { valorACobrar, televisoresDe } from "./tvCobro.js";
 import { esParticular } from "./tvText.js";
+import { esMotivoDevolucion } from "../asignacion/devolucion.js";
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
 
 export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
@@ -293,6 +294,22 @@ export async function tecnicosDeHistorico(servicios) {
     (data || []).forEach((r) => { const k = String(r.servicio); if (!mejor[k] || String(r.day) > mejor[k].day) mejor[k] = { day: String(r.day), id: r.technician_id }; });
   }
   return Object.fromEntries(Object.entries(mejor).map(([k, v]) => [k, v.id]));
+}
+
+// Servicios que el histórico dejó sin técnico porque se devolvieron en la asignación (SOBRECARGA, ALMACEN...). Devuelve { servicio: motivo } con el del último día.
+export async function devolucionesDeHistorico(servicios) {
+  const lista = [...new Set((servicios || []).map((s) => String(s)).filter(Boolean))];
+  const mejor = {};
+  for (let i = 0; i < lista.length; i += 50) {
+    const { data, error } = await supabase.from("assignment_history").select("servicio,day,technician_name,causal_auditada").in("servicio", lista.slice(i, i + 50)).is("technician_id", null).eq("anulado", false);
+    if (error) throw new Error(error.message);
+    (data || []).forEach((r) => {
+      const motivo = [r.technician_name, r.causal_auditada].find(esMotivoDevolucion);
+      const k = String(r.servicio);
+      if (motivo && (!mejor[k] || String(r.day) > mejor[k].day)) mejor[k] = { day: String(r.day), motivo: String(motivo).trim().toUpperCase() };
+    });
+  }
+  return Object.fromEntries(Object.entries(mejor).map(([k, v]) => [k, v.motivo]));
 }
 
 export async function loadOffersRange({ from, to }) {
