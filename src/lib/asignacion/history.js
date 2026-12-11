@@ -2,6 +2,7 @@
 import { supabase } from "../supabaseClient";
 import { fetchAll } from "../maestrosApi";
 import { DEPARTAMENTOS_CO } from "../colombiaData";
+import { deptoPorRegion } from "../coordinadores";
 import { calcularCierre } from "./cierreColumnas";
 import { tecnicoOMotivo } from "./devolucion";
 
@@ -24,6 +25,7 @@ export async function loadRegionInfo() {
   const clientePorAlmacen = new Map(almacenes.map((w) => [plain(w.name), String(w.client || "").trim().toUpperCase()]));
   return {
     byDept, nameOf,
+    deptoAtiende: (depto, region) => deptoPorRegion(depto, region, abbr),
     // Las solicitudes de almacén salen con la empresa de su almacén; si no se encuentra, JAMAR (la empresa por defecto de la plataforma). Las demás filas: sin dato.
     empresaDe: (r) => (r && r.tipo === "Armado en almacén" ? clientePorAlmacen.get(plain(r.cliente)) || "JAMAR" : ""),
     regionOfService: (s) => (s.asig && s.asig.region != null ? s.asig.region : (byDept[plain(s.departamentoExterno)] ?? null)),

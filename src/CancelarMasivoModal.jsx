@@ -14,21 +14,21 @@ export function numerosDeServicio(texto) {
 
 // Cancelación masiva: Jamar avisa por la mañana qué servicios se cancelaron. Se pegan los números, se revisa qué técnico lleva cada uno,
 // se cancelan juntos (causal CLIENTE CANCELA) y se avisa a cada técnico por WhatsApp.
-export default function CancelarMasivoModal({ Modal, db, registros, causalActiva, onConfirm, onClose }) {
+export default function CancelarMasivoModal({ Modal, db, registros, causalActiva, deptoDe, onConfirm, onClose }) {
   const [texto, setTexto] = useState("");
   const [revisado, setRevisado] = useState(null); // { numeros } tras pulsar Revisar
   const [hecho, setHecho] = useState(null); // grupos por técnico, tras cancelar
   const [aviso, setAviso] = useState("");
   const [coord, setCoord] = useState(""); // "" = todos los coordinadores
 
-  // Coordinador (Maestros → Coordinadores, según el departamento del servicio): con uno elegido solo se revisan y cancelan los servicios de sus departamentos.
+  // Coordinador (Maestros → Coordinadores, según la región que atiende el servicio): con uno elegido solo se revisan y cancelan los suyos.
   const zona = useZonaCoord(db);
   const techById = useMemo(() => Object.fromEntries(db.technicians.map((t) => [t.id, t])), [db.technicians]);
   const techPorNombre = (n) => (n ? db.technicians.find((t) => plano(t.name) === plano(n)) : null);
 
   // Qué hay en Carga para cada número: coincide con el servicio o con el número de PQR (armados en almacén).
   const todas = useMemo(() => (revisado ? revisado.numeros.map((n) => {
-    const regs = registros.filter((s) => (!coord || zona.pasa(s.departamentoExterno, "", coord)) && (String(s.servicioExterno) === n || String((s.asig && s.asig.pqrNumero) || "") === n));
+    const regs = registros.filter((s) => (!coord || zona.pasa(deptoDe(s), "", coord)) && (String(s.servicioExterno) === n || String((s.asig && s.asig.pqrNumero) || "") === n));
     const hechos = regs.filter((s) => (s.estadoGestion || "Realizado") === "Realizado" || s.estadoExtreme === "Realizado");
     const yaCanceladas = regs.filter((s) => s.asig && s.asig.cancelada);
     const porCancelar = regs.filter((s) => !hechos.includes(s) && !yaCanceladas.includes(s));
@@ -38,7 +38,7 @@ export default function CancelarMasivoModal({ Modal, db, registros, causalActiva
   }) : []), [revisado, registros, techById, coord, zona.nombres]);
   // Con un coordinador elegido solo quedan los números que tienen registros de sus departamentos; los demás se cuentan aparte.
   const filas = coord ? todas.filter((f) => f.regs.length) : todas;
-  const fueraDelDepto = todas.length - filas.length;
+  const fueraDelDepto = todas.length - filas.length; // de otro coordinador
 
   const aCancelar = filas.filter((f) => f.porCancelar.length);
   const idsCancelar = aCancelar.flatMap((f) => f.porCancelar.map((s) => s.id));
@@ -79,7 +79,7 @@ export default function CancelarMasivoModal({ Modal, db, registros, causalActiva
             <textarea className="amg-textarea" rows={5} value={texto} onChange={(e) => { setTexto(e.target.value); setRevisado(null); }} placeholder={"5275075\n5273975\n5273363"} />
             <div style={{ marginTop: 8, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
               <button className="amg-btn" disabled={!texto.trim()} onClick={revisar}>Revisar</button>
-              <select className="amg-select" style={{ width: 220 }} value={coord} title="Solo revisa y cancela los servicios de los departamentos de este coordinador (Maestros → Coordinadores)" onChange={(e) => setCoord(e.target.value)}>
+              <select className="amg-select" style={{ width: 220 }} value={coord} title="Solo revisa y cancela los servicios de la región de este coordinador (Maestros → Coordinadores)" onChange={(e) => setCoord(e.target.value)}>
                 <option value="">Todos los coordinadores</option>{zona.nombres.map((n) => <option key={n} value={n}>{n}</option>)}<option value={SIN_COORD}>Sin coordinador</option>
               </select>
             </div>
