@@ -164,7 +164,7 @@ export function engineTechs(technicians, availability, abbreviations, masters) {
       n, id: t.id, code: t.code, dep: dept, reg: regionOf[dept] ?? null, perf, emp: perf === "Maestro",
       residence: t.residence || "", home, homeEstado: !t.residence ? "sin" : (home ? "ok" : (zi ? "sinCoord" : "noZona")),
       cap, capEff, ord: t.assignOrder ?? null, tr: t.transportMode || "", pyp: t.picoPlacaDay || "", com: t.notes || "", tel: t.phone || "",
-      usr: t.extremeUser || "", coord: t.coordinator || "", estado, nov, activo: capEff > 0,
+      usr: t.extremeUser || "", coord: t.coordinator || "", contrato: t.contractType || "", estado, nov, activo: capEff > 0,
     };
   });
 }
@@ -427,6 +427,6 @@ export function summaryByTech(plan) {
   return plan.techs.filter((p) => p.svcIds.length || p.help.length).map((p) => {
     const sv = p.svcIds.map((id) => byId.get(id)).filter(Boolean);
     const dirs = new Set(sv.map((s) => `${U(s.ciudad)}|${U(s.direccion)}`));
-    return { n: p.n, dep: p.t.dep, perf: p.t.perf, servicios: sv.length, productos: sv.reduce((a, s) => a + s.rows.length, 0), movimientos: dirs.size, minutos: p.used, capacidad: p.cap, km: kmVia(p.km) };
+    return { n: p.n, dep: p.t.dep, perf: p.t.perf, contrato: p.t.contrato || "", servicios: sv.length, productos: sv.reduce((a, s) => a + s.rows.length, 0), movimientos: dirs.size, minutos: p.used, capacidad: p.cap, km: kmVia(p.km) };
   });
 }
