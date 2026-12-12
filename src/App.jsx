@@ -1200,6 +1200,24 @@ export default function App() {
     return () => { clearInterval(t); document.removeEventListener("keydown", alTeclear, true); document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
   }, [session, refrescar]);
 
+  // Para cerrar un día hay que partir de lo que hay AHORA en la base. A diferencia de refrescar, aquí nunca se sigue con lo que había en pantalla:
+  // si no se puede leer, falla y no se cierra (una pantalla atrasada dejaba en el histórico como PENDIENTE lo que otra persona ya había auditado).
+  const datosFrescos = useCallback(async () => {
+    for (let intento = 0; intento < 10; intento++) {
+      if (persistando.current > 0) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      const ver = persistVer.current;
+      let v;
+      try { v = await api.loadVolatile(); } catch (e) { throw new Error(`No se pudieron leer los datos actualizados (${e.message || e}). No se cerró nada`); }
+      if (persistando.current > 0 || persistVer.current !== ver || !dbRef.current) continue; // se guardó algo mientras se leía: se vuelve a leer
+      persistVer.current++; // un refresco que empezó antes ya no puede pisar esta lectura
+      const next = { ...dbRef.current, ...v };
+      dbRef.current = next; setDb(next);
+      ultimoRefresco.current = Date.now(); setActualizadoEn(new Date());
+      return next;
+    }
+    throw new Error("No se pudieron leer los datos actualizados. No se cerró nada");
+  }, []);
+
   const addAudit = useCallback((db_, entry) => {
     return {
       ...db_,
@@ -1331,7 +1349,7 @@ export default function App() {
 
         <EmergenteAviso av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
         <EmergenteAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} />
-        <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={async () => { await refrescar({ manual: true }); return dbRef.current; }} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
+        <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={datosFrescos} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
         <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel", "gestiontelefonica"].includes(view) ? "wide" : ""}`}>
           {["asignacion", "carga", "preventiva"].includes(view) && <FranjaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />}
           {["asignacion", "carga", "auditoriacancel"].includes(view) && <FranjaAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} enModulo={view === "auditoriacancel"} />}
@@ -1366,7 +1384,7 @@ export default function App() {
           {view === "monitoreocronograma" && <MonitoreosCronograma db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} onRegistrar={(canal, technicianId, auditorPersonId) => { setMonPrefill({ canal, technicianId, auditorPersonId }); setView(canal === "Digital" ? "monitoreodigital" : "monitoreopresencial"); }} />}
           {view === "monitoreosdash" && <MonitoreosDash db={db} ui={ASIGNACION_UI} />}
           {view === "disciplinarios" && <DisciplinariosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
-          {view === "carga" && <CargaModule db={db} persist={persist} addAudit={addAudit} session={session} onGoTech={goToTech} />}
+          {view === "carga" && <CargaModule db={db} persist={persist} addAudit={addAudit} session={session} onGoTech={goToTech} datosFrescos={datosFrescos} />}
           {view === "reportes" && <Reportes db={db} session={session} />}
           {view === "configuracion" && <Configuracion db={db} session={session} />}
         </div>
@@ -4051,7 +4069,7 @@ function CausalModal({ data, onSave, onClose }) {
    CARGA (servicios enviados desde Asignación: auditoría/edición + cruce con Reporte de Extreme)
 ============================================================================ */
 
-function CargaModule({ db, persist, addAudit, session, onGoTech }) {
+function CargaModule({ db, persist, addAudit, session, onGoTech, datosFrescos }) {
   const [tab, setTab] = useState("auditoria");
   const nPorAsignar = useMemo(() => gruposPorAsignar(db.services).length, [db.services]);
   return (
@@ -4063,7 +4081,7 @@ function CargaModule({ db, persist, addAudit, session, onGoTech }) {
       </div>
       {tab === "porasignar" && <PorAsignar db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
       {tab === "extreme" && <ImportarExtreme db={db} persist={persist} addAudit={addAudit} session={session} />}
-      {tab === "auditoria" && <AuditoriaCarga db={db} persist={persist} addAudit={addAudit} session={session} onGoTech={onGoTech} />}
+      {tab === "auditoria" && <AuditoriaCarga db={db} persist={persist} addAudit={addAudit} session={session} onGoTech={onGoTech} datosFrescos={datosFrescos} />}
     </div>
   );
 }
@@ -4249,7 +4267,7 @@ function ImportarExtreme({ db, persist, addAudit, session }) {
   );
 }
 
-function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
+function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos }) {
   const L = useLookups(db);
   const [techId, setTechId] = useState("");
   const [servicioQ, setServicioQ] = useState("");
@@ -4864,7 +4882,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech }) {
       {cancelarOpen && <CancelarMasivoModal Modal={Modal} db={db} registros={registros} causalActiva={causalEsActiva(CAUSAL_CANCELA)} deptoDe={deptoAtiende} onConfirm={cancelarMasivo} onClose={() => setCancelarOpen(false)} />}
       {cambioFecha && <CambioTecnicoCargaModal ui={{ Modal, fmtDate }} db={db} fecha={cambioFecha} onFecha={setCambioFecha} onClose={() => setCambioFecha(null)} />}
       {editing !== null && <EditarServicioCargaModal db={db} data={editing} region={editing.id ? regionOf(editing) : null} onSave={saveEdit} onClose={() => setEditing(null)} />}
-      {finalizar && esAdmin && <FinalizarDiaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} regionOfService={regionOf} regionLabel={regionLabel} coordDe={coordDeRegistro} onClose={() => setFinalizar(false)} />}
+      {finalizar && esAdmin && <FinalizarDiaModal datosFrescos={datosFrescos} db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} regionOfService={regionOf} regionLabel={regionLabel} coordDe={coordDeRegistro} onClose={() => setFinalizar(false)} />}
       {devolver !== null && <DevolverCargaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} ids={devolver.ids} onClose={() => setDevolver(null)} />}
     </div>
   );
@@ -4930,7 +4948,7 @@ function DevolverCargaModal({ db, persist, addAudit, session, defaultDay, ids, o
 
 // Cierre del día: guarda en el histórico lo que pasó con cada servicio del día, archiva lo realizado
 // (sale de Carga) y devuelve a pendientes lo no realizado para que se reasigne.
-function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionOfService, regionLabel, coordDe, onClose }) {
+function FinalizarDiaModal({ datosFrescos, db, persist, addAudit, session, defaultDay, regionOfService, regionLabel, coordDe, onClose }) {
   const [day, setDay] = useState(defaultDay);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -4945,10 +4963,10 @@ function FinalizarDiaModal({ db, persist, addAudit, session, defaultDay, regionO
     setBusy(true); setError("");
     try {
       // La misma función la usa el cierre automático de las 11:59 pm (lib/finalizarDia.js).
-      const r = await finalizarDiaCarga({ db, day, session, persist, addAudit, regionOfService, regionLabel, coordDe });
+      const r = await finalizarDiaCarga({ db: await datosFrescos(), day, session, persist, addAudit, regionOfService, regionLabel, coordDe });
       if (r.ok) setDone({ realizados: r.realizados, noRealizados: r.noRealizados, retenidos: r.retenidos, sinAsignar: r.sinAsignar });
       else setError("No se pudo actualizar Carga. El histórico del día ya quedó guardado; vuelve a pulsar Finalizar día (no se duplica).");
-    } catch (e) { setError(`${e.message}. Si es la primera vez, falta correr el SQL del histórico (sql/18) en Supabase.`); }
+    } catch (e) { setError(`${e.message}.${/assignment_history/i.test(e.message) ? " Si es la primera vez, falta correr el SQL del histórico (sql/18) en Supabase." : ""}`); }
     setBusy(false);
   };
 
