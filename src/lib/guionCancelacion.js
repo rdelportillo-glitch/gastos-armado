@@ -35,3 +35,49 @@ export const RAMAS = [
     anote: "Intente con los otros teléfonos o por WhatsApp. Anote en Comentarios la hora del intento y vuelva a llamar más tarde.",
   },
 ];
+
+// Guiones de las otras dos causales que se auditan (cierres con novedad).
+const noContesta = RAMAS.find((r) => r.resultado === "No contesta");
+const TONO_NOVEDAD = "El objetivo es comprobar qué pasó con el producto: no dé por hecho que hubo (o no) una novedad ni acuse al técnico; deje que el cliente cuente lo que pasó.";
+
+export const GUION_NO_ARMADO = {
+  tono: TONO_NOVEDAD,
+  saludo: ({ cliente, agente, productos, fecha }) =>
+    `Buenos días/tardes, ¿hablo con ${cliente || "el titular del servicio"}? Le habla ${agente || "(su nombre)"}, de Biver, empresa encargada del armado de sus muebles Jamar. Le llamo porque el servicio de armado${productos ? ` de ${productos}` : ""} nos aparece como no armado por una novedad en el producto${fecha ? ` el ${fecha}` : ""}. ¿Me confirma si el técnico fue y no lo pudo armar por un problema del producto?`,
+  ramas: [
+    {
+      resultado: "Novedad confirmada", boton: "Sí, no se pudo armar por el producto",
+      preguntas: ["Lamentamos el inconveniente. ¿Qué problema tenía el producto?", "¿El técnico se lo mostró o le explicó qué faltaba o estaba mal?", "¿Ya le han dado alguna solución o una fecha?"],
+      cierre: "Muchas gracias por contarnos. Dejamos registrada la novedad.",
+      anote: "Escriba en Comentarios cuál es la novedad y si el cliente ya tiene solución o fecha.",
+    },
+    {
+      resultado: "Novedad no confirmada", boton: "No, no había ninguna novedad",
+      preguntas: ["Le ofrecemos disculpas. ¿El técnico llegó a su domicilio?", "¿Qué le informó?", "¿El producto quedó armado, sin armar o nadie fue?", "¿Qué día y en qué horario le queda mejor para atenderlo?"],
+      cierre: "Vamos a revisar su caso para que el servicio quede atendido. Muchas gracias por contarnos.",
+      anote: "Escriba en Comentarios lo que dijo el cliente (es obligatorio).",
+    },
+    noContesta,
+  ],
+};
+
+export const GUION_ARMADO_NOVEDAD = {
+  tono: TONO_NOVEDAD,
+  saludo: ({ cliente, agente, productos, fecha }) =>
+    `Buenos días/tardes, ¿hablo con ${cliente || "el titular del servicio"}? Le habla ${agente || "(su nombre)"}, de Biver, empresa encargada del armado de sus muebles Jamar. Le llamo porque el servicio de armado${productos ? ` de ${productos}` : ""} nos aparece como armado con una novedad${fecha ? ` el ${fecha}` : ""}. ¿Me confirma si le armaron el producto y quedó con algún problema?`,
+  ramas: [
+    {
+      resultado: "Novedad confirmada", boton: "Sí, quedó armado con una novedad",
+      preguntas: ["Lamentamos el inconveniente. ¿Qué problema quedó en el producto?", "¿Lo puede usar así?", "¿Ya le han dado alguna solución o una fecha?"],
+      cierre: "Muchas gracias por contarnos. Dejamos registrada la novedad.",
+      anote: "Escriba en Comentarios cuál es la novedad y si el cliente ya tiene solución o fecha.",
+    },
+    {
+      resultado: "Novedad no confirmada", boton: "No es así",
+      preguntas: ["Gracias por aclararlo. ¿El producto quedó armado?", "¿Quedó bien o hay algo con lo que no esté conforme?", "¿Qué le informó el técnico?"],
+      cierre: "Muchas gracias por su tiempo. Vamos a revisar su caso.",
+      anote: "Escriba en Comentarios lo que dijo el cliente (es obligatorio).",
+    },
+    noContesta,
+  ],
+};
