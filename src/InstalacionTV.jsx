@@ -832,7 +832,8 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   const tecnicoDe = (a) => technicians.find((t) => t.id === a.tecnico_id) || technicians.find((t) => String(t.name).trim().toUpperCase() === String(a.tecnico_nombre || "").trim().toUpperCase()) || null;
   const [lista, setLista] = useState(null);
   const [error, setError] = useState("");
-  const [f, setF] = useState({ desde: "", hasta: "", tecnico: "", q: "", soloDesc: false, validacion: "" });
+  // Por defecto: el mes vigente y solo las auditorías que proponen descuento (el filtro «Descuento» deja ver todas o las que no lo tienen).
+  const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", q: "", descuento: "con", validacion: "" }; });
   const [sel, setSel] = useState(null);
   const leer = () => T.cargarTodasAuditoriasTv().then((l) => { setLista(l); setError(""); }).catch((e) => { setLista([]); setError(e.message); });
   useEffect(() => { leer(); }, []);
@@ -841,7 +842,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   const esDeRealizada = (a) => T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio)));
   const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : esDeRealizada(a) ? "Realizada" : "No realizada");
   const tecnicos = useMemo(() => [...new Set((lista || []).map((a) => a.tecnico_nombre).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [lista]);
-  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.soloDesc || a.aplica_descuento) && (!f.validacion || T.estadoValidacion(a) === f.validacion)
+  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.descuento || (f.descuento === "con") === !!a.aplica_descuento) && (!f.validacion || T.estadoValidacion(a) === f.validacion)
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const conDesc = vis.filter((a) => T.descuentoVigente(a));
   const motivos = G.contarMotivos(vis);
@@ -860,7 +861,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
         <label style={{ fontSize: 12.5 }}>Auditada desde <input type="date" className="amg-input" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <select className="amg-select amg-filtro-validacion" style={{ width: 210 }} value={f.validacion} onChange={(e) => setF({ ...f, validacion: e.target.value })}><option value="">Validación con el técnico: todas</option><option value="Por validar">Por validar con el técnico</option><option value="Aplica">Aplica</option><option value="No aplica">No aplica</option></select>
-        <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={f.soloDesc} onChange={(e) => setF({ ...f, soloDesc: e.target.checked })} /> Solo con descuento</label>
+        <select className="amg-select amg-filtro-descuento" style={{ width: 170 }} value={f.descuento} onChange={(e) => setF({ ...f, descuento: e.target.value })}><option value="con">Con descuento</option><option value="sin">Sin descuento</option><option value="">Todas (con y sin descuento)</option></select>
         <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!vis.length} onClick={() => ui.downloadCSV("auditorias_tv.csv", ["Fecha auditoría", "Servicio", "Fecha servicio", "Técnico", "Cliente", "Origen", "Resultado", "Aplica descuento", "Valor descuento", "Validación con el técnico", "Justificación", "Validó", "Motivo del cliente", "Comentarios", "Auditó"],
           vis.map((a) => { const c = G.separarMotivo(a.comentarios); return [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", a.aplica_descuento ? "Sí" : "No", a.valor ?? "", T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || "", c.motivo, c.resto, a.auditado_por_nombre || ""]; }))}><Download size={14} /> Exportar CSV</button>
       </div>
