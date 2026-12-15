@@ -1,0 +1,34 @@
+// Carga de datos del tablero de ventas y ganancia (Reportes → Clientes y comercial).
+import { supabase } from "../supabaseClient";
+
+// Instalaciones de TV realizadas, por fecha del servicio (fecha_prog).
+export async function cargarOfertasRealizadas({ desde, hasta }) {
+  const out = [];
+  for (let start = 0; ; start += 1000) {
+    let q = supabase.from("tv_offers").select("*").eq("ejecucion", "Realizada").order("created_at", { ascending: false }).order("id");
+    if (desde) q = q.gte("fecha_prog", desde);
+    if (hasta) q = q.lte("fecha_prog", hasta);
+    const { data, error } = await q.range(start, start + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+// Costo de producción por unidad: un valor por defecto y, si hace falta, uno por producto. Se guarda en la configuración (solo el administrador escribe).
+const CLAVE = "ventas_costos";
+export async function cargarCostos() {
+  const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
+  if (error) throw new Error(error.message);
+  const v = (data && data.value) || {};
+  return { porDefecto: v.porDefecto ?? "", productos: v.productos || {} };
+}
+export async function guardarCostos(costos, userId) {
+  const limpio = {
+    porDefecto: costos.porDefecto === "" || costos.porDefecto === null || costos.porDefecto === undefined ? null : Number(costos.porDefecto),
+    productos: Object.fromEntries(Object.entries(costos.productos || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0).map(([k, v]) => [k, Number(v)])),
+  };
+  const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value: limpio, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(error.message);
+}
