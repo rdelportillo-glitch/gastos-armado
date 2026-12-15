@@ -20,7 +20,7 @@ import MonitoreosDash from "./MonitoreosDash";
 import MonitoreosConfig from "./MonitoreosConfig";
 import MonitoreosCronograma from "./MonitoreosCronograma";
 import HistoricoModule from "./Historico";
-import InstalacionTVModule, { ReporteInstalacionTV, TVConfiguracion } from "./InstalacionTV";
+import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
 import ArmadosModule from "./Armados";
 import CambioTecnicoCargaModal from "./CambioTecnicoCargaModal";
@@ -7309,6 +7309,7 @@ function Reportes({ db, session }) {
     avanceAuditoria: { title: "Cumplimiento (avance de auditoría)", custom: true },
     informeJamar: { title: "Informe de cierre (todas las empresas: resumen, devueltos, pendientes, garantías y primer piso)", custom: true },
     instalaciontv: { title: "Instalación de TV (contactabilidad y concreción)", custom: true },
+    descuentosTv: { title: "Descuentos por auditoría de Instalación de TV (los que aplican, por técnico y en detalle)", custom: true },
     armadosInforme: { title: "Informe de armados en almacén", custom: true },
     cargueApp: { title: "Cargue a APP de Biver (archivo de los servicios del día para la aplicación)", custom: true },
   };
@@ -7348,6 +7349,7 @@ function Reportes({ db, session }) {
       {rep && active === "avanceAuditoria" && <ReporteAvanceAuditoria db={db} />}
       {rep && active === "informeJamar" && <ReporteInformeJamar db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} session={session} />}
+      {rep && active === "descuentosTv" && <ReporteDescuentosTv ui={ASIGNACION_UI} session={session} />}
       {rep && active === "armadosInforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "cargueApp" && <ReporteCargueApp db={db} ui={ASIGNACION_UI} />}
 

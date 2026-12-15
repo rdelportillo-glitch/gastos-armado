@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Search, ArrowRight, Route, Smartphone, Clock, Car, ClipboardCheck, UserCheck, Smile, MessageSquareWarning, ShieldCheck, Gauge, FileWarning,
-  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3,
+  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent,
 } from "lucide-react";
 
 /* ============================================================================
@@ -37,6 +37,7 @@ export const GRUPOS_REPORTES = [
   { titulo: "Clientes y comercial", sub: "informes por empresa y línea de servicio", items: [
     { key: "informeJamar", nombre: "Informe de cierre", texto: "Resumen, devueltos, pendientes, garantías y primer piso de todas las empresas.", icon: FileText, color: "#9d174d" },
     { key: "instalaciontv", nombre: "Instalación de TV", texto: "Contactabilidad, concreción y pendientes por ejecutar.", icon: Tv, color: "#7e22ce" },
+    { key: "descuentosTv", nombre: "Descuentos por auditoría de TV", texto: "Los descuentos que aplican a técnicos, por técnico y en detalle, con Excel y PDF.", icon: BadgePercent, color: "#be185d" },
     { key: "armadosInforme", nombre: "Informe de armados en almacén", texto: "Solicitudes de almacén y unidades armadas.", icon: PackagePlus, color: "#a21caf" },
   ] },
   { titulo: "Gastos e inventario", sub: "dinero, insumos y herramientas", items: [
