@@ -7349,7 +7349,7 @@ function Reportes({ db, session }) {
       {rep && active === "avanceAuditoria" && <ReporteAvanceAuditoria db={db} />}
       {rep && active === "informeJamar" && <ReporteInformeJamar db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} session={session} />}
-      {rep && active === "descuentosTv" && <ReporteDescuentosTv ui={ASIGNACION_UI} session={session} />}
+      {rep && active === "descuentosTv" && <ReporteDescuentosTv ui={ASIGNACION_UI} session={session} technicians={db.technicians} />}
       {rep && active === "armadosInforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "cargueApp" && <ReporteCargueApp db={db} ui={ASIGNACION_UI} />}
 

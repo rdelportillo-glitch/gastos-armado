@@ -834,16 +834,19 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   const [lista, setLista] = useState(null);
   const [error, setError] = useState("");
   // Por defecto: el mes vigente y solo las auditorías que proponen descuento (el filtro «Descuento» deja ver todas o las que no lo tienen).
-  const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", q: "", descuento: "con", validacion: "" }; });
+  const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", q: "", descuento: "con", validacion: "", contrato: "" }; });
   const [sel, setSel] = useState(null);
   const leer = () => T.cargarTodasAuditoriasTv().then((l) => { setLista(l); setError(""); }).catch((e) => { setLista([]); setError(e.message); });
   useEffect(() => { leer(); }, []);
   const ofertaDe = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
   const dia = (a) => String(a.auditado_at || "").slice(0, 10);
+  // Tipo de contrato de la ficha del técnico en Personal (Biver, Producción, Temporal...).
+  const contratoDe = (a) => String((tecnicoDe(a) || {}).contractType || "").trim();
+  const contratos = useMemo(() => [...new Set(technicians.map((t) => String(t.contractType || "").trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [technicians]);
   const esDeRealizada = (a) => T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio)));
   const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : esDeRealizada(a) ? "Realizada" : "No realizada");
   const tecnicos = useMemo(() => [...new Set((lista || []).map((a) => a.tecnico_nombre).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [lista]);
-  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.descuento || (f.descuento === "con") === !!a.aplica_descuento) && (!f.validacion || T.estadoValidacion(a) === f.validacion)
+  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.descuento || (f.descuento === "con") === !!a.aplica_descuento) && (!f.validacion || T.estadoValidacion(a) === f.validacion) && (!f.contrato || (f.contrato === "__sin" ? !contratoDe(a) : contratoDe(a) === f.contrato))
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const conDesc = vis.filter((a) => T.descuentoVigente(a));
   const motivos = G.contarMotivos(vis);
@@ -862,9 +865,10 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
         <label style={{ fontSize: 12.5 }}>Auditada desde <input type="date" className="amg-input" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <select className="amg-select amg-filtro-validacion" style={{ width: 210 }} value={f.validacion} onChange={(e) => setF({ ...f, validacion: e.target.value })}><option value="">Validación con el técnico: todas</option><option value="Por validar">Por validar con el técnico</option><option value="Aplica">Aplica</option><option value="No aplica">No aplica</option></select>
+        <select className="amg-select amg-filtro-contrato" style={{ width: 190 }} value={f.contrato} onChange={(e) => setF({ ...f, contrato: e.target.value })}><option value="">Todos los contratos</option>{contratos.map((c) => <option key={c} value={c}>{c}</option>)}<option value="__sin">Sin contrato definido</option></select>
         <select className="amg-select amg-filtro-descuento" style={{ width: 170 }} value={f.descuento} onChange={(e) => setF({ ...f, descuento: e.target.value })}><option value="con">Con descuento</option><option value="sin">Sin descuento</option><option value="">Todas (con y sin descuento)</option></select>
-        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!vis.length} onClick={() => ui.downloadCSV("auditorias_tv.csv", ["Fecha auditoría", "Servicio", "Fecha servicio", "Técnico", "Cliente", "Origen", "Resultado", "Aplica descuento", "Valor descuento", "Validación con el técnico", "Justificación", "Validó", "Motivo del cliente", "Comentarios", "Auditó"],
-          vis.map((a) => { const c = G.separarMotivo(a.comentarios); return [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", a.aplica_descuento ? "Sí" : "No", a.valor ?? "", T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || "", c.motivo, c.resto, a.auditado_por_nombre || ""]; }))}><Download size={14} /> Exportar CSV</button>
+        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!vis.length} onClick={() => ui.downloadCSV("auditorias_tv.csv", ["Fecha auditoría", "Servicio", "Fecha servicio", "Técnico", "Tipo de contrato", "Cliente", "Origen", "Resultado", "Aplica descuento", "Valor descuento", "Validación con el técnico", "Justificación", "Validó", "Motivo del cliente", "Comentarios", "Auditó"],
+          vis.map((a) => { const c = G.separarMotivo(a.comentarios); return [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", contratoDe(a), (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", a.aplica_descuento ? "Sí" : "No", a.valor ?? "", T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || "", c.motivo, c.resto, a.auditado_por_nombre || ""]; }))}><Download size={14} /> Exportar CSV</button>
       </div>
       {motivos.length > 0 && (
         <div className="amg-card amg-motivos-cliente" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5 }}>
@@ -874,13 +878,14 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
       )}
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Auditada</th><th>Servicio</th><th>Técnico</th><th>Origen</th><th>Resultado</th><th>Descuento</th><th>Comentarios</th><th>Auditó</th><th></th></tr></thead>
+          <thead><tr><th>Auditada</th><th>Servicio</th><th>Técnico</th><th>Contrato</th><th>Origen</th><th>Resultado</th><th>Descuento</th><th>Comentarios</th><th>Auditó</th><th></th></tr></thead>
           <tbody>
             {vis.map((a) => (
               <tr key={a.id}>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(dia(a))}</td>
                 <td className="amg-mono">{a.servicio}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{(ofertaDe.get(String(a.servicio)) || {}).cliente || ""}</div></td>
                 <td>{a.tecnico_nombre || "-"}</td>
+                <td>{contratoDe(a) || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td><ui.Badge text={origen(a)} color={a.monitoreo_no ? "blue" : esDeRealizada(a) ? "green" : "gray"} /></td>
                 <td>{a.resultado || "-"}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap", color: T.descuentoVigente(a) ? "var(--red)" : "var(--text-faint)" }}><span style={{ textDecoration: a.validacion_tecnico === "No aplica" ? "line-through" : "none" }}>{a.aplica_descuento ? T.fmtCOP(a.valor) : "No"}</span><ChipValidacion ui={ui} a={a} /></td>
@@ -892,7 +897,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
                 </td>
               </tr>
             ))}
-            {lista !== null && vis.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{lista.length ? "Ninguna auditoría coincide con los filtros." : "Aún no hay auditorías. Se crean desde Ejecución y cobro, en las instalaciones realizadas o no realizadas."}</td></tr>}
+            {lista !== null && vis.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{lista.length ? "Ninguna auditoría coincide con los filtros." : "Aún no hay auditorías. Se crean desde Ejecución y cobro, en las instalaciones realizadas o no realizadas."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -903,12 +908,12 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
 }
 
 // Reporte de los descuentos que aplican en las auditorías: por técnico y en detalle, con Excel, CSV y PDF. Vive en Reportes → Clientes y comercial.
-export function ReporteDescuentosTv({ session, ui }) {
+export function ReporteDescuentosTv({ session, ui, technicians = [] }) {
   const [lista, setLista] = useState(null);
   const [offers, setOffers] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", incluir: R.INCLUIR_VALIDADOS }; });
+  const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", incluir: R.INCLUIR_VALIDADOS, contrato: "" }; });
   // Las auditorías con descuento y, de sus servicios, la oferta de TV (cliente y si fue una instalación realizada).
   useEffect(() => {
     let vivo = true;
@@ -926,12 +931,15 @@ export function ReporteDescuentosTv({ session, ui }) {
   const dia = (a) => String(a.auditado_at || "").slice(0, 10);
   const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio))) ? "Realizada" : "No realizada");
   const tecnicos = useMemo(() => [...new Set((lista || []).filter((a) => a.aplica_descuento).map((a) => a.tecnico_nombre).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [lista]);
-  const rows = useMemo(() => R.descuentosQueAplican(lista, f), [lista, f]);
-  const resumen = useMemo(() => R.resumenPorTecnico(rows), [rows]);
+  // Tipo de contrato de la ficha del técnico en Personal.
+  const contratoDe = (a) => { const t = technicians.find((x) => x.id === a.tecnico_id) || technicians.find((x) => String(x.name).trim().toUpperCase() === String(a.tecnico_nombre || "").trim().toUpperCase()); return String((t && t.contractType) || "").trim(); };
+  const contratos = useMemo(() => [...new Set(technicians.map((t) => String(t.contractType || "").trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [technicians]);
+  const rows = useMemo(() => R.descuentosQueAplican(lista, { ...f, contratoDe }), [lista, f, technicians]);
+  const resumen = useMemo(() => R.resumenPorTecnico(rows, contratoDe), [rows, technicians]);
   const total = R.totalDe(rows);
   // Los que siguen por validar con el técnico y no entran al reporte (solo cuando se piden los validados).
-  const porValidar = f.incluir === R.INCLUIR_VALIDADOS ? R.descuentosQueAplican(lista, { ...f, incluir: R.INCLUIR_TODOS }).filter((a) => a.validacion_tecnico !== "Aplica") : [];
-  const filas = rows.map((a) => [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", Number(a.valor) || 0, T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || ""]);
+  const porValidar = f.incluir === R.INCLUIR_VALIDADOS ? R.descuentosQueAplican(lista, { ...f, incluir: R.INCLUIR_TODOS, contratoDe }).filter((a) => a.validacion_tecnico !== "Aplica") : [];
+  const filas = rows.map((a) => [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", contratoDe(a), (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", Number(a.valor) || 0, T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || ""]);
   const periodo = f.desde || f.hasta ? `${f.desde ? ui.fmtDate(f.desde) : "inicio"} al ${f.hasta ? ui.fmtDate(f.hasta) : "hoy"}` : "todas las fechas";
   const incluirTxt = f.incluir === R.INCLUIR_VALIDADOS ? "Solo descuentos validados con el técnico (Aplica)" : "Aplica y por validar con el técnico";
   const archivo = `descuentos_auditoria_tv_${ui.todayISO()}`;
@@ -940,11 +948,11 @@ export function ReporteDescuentosTv({ session, ui }) {
     try {
       const X = await import("xlsx");
       const libro = X.utils.book_new();
-      const hojaR = X.utils.aoa_to_sheet([R.COLUMNAS_RESUMEN, ...resumen.map((r) => [r.tecnico, r.n, r.total]), ["TOTAL", resumen.reduce((s, r) => s + r.n, 0), total]]);
-      hojaR["!cols"] = [{ wch: 34 }, { wch: 12 }, { wch: 18 }];
+      const hojaR = X.utils.aoa_to_sheet([R.COLUMNAS_RESUMEN, ...resumen.map((r) => [r.tecnico, r.contrato, r.n, r.total]), ["TOTAL", "", resumen.reduce((s, r) => s + r.n, 0), total]]);
+      hojaR["!cols"] = [{ wch: 34 }, { wch: 16 }, { wch: 12 }, { wch: 18 }];
       X.utils.book_append_sheet(libro, hojaR, "Resumen por técnico");
       const hojaD = X.utils.aoa_to_sheet([R.COLUMNAS_DETALLE, ...filas]);
-      hojaD["!cols"] = [14, 11, 14, 30, 28, 16, 24, 16, 20, 40, 18].map((wch) => ({ wch }));
+      hojaD["!cols"] = [14, 11, 14, 30, 16, 28, 16, 24, 16, 20, 40, 18].map((wch) => ({ wch }));
       X.utils.book_append_sheet(libro, hojaD, "Detalle");
       X.writeFile(libro, `${archivo}.xlsx`);
     } catch (e) { setError(`No se pudo generar el Excel: ${e.message}`); }
@@ -952,7 +960,7 @@ export function ReporteDescuentosTv({ session, ui }) {
   };
   const exportarPdf = async () => {
     setBusy("Generando..."); setError("");
-    try { downloadBlob(await R.reporteDescuentosPdf({ filas, resumen, total, periodo, tecnico: f.tecnico, incluirTxt, generadoPor: session && session.name, hoy: ui.fmtDate(ui.todayISO()) }), `${archivo}.pdf`); }
+    try { downloadBlob(await R.reporteDescuentosPdf({ filas, resumen, total, periodo, tecnico: f.tecnico, contrato: f.contrato === R.SIN_CONTRATO ? "sin contrato definido" : f.contrato, incluirTxt, generadoPor: session && session.name, hoy: ui.fmtDate(ui.todayISO()) }), `${archivo}.pdf`); }
     catch (e) { setError(`No se pudo generar el PDF: ${e.message}`); }
     setBusy("");
   };
@@ -963,6 +971,7 @@ export function ReporteDescuentosTv({ session, ui }) {
         <label style={{ fontSize: 12.5 }}>Auditada desde <input type="date" className="amg-input amg-rep-desde" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input amg-rep-hasta" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         <select className="amg-select amg-rep-tecnico" style={{ width: 220 }} value={f.tecnico} onChange={(e) => setF({ ...f, tecnico: e.target.value })}><option value="">Todos los técnicos</option>{tecnicos.map((t) => <option key={t}>{t}</option>)}</select>
+        <select className="amg-select amg-rep-contrato" style={{ width: 190 }} value={f.contrato} onChange={(e) => setF({ ...f, contrato: e.target.value })}><option value="">Todos los contratos</option>{contratos.map((c) => <option key={c} value={c}>{c}</option>)}<option value={R.SIN_CONTRATO}>Sin contrato definido</option></select>
         <select className="amg-select amg-rep-incluir" style={{ width: 290 }} value={f.incluir} onChange={(e) => setF({ ...f, incluir: e.target.value })}><option value={R.INCLUIR_VALIDADOS}>Solo validados con el técnico (Aplica)</option><option value={R.INCLUIR_TODOS}>Aplica y por validar con el técnico</option></select>
         <span style={{ marginLeft: "auto" }}><ExportMenu busy={busy} disabled={!rows.length} items={[{ label: "Excel (resumen y detalle)", onClick: exportarExcel }, { label: "CSV (detalle)", onClick: () => ui.downloadCSV(`${archivo}.csv`, R.COLUMNAS_DETALLE, filas) }, { label: "PDF", onClick: exportarPdf }]} /></span>
       </div>
@@ -974,25 +983,25 @@ export function ReporteDescuentosTv({ session, ui }) {
       </div>
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <table className="amg-table amg-rep-resumen" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Técnico</th><th style={{ textAlign: "right" }}>Descuentos</th><th style={{ textAlign: "right" }}>Total a descontar</th></tr></thead>
+          <thead><tr><th>Técnico</th><th>Contrato</th><th style={{ textAlign: "right" }}>Descuentos</th><th style={{ textAlign: "right" }}>Total a descontar</th></tr></thead>
           <tbody>
-            {resumen.map((r) => <tr key={r.tecnico}><td>{r.tecnico}</td><td className="amg-mono" style={{ textAlign: "right" }}>{r.n}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(r.total)}</td></tr>)}
-            {resumen.length > 0 && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td className="amg-mono" style={{ textAlign: "right" }}>{rows.length}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(total)}</td></tr>}
-            {lista !== null && resumen.length === 0 && <tr><td colSpan={3} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{f.incluir === R.INCLUIR_VALIDADOS && porValidar.length ? `Ningún descuento validado en este período. Hay ${porValidar.length} por validar con el técnico (cambia a «Aplica y por validar» para verlos).` : "Ningún descuento que aplique en este período."}</td></tr>}
+            {resumen.map((r) => <tr key={r.tecnico}><td>{r.tecnico}</td><td>{r.contrato || <span style={{ color: "var(--text-faint)" }}>-</span>}</td><td className="amg-mono" style={{ textAlign: "right" }}>{r.n}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(r.total)}</td></tr>)}
+            {resumen.length > 0 && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td></td><td className="amg-mono" style={{ textAlign: "right" }}>{rows.length}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(total)}</td></tr>}
+            {lista !== null && resumen.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{f.incluir === R.INCLUIR_VALIDADOS && porValidar.length ? `Ningún descuento validado en este período. Hay ${porValidar.length} por validar con el técnico (cambia a «Aplica y por validar» para verlos).` : "Ningún descuento que aplique en este período."}</td></tr>}
           </tbody>
         </table>
       </div>
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table amg-rep-detalle" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Auditada</th><th>Servicio</th><th>Técnico</th><th>Cliente</th><th>Origen</th><th>Resultado</th><th style={{ textAlign: "right" }}>Descuento</th><th>Validación</th><th>Justificación</th></tr></thead>
+          <thead><tr><th>Auditada</th><th>Servicio</th><th>Técnico</th><th>Contrato</th><th>Cliente</th><th>Origen</th><th>Resultado</th><th style={{ textAlign: "right" }}>Descuento</th><th>Validación</th><th>Justificación</th></tr></thead>
           <tbody>
             {rows.map((a, i) => (
               <tr key={a.id}>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{filas[i][0]}</td>
                 <td className="amg-mono">{a.servicio}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{filas[i][2] ? `servicio ${filas[i][2]}` : ""}</div></td>
-                <td>{a.tecnico_nombre || "-"}</td><td>{filas[i][4] || "-"}</td><td>{filas[i][5]}</td><td>{filas[i][6] || "-"}</td>
+                <td>{a.tecnico_nombre || "-"}</td><td>{filas[i][4] || <span style={{ color: "var(--text-faint)" }}>-</span>}</td><td>{filas[i][5] || "-"}</td><td>{filas[i][6]}</td><td>{filas[i][7] || "-"}</td>
                 <td className="amg-mono" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{T.fmtCOP(a.valor)}</td>
-                <td><ui.Badge text={filas[i][8]} color={filas[i][8] === "Aplica" ? "green" : "amber"} /></td>
+                <td><ui.Badge text={filas[i][9]} color={filas[i][9] === "Aplica" ? "green" : "amber"} /></td>
                 <td style={{ maxWidth: 280, whiteSpace: "normal" }}>{a.validacion_comentario || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
               </tr>
             ))}
