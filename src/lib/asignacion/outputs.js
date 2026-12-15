@@ -43,7 +43,7 @@ export async function buildRegionsPdf({ plan, techs, regions, regionName, fecha,
   // Instalación de TV (servicio adicional): se indica en la fila del panel de TV (o centro de entretenimiento / mesa flotante) del servicio, para que no parezca del producto de arriba;
   // si el servicio no trae ninguno de esos productos, en la primera fila.
   const filaTv = (s) => { const i = s.rows.findIndex((r) => esProductoTv(r)); return i >= 0 ? i : 0; };
-  const tvDe =(s) => { const o = (s.rows.find((r) => r.tv) || {}).tv; const extra = (s.rows.find((r) => r.tvMin) || {}).tvMin; return o ? `${tvTexto(o)}${extra ? ` (+${extra} min)` : ""}` : ""; };
+  const tvDe =(s) => { const o = (s.rows.find((r) => r.tv) || {}).tv; const extra = (s.rows.find((r) => r.tvMin) || {}).tvMin; return o ? `${sinCelulares(tvTexto(o))}${extra ? ` (+${extra} min)` : ""}` : ""; };
   // Tiempo del producto según los maestros (sin los minutos de instalación de TV, que van en su propia columna).
   // En un servicio compartido (con apoyo) el tiempo se divide entre las personas (titular + apoyo), y así sale en la hoja del titular y en la del apoyo; si en Criterios el apoyo ocupa el tiempo
   // completo, se muestra completo. Si el servicio es de productos de 2 personas, solo se divide el de esos productos (igual que los minutos de la ocupación).

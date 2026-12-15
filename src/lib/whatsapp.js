@@ -10,7 +10,8 @@ export function telefonoWsp(valor) {
 }
 
 // Detalle del servicio con la plantilla de notificación; registros = todos los productos (registros de Carga) del mismo servicio y técnico.
-export function mensajeServicio(registros) {
+// tv (opcional): texto de la gestión de Instalación de TV del servicio (instalar, cobrar y comentario); si viene, se agrega al final.
+export function mensajeServicio(registros, tv = "") {
   const s = registros[0], a = s.asig || {};
   const productos = new Map();
   registros.forEach((r) => {
@@ -32,6 +33,7 @@ export function mensajeServicio(registros) {
     bloques,
     `TIPO DE SERVICIO: ${s.serviceType || a.tipo || ""}`,
     `CLIENTE REPORTA: ${a.reporta || ""}`,
+    ...(tv ? [`INSTALACIÓN DE TV: ${tv}`] : []),
   ].join("\n");
 }
 

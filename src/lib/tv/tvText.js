@@ -26,8 +26,7 @@ export function detalleTvs(o) {
   return tvs ? tvs.map((t) => { const ad = adicionalesDe(t); return `${t.pulgadas}"${ad.length ? ` + ${ad.join(", ")}` : ""}`; }).join("; ") : "";
 }
 
-// Cómo se ve la instalación en los PDF de rutas y en la asignación (lo que el técnico debe saber).
-export function tvTexto(o) {
+function tvTextoBase(o) {
   if (!o) return "";
   const acciones = Array.isArray(o.adicionales) && o.adicionales.length
     ? o.adicionales.map((a) => String(a.nombre || "").toLowerCase()).filter(Boolean)
@@ -47,6 +46,14 @@ export function tvTexto(o) {
   if (o.estado === "Por llamar") return "TV: sin gestionar";
   if (o.estado === "Cancelado") return "TV: instalación cancelada";
   return "";
+}
+
+// Cómo se ve la instalación en los PDF de rutas, en la asignación y en la ruta del técnico (lo que el técnico debe saber).
+// Si quien gestionó la TV dejó un comentario (Observación de la llamada), va al final con el prefijo "Obs. TV:".
+export function tvTexto(o) {
+  const t = tvTextoBase(o);
+  const obs = String((o && o.observacion) || "").replace(/\s+/g, " ").trim();
+  return obs ? `${t ? `${t} · ` : ""}Obs. TV: ${obs}` : t;
 }
 
 // ¿Este producto es de los que llevan la instalación de TV (panel de TV, centro de entretenimiento, mesa flotante)? Sirve para poner el aviso de TV en la fila del panel y no en la de otro producto del mismo servicio.
