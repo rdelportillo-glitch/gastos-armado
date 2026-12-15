@@ -3,6 +3,8 @@ import { Check, AlertTriangle, Download, RotateCcw, Phone, MessageCircle } from 
 import * as A from "./lib/auditoriaCancelacion";
 import * as G from "./lib/guionCancelacion";
 import GuionLlamada from "./GuionLlamada";
+import NotificarNovedad, { notificacionInicial } from "./NotificarNovedad";
+import { resumenNotificacion } from "./lib/notificacionNovedad";
 import { soloBiver } from "./lib/cierreExtreme";
 import { numerosDeTelefono, urlLlamada, urlWsp, telefonoWsp } from "./lib/whatsapp";
 
@@ -228,11 +230,15 @@ export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
   const tipo = g.tipo || A.CAUSAL_CANCELA;
   const { titulo, guion, opciones } = POR_CAUSAL[tipo];
   const faltaNota = exigeNota(resultado) && !nota.trim();
+  const conNovedad = tipo !== A.CAUSAL_CANCELA;
+  const [notif, setNotif] = useState(() => notificacionInicial(g));
+  // Si el cliente no confirma la novedad no hay qué notificarle (salvo que ya se le haya escrito: eso se conserva).
+  const verNotif = conNovedad && (resultado !== A.NOVEDAD_NO || notif.enviado);
   const guardar = async () => {
     setBusy(true); setError("");
     try {
       await A.registrarAuditoria({
-        servicio: g.servicio, fecha_cierre: g.dia, ...(tipo !== A.CAUSAL_CANCELA ? { causal: tipo } : {}), resultado, nota: nota.trim() || null, cliente: g.cliente || null, telefono: g.telefono || null,
+        servicio: g.servicio, fecha_cierre: g.dia, ...(tipo !== A.CAUSAL_CANCELA ? { causal: tipo } : {}), resultado, nota: [nota.trim(), verNotif ? resumenNotificacion(notif) : ""].filter(Boolean).join(" · ") || null, cliente: g.cliente || null, telefono: g.telefono || null,
         technician_id: g.technician_id || null, technician_name: g.tecnico || null, departamento: g.departamento || null, ciudad: g.ciudad || null, productos: g.productos.join(" · ") || null,
       });
       await onSaved(`Auditoría guardada: servicio ${g.servicio} · ${resultado}.${resultado === A.FUE_TECNICO ? " Se generó la alerta para administradores y operadores." : ""}`);
@@ -260,6 +266,7 @@ export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
       <label className="amg-label">Comentario {exigeNota(resultado) ? "* (qué dijo el cliente)" : ""}</label>
       <textarea className="amg-textarea" rows={3} value={nota} onChange={(e) => setNota(e.target.value)} />
       {resultado === A.FUE_TECNICO && <div className="amg-alert warn" style={{ marginTop: 10 }}><AlertTriangle size={14} /> Se generará una alerta para administradores y operadores.</div>}
+      {verNotif && <div style={{ marginTop: 12 }}><NotificarNovedad g={g} agente={agente} ui={ui} value={notif} onChange={setNotif} /></div>}
       {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
     </ui.Modal>
   );
