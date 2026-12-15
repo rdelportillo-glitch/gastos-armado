@@ -71,7 +71,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
-  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "particulares", label: "Particulares" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "reportedesc", label: "Reporte de descuentos" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
+  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "particulares", label: "Particulares" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
   return (
     <div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
@@ -84,7 +84,6 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
       {cfg && tab === "agenda" && <Agenda zona={zona} queue={queue} offerBy={offerBy} cfg={cfg} canEdit={canEdit} ui={ui} usuarios={usuarios} onOpen={setSel} onReload={recargar} loading={loading} db={db} persist={persist} addAudit={addAudit} session={session} onMsg={setMsg} onError={setError} />}
       {cfg && tab === "particulares" && !esTecnico && <Particulares cfg={cfg} db={db} session={session} canEdit={canEdit} ui={ui} persist={persist} addAudit={addAudit} onMsg={setMsg} onChanged={recargar} />}
       {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} />}
-      {cfg && tab === "reportedesc" && !esTecnico && <ReporteDescuentosTv offers={offers} session={session} ui={ui} />}
       {cfg && tab === "conciliacion" && isAdmin && <ConciliacionTv db={db} session={session} ui={ui} />}
       {cfg && tab === "auditorias" && !esTecnico && <AuditoriasTv cfg={cfg} offers={offers} technicians={db.technicians}session={session} canEdit={canEdit} ui={ui} onMsg={setMsg} />}
 
@@ -903,13 +902,26 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   );
 }
 
-// Reporte de los descuentos que aplican en las auditorías: por técnico y en detalle, con Excel, CSV y PDF.
-function ReporteDescuentosTv({ offers, session, ui }) {
+// Reporte de los descuentos que aplican en las auditorías: por técnico y en detalle, con Excel, CSV y PDF. Vive en Reportes → Clientes y comercial.
+export function ReporteDescuentosTv({ session, ui }) {
   const [lista, setLista] = useState(null);
+  const [offers, setOffers] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [f, setF] = useState(() => { const h = new Date(), y = h.getFullYear(), m = h.getMonth(), p = (n) => String(n).padStart(2, "0"); return { desde: `${y}-${p(m + 1)}-01`, hasta: `${y}-${p(m + 1)}-${p(new Date(y, m + 1, 0).getDate())}`, tecnico: "", incluir: R.INCLUIR_VALIDADOS }; });
-  useEffect(() => { T.cargarTodasAuditoriasTv().then((l) => { setLista(l); setError(""); }).catch((e) => { setLista([]); setError(e.message); }); }, []);
+  // Las auditorías con descuento y, de sus servicios, la oferta de TV (cliente y si fue una instalación realizada).
+  useEffect(() => {
+    let vivo = true;
+    T.cargarTodasAuditoriasTv()
+      .then(async (l) => {
+        if (!vivo) return;
+        setLista(l); setError("");
+        const servicios = [...new Set(l.filter((a) => a.aplica_descuento).map((a) => String(a.servicio)))];
+        if (servicios.length) { const o = await T.loadOffersByServicio(servicios); if (vivo) setOffers(o); }
+      })
+      .catch((e) => { if (vivo) { setLista((x) => x || []); setError(e.message); } });
+    return () => { vivo = false; };
+  }, []);
   const ofertaDe = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
   const dia = (a) => String(a.auditado_at || "").slice(0, 10);
   const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio))) ? "Realizada" : "No realizada");
