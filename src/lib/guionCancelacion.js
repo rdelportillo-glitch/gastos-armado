@@ -47,9 +47,9 @@ export const GUION_NO_ARMADO = {
   ramas: [
     {
       resultado: "Novedad confirmada", boton: "Sí, no se pudo armar por el producto",
-      preguntas: ["Lamentamos el inconveniente. ¿Qué problema tenía el producto?", "¿El técnico se lo mostró o le explicó qué faltaba o estaba mal?", "¿Ya le han dado alguna solución o una fecha?"],
+      preguntas: ["Lamentamos el inconveniente. ¿Qué problema tenía el producto?", "¿El técnico se lo mostró o le explicó qué faltaba o estaba mal?", "¿El técnico le escribió por WhatsApp con el detalle de la novedad y la línea de servicio?", "¿Ya le han dado alguna solución o una fecha?"],
       cierre: "Muchas gracias por contarnos. Dejamos registrada la novedad.",
-      anote: "Escriba en Comentarios cuál es la novedad y si el cliente ya tiene solución o fecha.",
+      anote: "Escriba en Comentarios cuál es la novedad. Si el técnico no le escribió, envíele la notificación desde «Notificación al cliente», más abajo.",
     },
     {
       resultado: "Novedad no confirmada", boton: "No, no había ninguna novedad",
@@ -68,9 +68,9 @@ export const GUION_ARMADO_NOVEDAD = {
   ramas: [
     {
       resultado: "Novedad confirmada", boton: "Sí, quedó armado con una novedad",
-      preguntas: ["Lamentamos el inconveniente. ¿Qué problema quedó en el producto?", "¿Lo puede usar así?", "¿Ya le han dado alguna solución o una fecha?"],
+      preguntas: ["Lamentamos el inconveniente. ¿Qué problema quedó en el producto?", "¿Lo puede usar así?", "¿El técnico le escribió por WhatsApp con el detalle de la novedad y la línea de servicio?", "¿Ya le han dado alguna solución o una fecha?"],
       cierre: "Muchas gracias por contarnos. Dejamos registrada la novedad.",
-      anote: "Escriba en Comentarios cuál es la novedad y si el cliente ya tiene solución o fecha.",
+      anote: "Escriba en Comentarios cuál es la novedad. Si el técnico no le escribió, envíele la notificación desde «Notificación al cliente», más abajo.",
     },
     {
       resultado: "Novedad no confirmada", boton: "No es así",
