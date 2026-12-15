@@ -102,7 +102,7 @@ import { CIERRE_HEADERS, calcularCierre, cierreAFila, cargarValoresTv, sinCierre
 import { buildHistorialPdf } from "./lib/historialPdf";
 import { construirPivot, pivotJpgBlob } from "./lib/resumenPivot";
 import { planDesdeCarga, buildRegionsPdf, buildSummaryPdf, downloadBlob, CSV_HEADERS as ASIG_CSV_HEADERS, filaCsvDeRegistro } from "./lib/asignacion/outputs";
-import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv } from "./lib/tv/tvData";
+import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv, tvTexto } from "./lib/tv/tvData";
 import { loadChangeEmailConfig, saveChangeEmailConfig, CAMBIO_EMAIL_DEFAULT, loadMasters as loadAsignacionMasters, loadRules as loadAsignacionRules, DEFAULT_RULES as DEFAULT_ASIG_RULES } from "./lib/asignacion/data";
 import { listasGeo } from "./lib/programacion/progData";
 import { loadAuxilio, saveAuxilio, valorAuxilio, ciudadConPyP, AUXILIO_DEFAULT, CONTRATOS, plano as planoAux, cargarArmadosAlmacen } from "./lib/auxilioMovilidad";
@@ -4345,6 +4345,17 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
   // Carga solo muestra lo enviado desde Asignación y aún no finalizado: lo pendiente está en Asignación
   // y lo finalizado pasó al histórico.
   const registros = (db.services || []).filter((s) => s.servicioExterno && !s.finalizedAt && (s.estadoGestion || "Realizado") !== "Pendiente");
+  // Gestión de Instalación de TV de los servicios que están en Carga: lo que el técnico debe saber (instalar, cobrar y el comentario que dejó quien llamó).
+  // Se muestra en la tabla y viaja en el WhatsApp al técnico. Sin el módulo de TV listo, la tabla sigue igual.
+  const serviciosCarga = useMemo(() => [...new Set(registros.map((s) => String(s.servicioExterno)))].sort().join("|"), [registros]);
+  const [ofertasTv, setOfertasTv] = useState(() => new Map());
+  useEffect(() => {
+    if (!serviciosCarga) { setOfertasTv(new Map()); return undefined; }
+    let vivo = true;
+    loadOffersByServicio(serviciosCarga.split("|")).then((l) => { if (vivo) setOfertasTv(new Map(l.map((o) => [String(o.servicio), o]))); }).catch(() => { if (vivo) setOfertasTv(new Map()); });
+    return () => { vivo = false; };
+  }, [serviciosCarga]);
+  const textoTvDe = (s) => { const o = ofertasTv.get(String(s.servicioExterno)); return o && (o.estado === "Aceptó" || o.estado === "Indeciso" || String(o.observacion || "").trim()) ? tvTexto(o) : ""; };
   const regionesPresentes = useMemo(() => Array.from(new Set(registros.map(regionOf).filter((r) => r !== null))).sort((a, b) => a - b), [registros, regionInfo]);
   const empresaDeReg = (s) => (s.asig && s.asig.empresa) || "JAMAR"; // misma empresa que muestra la columna Empresa
   const empresasPresentes = useMemo(() => Array.from(new Set(registros.map(empresaDeReg))).sort((a, b) => a.localeCompare(b, "es")), [registros]);
@@ -4374,6 +4385,9 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     if (oa !== ob) return oa - ob;
     return ta.localeCompare(tb, "es") || (a.rutaOrden ?? 999) - (b.rutaOrden ?? 999) || (b.date || "").localeCompare(a.date || "") || String(a.servicioExterno).localeCompare(String(b.servicioExterno)) || 0;
   });
+
+  // El aviso de TV sale una sola vez por servicio (en su primera fila visible), no en cada producto.
+  const primeraFilaDe = useMemo(() => { const m = new Map(); rows.forEach((s) => { const k = String(s.servicioExterno); if (!m.has(k)) m.set(k, s.id); }); return m; }, [rows]);
 
   const saveEdit = (data) => {
     let next;
@@ -4588,7 +4602,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     const tel = telefonoWsp(t.phone);
     if (!tel) { setWspAviso(`${t.name} no tiene un teléfono válido en Personal (${t.phone || "vacío"}). Corrígelo allá para poder enviarle el WhatsApp.`); return; }
     const delServicio = registros.filter((x) => String(x.servicioExterno) === String(s.servicioExterno) && x.technicianId === s.technicianId);
-    window.open(urlWsp(tel, mensajeServicio(delServicio.length ? delServicio : [s])), "_blank", "noopener");
+    window.open(urlWsp(tel, mensajeServicio(delServicio.length ? delServicio : [s], textoTvDe(s))), "_blank", "noopener");
   };
 
   // Cancelación masiva (Jamar avisa qué servicios se cancelaron): causal auditada CLIENTE CANCELA, Estado Extreme "No realizado" y marca de cancelado,
@@ -4816,7 +4830,8 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td><input type="checkbox" checked={sel.has(s.id)} onChange={() => alternar(s.id)} /></td>
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={(s.asig && s.asig.empresa) || "JAMAR"} maxChars={14} /></td>
                 <td className="amg-mono">{fmtDate(s.date)}</td>
-                <td className="amg-mono">{s.servicioExterno}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{s.productoExternoCodigo}</div></td>
+                <td className="amg-mono">{s.servicioExterno}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{s.productoExternoCodigo}</div>
+                  {primeraFilaDe.get(String(s.servicioExterno)) === s.id && textoTvDe(s) && <div className="amg-tv-carga" style={{ fontFamily: "inherit", fontSize: 10.5, color: "var(--accent)", maxWidth: 230, whiteSpace: "normal" }} title="Gestión de Instalación de TV">{textoTvDe(s)}</div>}</td>
                 <td style={{ maxWidth: 160 }}><HoverText text={s.clienteNombre} maxChars={22} /></td>
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={regionLabel(regionOf(s))} maxChars={13} /></td>
                 <td>
