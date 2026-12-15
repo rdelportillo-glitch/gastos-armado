@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Search, ArrowRight, Route, Smartphone, Clock, Car, ClipboardCheck, UserCheck, Smile, MessageSquareWarning, ShieldCheck, Gauge, FileWarning,
-  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent,
+  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent, TrendingUp,
 } from "lucide-react";
 
 /* ============================================================================
@@ -35,6 +35,7 @@ export const GRUPOS_REPORTES = [
     { key: "zonasSinCoord", nombre: "Zonas sin coordenadas", texto: "Zonas sin coordenadas, productos sin tiempo y barrios sin zona.", icon: MapPinOff, color: "#52606d" },
   ] },
   { titulo: "Clientes y comercial", sub: "informes por empresa y línea de servicio", items: [
+    { key: "tableroVentas", nombre: "Tablero de ventas y ganancia", texto: "Venta y ganancia de Biver: productos (Full Fresh), instalaciones de TV y descuentos, con unidades, márgenes y tendencias.", icon: TrendingUp, color: "#15803d" },
     { key: "informeJamar", nombre: "Informe de cierre", texto: "Resumen, devueltos, pendientes, garantías y primer piso de todas las empresas.", icon: FileText, color: "#9d174d" },
     { key: "instalaciontv", nombre: "Instalación de TV", texto: "Contactabilidad, concreción y pendientes por ejecutar.", icon: Tv, color: "#7e22ce" },
     { key: "descuentosTv", nombre: "Descuentos por auditoría de TV", texto: "Los descuentos que aplican a técnicos, por técnico y en detalle, con Excel y PDF.", icon: BadgePercent, color: "#be185d" },
