@@ -716,7 +716,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
         <ui.StatCard label="Comprobantes pendientes" value={realizadas.filter((o) => !o.comprobante_ok).length} />
         {!esTecnico && <ui.StatCard label="No realizadas por auditar" value={n((o) => o.ejecucion === "No realizada" && !auditorias.get(o.id))} sub={`${n((o) => (audDeOferta(o) || {}).resultado === "Lo realizó por aparte")} lo hicieron por aparte`} />}
         {!esTecnico && <ui.StatCard label="Realizadas por auditar" value={n((o) => o.ejecucion === "Realizada" && !auditorias.get(o.id))} sub={`${n((o) => T.NOVEDADES_REALIZADA.includes((audDeOferta(o) || {}).resultado))} con novedad`} />}
-        {!esTecnico && <ui.StatCard label="Descuentos por auditoría" value={T.fmtCOP(enRango.reduce((s, o) => s + ((audDeOferta(o) || {}).aplica_descuento ? Number(audDeOferta(o).valor) || 0 : 0), 0))} sub={`${n((o) => (audDeOferta(o) || {}).aplica_descuento)} con descuento`} />}
+        {!esTecnico && <ui.StatCard label="Descuentos por auditoría" value={T.fmtCOP(enRango.reduce((s, o) => s + (T.descuentoVigente(audDeOferta(o)) ? Number(audDeOferta(o).valor) || 0 : 0), 0))} sub={`${n((o) => T.descuentoVigente(audDeOferta(o)))} con descuento · ${n((o) => T.estadoValidacion(audDeOferta(o)) === "Por validar")} por validar`} />}
       </div>
       {!esTecnico && errorAud && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudo leer la auditoría ({errorAud}). Si es la primera vez, falta correr el SQL sql/80 en Supabase.</div>}
 
@@ -796,7 +796,8 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td style={{ fontSize: 11.5, maxWidth: 220 }}>{!T.sePuedeAuditar(o) ? <span style={{ color: "var(--text-faint)" }}>-</span> : (() => { const a = audDeOferta(o); return (
                   <>
                     {a ? <><ui.Badge text={a.resultado || `Desde monitoreo ${a.monitoreo_no || ""}`} color={T.colorAuditoria(a.resultado)} />
-                      <div className="amg-mono" style={{ marginTop: 2, color: a.aplica_descuento ? "var(--red)" : "var(--text-faint)" }}>{a.aplica_descuento ? `Descuento ${T.fmtCOP(a.valor)}` : "Sin descuento"}</div>
+                      <div className="amg-mono" style={{ marginTop: 2, color: T.descuentoVigente(a) ? "var(--red)" : "var(--text-faint)", textDecoration: a.validacion_tecnico === "No aplica" ? "line-through" : "none" }}>{a.aplica_descuento ? `Descuento ${T.fmtCOP(a.valor)}` : "Sin descuento"}</div>
+                      <ChipValidacion ui={ui} a={a} />
                       <ComentarioAuditoria texto={a.comentarios} max={70} /></>
                       : <ui.Badge text="Por auditar" color="gray" />}
                     <div><button className="amg-btn ghost" style={{ padding: "1px 6px", fontSize: 11 }} onClick={() => setAudDe(o)}><Phone size={11} /> {canEdit ? (a ? "Editar auditoría" : "Auditar") : "Ver"}</button></div>
@@ -831,7 +832,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   const tecnicoDe = (a) => technicians.find((t) => t.id === a.tecnico_id) || technicians.find((t) => String(t.name).trim().toUpperCase() === String(a.tecnico_nombre || "").trim().toUpperCase()) || null;
   const [lista, setLista] = useState(null);
   const [error, setError] = useState("");
-  const [f, setF] = useState({ desde: "", hasta: "", tecnico: "", q: "", soloDesc: false });
+  const [f, setF] = useState({ desde: "", hasta: "", tecnico: "", q: "", soloDesc: false, validacion: "" });
   const [sel, setSel] = useState(null);
   const leer = () => T.cargarTodasAuditoriasTv().then((l) => { setLista(l); setError(""); }).catch((e) => { setLista([]); setError(e.message); });
   useEffect(() => { leer(); }, []);
@@ -840,9 +841,9 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
   const esDeRealizada = (a) => T.auditoriaDeRealizada(a, ofertaDe.get(String(a.servicio)));
   const origen = (a) => (a.monitoreo_no ? `Monitoreo ${a.monitoreo_no}` : esDeRealizada(a) ? "Realizada" : "No realizada");
   const tecnicos = useMemo(() => [...new Set((lista || []).map((a) => a.tecnico_nombre).filter(Boolean))].sort((x, y) => x.localeCompare(y, "es")), [lista]);
-  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.soloDesc || a.aplica_descuento)
+  const vis = (lista || []).filter((a) => (!f.desde || dia(a) >= f.desde) && (!f.hasta || dia(a) <= f.hasta) && (!f.tecnico || a.tecnico_nombre === f.tecnico) && (!f.soloDesc || a.aplica_descuento) && (!f.validacion || T.estadoValidacion(a) === f.validacion)
     && (!f.q.trim() || `${a.servicio} ${a.tecnico_nombre || ""} ${(ofertaDe.get(String(a.servicio)) || {}).cliente || ""} ${a.comentarios || ""} ${a.monitoreo_no || ""}`.toLowerCase().includes(f.q.trim().toLowerCase())));
-  const conDesc = vis.filter((a) => a.aplica_descuento);
+  const conDesc = vis.filter((a) => T.descuentoVigente(a));
   const motivos = G.contarMotivos(vis);
   const ofertaModal = (a) => { const o = ofertaDe.get(String(a.servicio)) || {}; return { id: a.offer_id, servicio: a.servicio, cliente: o.cliente || "", ciudad: o.ciudad || "", direccion: o.direccion || "", telefonos: o.telefonos || "", valor_total: o.valor_total || null, valor_base: o.valor_base ?? null, valor_adicionales: o.valor_adicionales ?? null, televisores: o.televisores ?? null, descuento_cliente: !!o.descuento_cliente, fecha_prog: a.fecha_servicio || o.fecha_prog || null, ejecucion_nota: o.ejecucion_nota || "", ejecucion: esDeRealizada(a) ? "Realizada" : "", valor_cobrado: o.valor_cobrado ?? null }; };
   return (
@@ -850,7 +851,7 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudieron leer las auditorías ({error}). Falta correr los SQL sql/80 y sql/81 en Supabase.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Auditorías" value={vis.length} sub={`${vis.filter((a) => a.monitoreo_no).length} vienen de monitoreo`} accent />
-        <ui.StatCard label="Por descontar" value={T.fmtCOP(conDesc.reduce((s, a) => s + (Number(a.valor) || 0), 0))} sub={`${conDesc.length} con descuento`} />
+        <ui.StatCard label="Por descontar" value={T.fmtCOP(conDesc.reduce((s, a) => s + (Number(a.valor) || 0), 0))} sub={`${conDesc.length} con descuento · ${vis.filter((a) => T.estadoValidacion(a) === "Por validar").length} por validar`} />
         <ui.StatCard label="Lo hicieron por aparte" value={vis.filter((a) => a.resultado === "Lo realizó por aparte").length} />
       </div>
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
@@ -858,9 +859,10 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
         <select className="amg-select" style={{ width: 220 }} value={f.tecnico} onChange={(e) => setF({ ...f, tecnico: e.target.value })}><option value="">Todos los técnicos</option>{tecnicos.map((t) => <option key={t}>{t}</option>)}</select>
         <label style={{ fontSize: 12.5 }}>Auditada desde <input type="date" className="amg-input" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
+        <select className="amg-select amg-filtro-validacion" style={{ width: 210 }} value={f.validacion} onChange={(e) => setF({ ...f, validacion: e.target.value })}><option value="">Validación con el técnico: todas</option><option value="Por validar">Por validar con el técnico</option><option value="Aplica">Aplica</option><option value="No aplica">No aplica</option></select>
         <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={f.soloDesc} onChange={(e) => setF({ ...f, soloDesc: e.target.checked })} /> Solo con descuento</label>
-        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!vis.length} onClick={() => ui.downloadCSV("auditorias_tv.csv", ["Fecha auditoría", "Servicio", "Fecha servicio", "Técnico", "Cliente", "Origen", "Resultado", "Aplica descuento", "Valor descuento", "Motivo del cliente", "Comentarios", "Auditó"],
-          vis.map((a) => { const c = G.separarMotivo(a.comentarios); return [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", a.aplica_descuento ? "Sí" : "No", a.valor ?? "", c.motivo, c.resto, a.auditado_por_nombre || ""]; }))}><Download size={14} /> Exportar CSV</button>
+        <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!vis.length} onClick={() => ui.downloadCSV("auditorias_tv.csv", ["Fecha auditoría", "Servicio", "Fecha servicio", "Técnico", "Cliente", "Origen", "Resultado", "Aplica descuento", "Valor descuento", "Validación con el técnico", "Justificación", "Validó", "Motivo del cliente", "Comentarios", "Auditó"],
+          vis.map((a) => { const c = G.separarMotivo(a.comentarios); return [ui.fmtDate(dia(a)), a.servicio, a.fecha_servicio ? ui.fmtDate(a.fecha_servicio) : "", a.tecnico_nombre || "", (ofertaDe.get(String(a.servicio)) || {}).cliente || "", origen(a), a.resultado || "", a.aplica_descuento ? "Sí" : "No", a.valor ?? "", T.estadoValidacion(a), a.validacion_comentario || "", a.validado_por_nombre || "", c.motivo, c.resto, a.auditado_por_nombre || ""]; }))}><Download size={14} /> Exportar CSV</button>
       </div>
       {motivos.length > 0 && (
         <div className="amg-card amg-motivos-cliente" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5 }}>
@@ -879,12 +881,12 @@ function AuditoriasTv({ cfg, offers, technicians, session,canEdit, ui, onMsg }) 
                 <td>{a.tecnico_nombre || "-"}</td>
                 <td><ui.Badge text={origen(a)} color={a.monitoreo_no ? "blue" : esDeRealizada(a) ? "green" : "gray"} /></td>
                 <td>{a.resultado || "-"}</td>
-                <td className="amg-mono" style={{ whiteSpace: "nowrap", color: a.aplica_descuento ? "var(--red)" : "var(--text-faint)" }}>{a.aplica_descuento ? T.fmtCOP(a.valor) : "No"}</td>
+                <td className="amg-mono" style={{ whiteSpace: "nowrap", color: T.descuentoVigente(a) ? "var(--red)" : "var(--text-faint)" }}><span style={{ textDecoration: a.validacion_tecnico === "No aplica" ? "line-through" : "none" }}>{a.aplica_descuento ? T.fmtCOP(a.valor) : "No"}</span><ChipValidacion ui={ui} a={a} /></td>
                 <td style={{ maxWidth: 360, whiteSpace: "normal" }}>{a.comentarios ? <ComentarioAuditoria texto={a.comentarios} max={140} /> : "-"}</td>
                 <td style={{ fontSize: 12 }}>{a.auditado_por_nombre || "-"}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   <button className="amg-btn ghost" style={{ padding: "1px 6px", fontSize: 11 }} onClick={() => setSel(a)}>{canEdit ? "Editar" : "Ver"}</button>
-                  {canEdit && a.aplica_descuento && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} title="Carta de notificación del descuento y mensaje de WhatsApp al técnico" onClick={() => setCartaDe(a)}><Send size={11} /> Carta</button>}
+                  {canEdit && T.descuentoVigente(a) && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} title="Carta de notificación del descuento y mensaje de WhatsApp al técnico" onClick={() => setCartaDe(a)}><Send size={11} /> Carta</button>}
                 </td>
               </tr>
             ))}
@@ -945,6 +947,20 @@ function CartaDescuentoModal({ auditoria: a, tecnico, cliente, ciudad, fechaServ
   );
 }
 
+// Estado de la validación del descuento con el técnico (sql/103), con la justificación al pasar el mouse.
+function ChipValidacion({ ui, a }) {
+  const e = T.estadoValidacion(a);
+  if (!e) return null;
+  const color = e === "Aplica" ? "green" : e === "No aplica" ? "gray" : "amber";
+  const tip = e === "Por validar" ? "Falta validar con el técnico si el descuento aplica" : `${a.validado_por_nombre ? `${a.validado_por_nombre}: ` : ""}${a.validacion_comentario || ""}`;
+  return (
+    <div className="amg-validacion-chip" style={{ marginTop: 2, fontFamily: "inherit", whiteSpace: "normal" }} title={tip}>
+      <ui.Badge text={e === "Por validar" ? "Por validar con el técnico" : e === "Aplica" ? "Aplica (validado)" : "No aplica (validado)"} color={color} />
+      {a.validacion_comentario && <div style={{ fontSize: 11, color: "var(--text-dim)" }}>{a.validacion_comentario.length > 80 ? `${a.validacion_comentario.slice(0, 80)}…` : a.validacion_comentario}</div>}
+    </div>
+  );
+}
+
 // Comentarios de una auditoría, con el motivo del cliente aparte.
 function ComentarioAuditoria({ texto, max }) {
   const { motivo, resto } = G.separarMotivo(texto);
@@ -969,10 +985,17 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
   const [motivo, setMotivo] = useState(() => G.separarMotivo(a && a.comentarios).motivo);
   const motivos = G.motivosPosibles(cfg && cfg.objeciones);
   const noTomo = resultado === "No lo realizó";
+  // Validación del descuento con el técnico (sql/103): después de poner el valor, se habla con él y se decide si aplica o no, con su justificación.
+  const [validacion, setValidacion] = useState((a && a.validacion_tecnico) || "");
+  const [justificacion, setJustificacion] = useState((a && a.validacion_comentario) || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const telefonos = [...new Set((String(o.telefonos || "").match(/\d{7,}/g) || []))];
-  useEffect(() => { setError(""); }, [resultado, descuento, valor]); // el aviso se quita al corregir el campo
+  // Si se cambia el valor (o se quita el descuento) la validación hecha sobre el valor anterior ya no vale: la base de datos también la borra.
+  useEffect(() => {
+    if (a && a.validacion_tecnico && validacion === a.validacion_tecnico && (descuento !== "si" || Number(valor) !== Number(a.valor))) { setValidacion(""); setJustificacion(""); }
+  }, [descuento, valor]);
+  useEffect(() => { setError(""); }, [resultado, descuento, valor, validacion, justificacion]); // el aviso se quita al corregir el campo
   // El descuento al técnico es fijo: lo que se envía a Biver por ese servicio (lib/tv/tvCobro). Solo se escribe a mano si el servicio no tiene uno de los dos precios.
   // En una realizada no hay valor fijo: se escribe según lo que se haya encontrado.
   const fijo = realizada ? null : valorBiver(o);
@@ -989,8 +1012,12 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
     if (!resultado && !deMonitoreo) { setError("Elige el resultado de la llamada."); return; }
     if (!descuento) { setError("Indica si aplica descuento."); return; }
     if (descuento === "si" && !(Number(valor) > 0)) { setError("Escribe el valor del descuento."); return; }
+    if (descuento === "si" && validacion && !justificacion.trim()) { setError("Escribe la justificación de la validación con el técnico."); return; }
+    if (descuento === "si" && !validacion && justificacion.trim()) { setError("Elige si el descuento aplica o no aplica, según lo validado con el técnico."); return; }
     setBusy(true);
-    try { await T.guardarAuditoriaTv({ offer: o, auditId: a && a.id, tecnico: { id: tecnicoId, name: tecnico }, resultado, aplicaDescuento: descuento === "si", valor, comentarios: G.unirMotivo(noTomo ? motivo : "", comentarios) }); await onSaved(); }
+    // La validación solo se envía si hay algo que guardar o que borrar (así la auditoría se guarda aunque el SQL 103 aún no esté).
+    const conValidacion = validacion || (a && a.validacion_tecnico) ? { decision: validacion, comentario: justificacion } : undefined;
+    try { await T.guardarAuditoriaTv({ offer: o, auditId: a && a.id, tecnico: { id: tecnicoId, name: tecnico }, resultado, aplicaDescuento: descuento === "si", valor, comentarios: G.unirMotivo(noTomo ? motivo : "", comentarios), validacion: conValidacion }); await onSaved(); }
     catch (e) { setError(e.message); setBusy(false); }
   };
   return (
@@ -1037,6 +1064,22 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
             : fijo !== null
               ? `Valor fijo: lo que se envía a Biver por este servicio${o.descuento_cliente ? " (con descuento al cliente)" : ""}.`
               : "Este servicio no tiene uno de los dos precios: escriba el valor."}
+        </div>
+      )}
+      {descuento === "si" && Number(valor) > 0 && (
+        <div className="amg-validacion-tecnico amg-card" style={{ padding: 12, marginBottom: 12, background: "var(--panel-2)" }}>
+          <div style={{ fontWeight: 600, marginBottom: 2 }}>Validación con el técnico</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 8 }}>Hable con {tecnico || "el técnico"} sobre este descuento de {T.fmtCOP(valor)} y registre si aplica o no. La justificación es interna: el técnico no la ve.</div>
+          <label className="amg-label">¿El descuento aplica?</label>
+          <select className="amg-select amg-validacion-select" value={validacion} disabled={!canEdit} onChange={(e) => setValidacion(e.target.value)} style={{ marginBottom: 8 }}>
+            <option value="">Por validar con el técnico</option><option value="Aplica">Sí aplica (el técnico lo acepta)</option><option value="No aplica">No aplica (se retira el descuento)</option>
+          </select>
+          {(validacion || justificacion) && <>
+            <label className="amg-label">Justificación *</label>
+            <textarea className="amg-textarea amg-validacion-justificacion" rows={2} value={justificacion} disabled={!canEdit} onChange={(e) => setJustificacion(e.target.value)} placeholder={validacion === "No aplica" ? "Por qué no aplica: lo que explicó el técnico, evidencia..." : "Por qué aplica: lo que confirmó el técnico..."} />
+          </>}
+          {a && a.validado_por_nombre && a.validacion_tecnico && validacion === a.validacion_tecnico && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Validado por {a.validado_por_nombre} · {fmtHora(a.validado_at)}</div>}
+          {validacion === "No aplica" && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Con «No aplica» el descuento deja de sumar en los totales y no se genera la carta.</div>}
         </div>
       )}
       <label className="amg-label">Comentarios</label>

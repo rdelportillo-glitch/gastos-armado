@@ -334,6 +334,10 @@ export const RESULTADOS_REALIZADA = ["Conforme", ...NOVEDADES_REALIZADA, "No con
 export const sePuedeAuditar = (o) => o.ejecucion === "Realizada" || o.ejecucion === "No realizada";
 export const colorAuditoria = (r) => (!r ? "blue" : r === "Lo realizó por aparte" || NOVEDADES_REALIZADA.includes(r) ? "red" : r === "No contesta" ? "amber" : "green");
 // ¿La auditoría es de una instalación realizada? Lo dice su resultado; si no contestaron, la ejecución de la instalación. Las copiadas de monitoreo no.
+// Validación del descuento con el técnico (sql/103): "Por validar" (aún no se habló con él), "Aplica" o "No aplica". Vacío si la auditoría no propone descuento.
+export const estadoValidacion = (a) => (!a || !a.aplica_descuento ? "" : a.validacion_tecnico === "Aplica" || a.validacion_tecnico === "No aplica" ? a.validacion_tecnico : "Por validar");
+// ¿El descuento sigue en pie? Lo propone la auditoría y solo lo tumba un «No aplica» validado con el técnico.
+export const descuentoVigente = (a) => !!a && !!a.aplica_descuento && a.validacion_tecnico !== "No aplica";
 export const auditoriaDeRealizada = (a, oferta) => {
   if (a.monitoreo_id) return false;
   if (a.resultado && a.resultado !== "No contesta") return RESULTADOS_REALIZADA.includes(a.resultado);
@@ -360,8 +364,14 @@ export async function cargarTodasAuditoriasTv() {
   return out;
 }
 // auditId: una auditoría que ya existe se corrige por su id (las de monitoreo pueden no tener oferta). tecnico: { id, name } de la instalación.
-export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, aplicaDescuento, valor, comentarios }) {
+// validacion (sql/103): { decision: "Aplica" | "No aplica" | "", comentario } = lo hablado con el técnico. Si no se envía, no se toca (así la auditoría se guarda aunque el SQL aún no esté).
+export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, aplicaDescuento, valor, comentarios, validacion }) {
   const datos = { resultado: resultado || null, aplica_descuento: !!aplicaDescuento, valor: aplicaDescuento ? Number(valor) : null, comentarios: String(comentarios || "").trim() || null };
+  if (validacion) {
+    const ok = aplicaDescuento && (validacion.decision === "Aplica" || validacion.decision === "No aplica");
+    datos.validacion_tecnico = ok ? validacion.decision : null;
+    datos.validacion_comentario = ok ? String(validacion.comentario || "").trim() : null;
+  }
   const { error } = auditId
     ? await supabase.from("tv_auditorias").update(datos).eq("id", auditId)
     : await supabase.from("tv_auditorias").upsert({ ...datos, offer_id: offer.id, servicio: String(offer.servicio), tecnico_id: (tecnico && tecnico.id) || null, tecnico_nombre: (tecnico && tecnico.name) || null, fecha_servicio: offer.fecha_prog || null }, { onConflict: "offer_id" });
