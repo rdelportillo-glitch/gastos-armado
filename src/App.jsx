@@ -8,7 +8,7 @@ import {
   UserCog, BarChart3, Settings, LogOut, Menu, Search, X, Pencil, Check,
   AlertTriangle, ChevronDown, ChevronRight, Paperclip, Filter, Download,
   Wrench, Ban, RotateCcw, Plus, ShieldAlert, CircleDot, Upload, FileDown,
-  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus, Route, PhoneCall,
+  ListChecks, Gauge, Boxes, PackagePlus, PackageMinus, Database, MapPin, Tv, Eye, EyeOff, MessageCircle, Phone, Building2, Wallet, ShoppingCart, UserSearch, UserMinus, Route, PhoneCall, FileText,
 } from "lucide-react";
 import { inferirLineas } from "./lib/asignacion/lineaInfer";
 import { loadCoordinadores, saveCoordinadores, coordinadorDe, aplicarCoordinadores, sugerirAsignaciones, llaveDepto, COORDINADORES_DEFAULT } from "./lib/coordinadores";
@@ -64,6 +64,7 @@ import { inventarioVentas, cargarCatalogo as cargarCatalogoVenta, guardarPrecio 
 import { estadoVenta } from "./lib/ventaListo";
 import { tecnicoVeProductos } from "./lib/productosArmado";
 import ProductosArmadoTecnico from "./ProductosArmadoTecnico";
+import CatalogoCliente from "./CatalogoCliente";
 import { filasDeEncuestas, guardarCierres } from "./lib/cierreExtreme";
 import MaestroCumpleanos from "./MaestroCumpleanos";
 import { CARGOS_ADMINISTRATIVOS, esCumple, edadA, mesesEntre, antiguedadTexto } from "./lib/cumpleanos";
@@ -976,7 +977,7 @@ function SortableTh({ label, field, sort, setSort }) {
 // Piezas de interfaz que usa el módulo de Asignación (que vive en su propio archivo).
 const ASIGNACION_UI = { Badge, Modal, ConfirmModal, StatCard, HoverText, ZonaPicker, SearchSelect, fmtDate, downloadCSV, todayISO, uid };
 
-const EXTERNAS = { cliente: ["programacion", "armados", "armadosinforme"], tecnico: ["miruta", "midesempeno", "armados", "instalaciontv", "ventas", "productosarmado"] };
+const EXTERNAS = { cliente: ["programacion", "armados", "armadosinforme"], tecnico: ["miruta", "midesempeno", "armados", "instalaciontv", "ventas", "catalogocliente", "productosarmado"] };
 
 const NAV_ITEMS = [
   { key: "registrar", label: "Registrar gasto", icon: FilePlus2, roles: ["admin", "operador"] },
@@ -996,6 +997,8 @@ const NAV_ITEMS = [
   { key: "historico", label: "Histórico de asignación", icon: History, roles: ["admin", "operador", "consulta"] },
   { key: "instalaciontv", label: "Instalación de TV", icon: Tv, roles: ["admin", "operador", "consulta", "tecnico"] },
   { key: "ventas", label: "Ventas", icon: ShoppingCart, roles: ["admin", "operador", "consulta", "tecnico"] },
+  // Catálogo en PDF (el que sube el administrador en Maestros → Instalación de TV) para ver, descargar y mandar al cliente por WhatsApp.
+  { key: "catalogocliente", label: "Catálogo", icon: FileText, roles: ["admin", "operador", "consulta", "tecnico"] },
   // Comercial: frentes × fases del plan comercial; la edita el administrador y se exporta a PDF.
   { key: "hojaruta", label: "Hoja de ruta", icon: Route, roles: ["admin", "operador", "consulta"] },
   // Catálogo de Productos de armado en solo lectura: lo ve el técnico con contrato Producción (lo decide la base de datos, sql/68).
@@ -1026,7 +1029,7 @@ const NAV_GROUPS = [
   { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma", "auditoriacancel"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
-  { label: "Comercial", keys: ["instalaciontv", "ventas", "hojaruta"] },
+  { label: "Comercial", keys: ["instalaciontv", "ventas", "catalogocliente", "hojaruta"] },
   { label: "Operación", keys: ["gestiontelefonica", "miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
   { label: "Inventario", keys: ["inventario", "productos"] },
   { label: "Administración", keys: ["categorias", "maestros", "usuarios", "configuracion"] },
@@ -1377,6 +1380,7 @@ export default function App() {
           {view === "instalaciontv" && <InstalacionTVModule db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
           {view === "ventas" && <Ventas db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
           {view === "hojaruta" && <HojaRuta db={db} session={session} persist={persist} addAudit={addAudit} ui={ASIGNACION_UI} />}
+          {view === "catalogocliente" && <CatalogoCliente />}
           {view === "productosarmado" && <ProductosArmadoTecnico />}
           {view === "clientes" && <Clientes db={db} ui={ASIGNACION_UI} />}
           {view === "monitoreodigital" && <MonitoreosModule canal="Digital" db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} prefill={monPrefill} onPrefillUsed={() => setMonPrefill(null)} />}
