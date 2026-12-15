@@ -6906,6 +6906,10 @@ function AssetModal({ data, assetTypes, technicians = [], subcategories = [], ca
   const cantidadMal = !f.id && (!Number.isInteger(Number(f.cantidad)) || Number(f.cantidad) < 1 || Number(f.cantidad) > MAX_COMPRA_HERRAMIENTAS);
   const [techOpen, setTechOpen] = useState(false);
   const [pagarOpen, setPagarOpen] = useState(false);
+  // Sin gasto no hay pago que esperar: la fecha propuesta es la de hoy (con gasto, la del próximo pago). Si la persona la cambia a mano, ya no se toca.
+  const [fechaTocada, setFechaTocada] = useState(false);
+  const fechaDefecto = fechaPago ? (f.registrarGasto ? fechaPago.fechaSugerida : fechaPago.hoy) : null;
+  useEffect(() => { if (!f.id && fechaDefecto && !fechaTocada) setF((x) => (x.purchaseDate === fechaDefecto ? x : { ...x, purchaseDate: fechaDefecto })); }, [fechaDefecto, fechaTocada]);
   const activeTypes = assetTypes.filter((t) => t.active);
   const techOptions = technicians.filter((t) => t.status === "Activo").map((t) => ({ value: t.id, label: t.name, sublabel: t.code }));
   return (
@@ -6937,9 +6941,9 @@ function AssetModal({ data, assetTypes, technicians = [], subcategories = [], ca
             {!cantidadMal && cant > 1 && Number(f.value) > 0 && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: 3 }}>{cant} × {fmtCOP(Number(f.value))} = <b>{fmtCOP(cant * Number(f.value))}</b></div>}
           </div>
         )}
-        <div><label className="amg-label">Fecha de compra</label><input type="date" className="amg-input" value={f.purchaseDate} onChange={(e) => setF({ ...f, purchaseDate: e.target.value })} />
-          {!f.id && fechaPago && fechaPago.ultimoEnvioHoy && f.purchaseDate === fechaPago.fechaSugerida && <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3 }}>El pago de hoy ya se envió al banco ({textoEnvioBanco(fechaPago.ultimoEnvioHoy)}): la fecha propuesta es mañana para que el gasto entre en el siguiente pago. Puedes cambiarla.</div>}
-          {!f.id && fechaPago && fechaPago.ultimoEnvioHoy && f.purchaseDate === fechaPago.hoy && <div style={{ fontSize: 11, color: "var(--red)", marginTop: 3 }}>El pago de hoy ya se envió al banco: un gasto con fecha de hoy queda sin pagar hasta que se vuelva a enviar.</div>}</div>
+        <div><label className="amg-label">Fecha de compra</label><input type="date" className="amg-input" value={f.purchaseDate} onChange={(e) => { setFechaTocada(true); setF({ ...f, purchaseDate: e.target.value }); }} />
+          {!f.id && fechaPago && f.registrarGasto && fechaPago.ultimoEnvioHoy && f.purchaseDate === fechaPago.fechaSugerida && <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3 }}>El pago de hoy ya se envió al banco ({textoEnvioBanco(fechaPago.ultimoEnvioHoy)}): la fecha propuesta es mañana para que el gasto entre en el siguiente pago. Puedes cambiarla.</div>}
+          {!f.id && fechaPago && f.registrarGasto && fechaPago.ultimoEnvioHoy && f.purchaseDate === fechaPago.hoy && <div style={{ fontSize: 11, color: "var(--red)", marginTop: 3 }}>El pago de hoy ya se envió al banco: un gasto con fecha de hoy queda sin pagar hasta que se vuelva a enviar.</div>}</div>
         <div>
           <label className="amg-label">Departamento donde está</label>
           <input className="amg-input" list="amg-deptos-activo" value={f.department} onChange={(e) => setF({ ...f, department: e.target.value })} placeholder="Ej. Atlántico" />
@@ -6961,8 +6965,11 @@ function AssetModal({ data, assetTypes, technicians = [], subcategories = [], ca
             <div style={{ fontSize: 12, color: "var(--amber)" }}>No hay subcategorías de tipo "Activo" en Maestros → Categorías, por eso esta compra no se registrará como gasto. Crea una (por ejemplo "Herramientas") y luego usa "Registrar gasto" en el historial de compras.</div>
           ) : (
             <>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                <input type="checkbox" checked={f.registrarGasto} onChange={(e) => setF({ ...f, registrarGasto: e.target.checked })} /> Registrar esta compra como gasto (para pagarla)
+              <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, cursor: "pointer" }}>
+                <input type="checkbox" style={{ marginTop: 3 }} checked={!f.registrarGasto} onChange={(e) => setF({ ...f, registrarGasto: !e.target.checked })} />
+                <span><b>No registrar como gasto</b> (solo entra al inventario)
+                  {!f.registrarGasto && <span style={{ display: "block", fontSize: 11.5, color: "var(--text-dim)" }}>No aparecerá en Historial de gastos ni en Pagos{pagarEfectivo ? " ni en la Plantilla de pago: no hay reembolso" : ""}. Si después lo necesitas, usa «Registrar gasto» en el historial de compras.</span>}
+                </span>
               </label>
               {f.registrarGasto && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 10 }}>
