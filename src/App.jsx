@@ -22,6 +22,7 @@ import MonitoreosCronograma from "./MonitoreosCronograma";
 import HistoricoModule from "./Historico";
 import TableroVentas from "./TableroVentas";
 import ReporteGestiones from "./ReporteGestiones";
+import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
@@ -7353,7 +7354,7 @@ function Reportes({ db, session }) {
       {rep && active === "perfilCarga" && <ReportePerfilCarga db={db} ui={ASIGNACION_UI} />}
       {rep && active === "tecnicoIntegral" && <ReporteTecnicoIntegral db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "picoplaca" && <ReportePicoPlaca db={db} />}
-      {rep && active === "avanceAuditoria" && <ReporteAvanceAuditoria db={db} />}
+      {rep && active === "avanceAuditoria" && <ReporteAvance db={db} />}
       {rep && active === "informeJamar" && <ReporteInformeJamar db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} session={session} />}
       {rep && active === "gestiones" && <ReporteGestiones db={db} ui={ASIGNACION_UI} />}
@@ -7632,6 +7633,20 @@ function ReporteGastos({ db }) {
       )}
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10 }}>Solo gastos activos (los anulados no cuentan). Todo se recalcula con los filtros de arriba. Con filtro de categoría o subcategoría no se incluyen los insumos entregados, porque no pertenecen a una categoría.</div>
     </div>
+  );
+}
+
+// Avance de auditoría tiene dos pantallas: el cumplimiento y el mapa de calor de cierres por hora (hora fin de trabajo de Extreme).
+function ReporteAvance({ db }) {
+  const [pantalla, setPantalla] = useState("cumplimiento");
+  const zona = useZonaCoord(db);
+  return (
+    <>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        {[["cumplimiento", "Cumplimiento"], ["horas", "Cierres por hora"]].map(([k, t]) => <button key={k} type="button" className={`amg-btn amg-avance-pantalla ${pantalla === k ? "primary" : ""}`} onClick={() => setPantalla(k)}>{t}</button>)}
+      </div>
+      {pantalla === "cumplimiento" ? <ReporteAvanceAuditoria db={db} /> : <AvanceCierresPorHora db={db} ui={ASIGNACION_UI} coordDe={zona.coordDe} coordVersion={zona.nombres} />}
+    </>
   );
 }
 

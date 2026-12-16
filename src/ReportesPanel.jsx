@@ -15,7 +15,7 @@ export const GRUPOS_REPORTES = [
     { key: "cargueApp", nombre: "Cargue a APP de Biver", texto: "Archivo de los servicios del día para subir a la aplicación.", icon: Smartphone, color: "#b4501a" },
     { key: "cierreExtreme", nombre: "Cierre en línea (Extreme)", texto: "Cumplimiento del cierre antes de las 5 pm.", icon: Clock, color: "#6b4a2b" },
     { key: "picoplaca", nombre: "Pico y placa por día", texto: "Quién tiene pico y placa y si tuvo ruta.", icon: Car, color: "#8a6d3b" },
-    { key: "avanceAuditoria", nombre: "Avance de auditoría", texto: "Cumplimiento de la auditoría de los servicios.", icon: ClipboardCheck, color: "#a8620c" },
+    { key: "avanceAuditoria", nombre: "Avance de auditoría", texto: "Cumplimiento de la auditoría y mapa de calor de cierres por hora.", icon: ClipboardCheck, color: "#a8620c" },
     { key: "gestiones", nombre: "Llamadas y gestiones", texto: "Por día, por proceso (TV y auditorías) y por usuario, con contactabilidad y tendencias.", icon: PhoneCall, color: "#8b5a2b" },
   ] },
   { titulo: "Calidad y desempeño", sub: "indicadores de los técnicos", items: [
