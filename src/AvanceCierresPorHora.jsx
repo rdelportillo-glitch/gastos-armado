@@ -6,6 +6,8 @@ import * as C from "./lib/cierreExtreme";
    Mapa de calor de los productos cerrados en cada hora del día. La hora es la HORA FIN DE TRABAJO del reporte de Extreme (tabla cierre_extreme, se llena al cargar el reporte en Carga).
    Solo personal de Biver (el relacionado en Personal), igual que el reporte de Cierre en línea. */
 
+// El mapa va de esta hora en adelante: lo cerrado antes no entra en las casillas, los totales ni los porcentajes (se informa aparte cuántos fueron).
+const DESDE_HORA = 7;
 const FILAS = [["tecnico", "Técnico"], ["departamento", "Departamento"], ["coordinador", "Coordinador"], ["semana", "Día de la semana"], ["dia", "Fecha"]];
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 // Un solo tono, de claro a oscuro. A partir del cuarto paso el número va en blanco.
@@ -58,7 +60,8 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
   const rows = useMemo(() => base.filter((r) => (!f.dept || r.depto === f.dept) && (!f.coord || r.coord === f.coord) && (!f.tec || r.tec === f.tec) && (!f.est || r.estado === f.est)), [base, f]);
 
   const M = useMemo(() => {
-    const conHora = rows.filter(C.tieneHora);
+    const conHora = rows.filter((r) => C.tieneHora(r) && r.closed_hour >= DESDE_HORA);
+    const sinHora = rows.filter((r) => !C.tieneHora(r)).length;
     const clave = { tecnico: (r) => r.tec, departamento: (r) => r.depto, coordinador: (r) => r.coord, semana: (r) => DIAS[(C.diaSemana(r.closed_day) + 6) % 7], dia: (r) => String(r.closed_day).slice(0, 10) }[por];
     const m = new Map(); const porHora = Array(24).fill(0);
     conHora.forEach((r) => {
@@ -70,11 +73,11 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
     });
     const filas = [...m.values()].sort(por === "semana" ? (a, b) => DIAS.indexOf(a.key) - DIAS.indexOf(b.key) : por === "dia" ? (a, b) => a.key.localeCompare(b.key) : (a, b) => b.total - a.total || a.key.localeCompare(b.key, "es"));
     const con = porHora.map((n, h) => (n ? h : -1)).filter((h) => h >= 0);
-    const horas = con.length ? Array.from({ length: con[con.length - 1] - con[0] + 1 }, (_, i) => con[0] + i) : [];
+    const horas = con.length ? Array.from({ length: con[con.length - 1] - DESDE_HORA + 1 }, (_, i) => DESDE_HORA + i) : [];
     const max = filas.reduce((x, g) => Math.max(x, ...g.horas), 0);
     const maxParte = filas.reduce((x, g) => Math.max(x, ...g.horas.map((n) => n / g.total)), 0);
     const pico = con.reduce((x, h) => (x === null || porHora[h] > porHora[x] ? h : x), null);
-    return { filas, horas, max, maxParte, pico, porHora, total: conHora.length, antes: conHora.filter((r) => C.estaDentro(r, C.HORA_LIMITE)).length, sinHora: rows.length - conHora.length };
+    return { filas, horas, max, maxParte, pico, porHora, total: conHora.length, antes: conHora.filter((r) => C.estaDentro(r, C.HORA_LIMITE)).length, sinHora, tempranos: rows.length - conHora.length - sinHora };
   }, [rows, por]);
 
   const enPct = modo === "porcentaje";
@@ -130,14 +133,14 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
 
       {rangoOk && crudo !== null && (<>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px,1fr))", gap: 12, marginBottom: 14 }}>
-          <ui.StatCard label="Productos cerrados" value={num(M.total)} sub={M.sinHora ? `${num(M.sinHora)} más sin hora de cierre (no salen en el mapa)` : "con hora de cierre"} accent />
+          <ui.StatCard label="Productos cerrados" value={num(M.total)} sub={[`desde las ${horaLarga(DESDE_HORA)}`, M.tempranos ? `${num(M.tempranos)} antes de esa hora (no salen)` : "", M.sinHora ? `${num(M.sinHora)} sin hora de cierre (no salen)` : ""].filter(Boolean).join(" · ")} accent />
           <ui.StatCard label="Hora pico" value={M.pico === null ? "-" : horaLarga(M.pico)} sub={M.pico === null ? "" : `${num(M.porHora[M.pico])} productos (${pct(M.porHora[M.pico], M.total)})`} />
           <ui.StatCard label={`Antes de las ${horaLarga(lim)}`} value={M.total ? pct(M.antes, M.total) : "-"} sub={`${num(M.antes)} productos dentro del NDS`} />
           <ui.StatCard label={`Desde las ${horaLarga(lim)}`} value={M.total ? pct(M.total - M.antes, M.total) : "-"} sub={`${num(M.total - M.antes)} productos fuera del NDS`} />
         </div>
 
         {M.filas.length === 0 ? (!error && (
-          <div style={{ padding: 24, textAlign: "center", color: "var(--text-faint)" }}>No hay cierres con hora para estas fechas y estos filtros. Los cierres entran al cargar el reporte de Extreme en Carga → Cargar reporte Extreme.</div>
+          <div style={{ padding: 24, textAlign: "center", color: "var(--text-faint)" }}>No hay cierres desde las {horaLarga(DESDE_HORA)} para estas fechas y estos filtros. Los cierres entran al cargar el reporte de Extreme en Carga → Cargar reporte Extreme.</div>
         )) : (<>
           <div style={{ overflow: "auto", maxHeight: 620 }}>
             <table className="amg-cph-mapa" style={{ borderCollapse: "separate", borderSpacing: 2, fontSize: 12, width: "100%" }}>
@@ -180,7 +183,7 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 2, height: 16, background: "#c2410c", display: "block" }} />Límite del NDS: {horaLarga(lim)}</span>
           </div>
         </>)}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.5 }}>La hora es la <b>hora fin de trabajo</b> del reporte de Extreme, y la fecha, el día de ese cierre. Se cuenta por producto (un servicio con 3 productos suma 3) y solo el personal de Biver (el relacionado en Personal). {enPct ? "Cada casilla es el porcentaje de los cierres de esa fila que se hizo en esa hora (cada fila suma 100%), y la fila Total, el de todos los cierres." : "Cada casilla es la cantidad de productos cerrados en esa hora."} La columna de 3 pm va de 3:00 a 3:59 p. m.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.5 }}>Se muestran los cierres <b>de las {horaLarga(DESDE_HORA)} en adelante</b>. La hora es la <b>hora fin de trabajo</b> del reporte de Extreme, y la fecha, el día de ese cierre. Se cuenta por producto (un servicio con 3 productos suma 3) y solo el personal de Biver (el relacionado en Personal). {enPct ? "Cada casilla es el porcentaje de los cierres de esa fila que se hizo en esa hora (cada fila suma 100%), y la fila Total, el de todos los cierres." : "Cada casilla es la cantidad de productos cerrados en esa hora."} La columna de 3 pm va de 3:00 a 3:59 p. m.</div>
       </>)}
     </div>
   );
