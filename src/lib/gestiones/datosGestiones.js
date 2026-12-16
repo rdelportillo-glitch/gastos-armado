@@ -17,7 +17,7 @@ export async function cargarGestiones({ desde, hasta }) {
   const [llamadasTv, auditorias, auditoriasTv] = await Promise.all([
     leer("tv_calls", "id,servicio,called_at,gestor_id,resultado,decision", "called_at", desde, hasta),
     leer("cancel_audits", "id,servicio,created_at,created_by,created_by_name,resultado,causal", "created_at", desde, hasta),
-    leer("tv_auditorias", "id,servicio,auditado_at,auditado_por,auditado_por_nombre,resultado", "auditado_at", desde, hasta),
+    leer("tv_auditoria_llamadas", "id,servicio,created_at,created_by,created_by_name,resultado", "created_at", desde, hasta),
   ]);
   return { llamadasTv, auditorias, auditoriasTv };
 }

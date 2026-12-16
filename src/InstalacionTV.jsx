@@ -1102,6 +1102,18 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
   const [justificacion, setJustificacion] = useState((a && a.validacion_comentario) || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Historial de llamadas (sql/105). Una auditoría que ya tiene resultado se puede reabrir para volver a llamar o solo para corregir datos:
+  // por defecto cuenta como llamada nueva si la anterior fue "No contesta". El id se fija al abrir, así un reintento de guardado no la cuenta dos veces.
+  const yaLlamada = !!(a && a.resultado);
+  const [llamadaNueva, setLlamadaNueva] = useState(!yaLlamada || a.resultado === "No contesta");
+  const [llamadaId] = useState(() => crypto.randomUUID());
+  const [historial, setHistorial] = useState([]);
+  useEffect(() => {
+    if (!a || !a.id) return undefined;
+    let vivo = true;
+    T.cargarLlamadasAuditoriaTv(a.id).then((l) => { if (vivo) setHistorial(l); }).catch(() => { /* sin historial la auditoría funciona igual */ });
+    return () => { vivo = false; };
+  }, [a && a.id]);
   const telefonos = [...new Set((String(o.telefonos || "").match(/\d{7,}/g) || []))];
   // Si se cambia el valor (o se quita el descuento) la validación hecha sobre el valor anterior ya no vale: la base de datos también la borra.
   useEffect(() => {
@@ -1129,7 +1141,7 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
     setBusy(true);
     // La validación solo se envía si hay algo que guardar o que borrar (así la auditoría se guarda aunque el SQL 103 aún no esté).
     const conValidacion = validacion || (a && a.validacion_tecnico) ? { decision: validacion, comentario: justificacion } : undefined;
-    try { await T.guardarAuditoriaTv({ offer: o, auditId: a && a.id, tecnico: { id: tecnicoId, name: tecnico }, resultado, aplicaDescuento: descuento === "si", valor, comentarios: G.unirMotivo(noTomo ? motivo : "", comentarios), validacion: conValidacion }); await onSaved(); }
+    try { await T.guardarAuditoriaTv({ offer: o, auditId: a && a.id, tecnico: { id: tecnicoId, name: tecnico }, resultado, aplicaDescuento: descuento === "si", valor, comentarios: G.unirMotivo(noTomo ? motivo : "", comentarios), validacion: conValidacion, llamadaId: resultado && llamadaNueva ? llamadaId : undefined }); await onSaved(); }
     catch (e) { setError(e.message); setBusy(false); }
   };
   return (
@@ -1154,6 +1166,12 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
       {canEdit && !realizada && <GuionLlamada ramas={G.RAMAS} tono="Es una llamada para saber cómo le fue: no diga que es una auditoría, no acuse al técnico ni mencione descuentos." saludo={G.saludo({ cliente: o.cliente, agente: session && session.name, fecha: o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "" })} resultado={resultado} onResultado={setResultado} inicial={!a || a.resultado === "No contesta"} />}
       <label className="amg-label">Resultado de la llamada al cliente{deMonitoreo ? "" : " *"}</label>
       <select className="amg-select" value={resultado} disabled={!canEdit} onChange={(e) => setResultado(e.target.value)} style={{ marginBottom: 10 }}><option value="">Seleccionar...</option>{(resultado && !resultados.includes(resultado) ? [resultado, ...resultados] : resultados).map((r) => <option key={r}>{r}</option>)}</select>
+      {canEdit && yaLlamada && (
+        <label className="amg-aud-llamada-nueva" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 13, marginBottom: 12 }}>
+          <input type="checkbox" style={{ marginTop: 3 }} checked={llamadaNueva} onChange={(e) => setLlamadaNueva(e.target.checked)} />
+          <span>Esta es una llamada nueva al cliente<span style={{ display: "block", fontSize: 11.5, color: "var(--text-faint)" }}>{llamadaNueva ? "Se suma al historial y al reporte de llamadas. Desmárcala si solo vas a corregir datos." : "Solo se corrigen los datos de la auditoría: no suma como llamada."}</span></span>
+        </label>
+      )}
       {noTomo && (
         <div style={{ marginBottom: 10 }}>
           <label className="amg-label">¿Por qué no la tomó con nosotros? (motivo que da el cliente)</label>
@@ -1197,6 +1215,12 @@ export function AuditoriaTvModal({ cfg, session, offer: o, auditoria: a, tecnico
       <label className="amg-label">Comentarios</label>
       <textarea className="amg-textarea" rows={3} value={comentarios} disabled={!canEdit} onChange={(e) => setComentarios(e.target.value)} placeholder="Lo que dijo el cliente, quién atendió la llamada..." />
       {a && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Última auditoría: {a.auditado_por_nombre || "-"} · {fmtHora(a.auditado_at)}</div>}
+      {historial.length > 0 && (
+        <div className="amg-aud-historial" style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: 8, lineHeight: 1.6 }}>
+          <b>Llamadas registradas ({historial.length})</b>
+          {historial.map((h) => <div key={h.id}>{fmtHora(h.created_at)} · {h.created_by_name || "-"} · <b>{h.resultado}</b>{h.comentarios ? ` — ${h.comentarios}` : ""}</div>)}
+        </div>
+      )}
       {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
     </ui.Modal>
   );

@@ -30,8 +30,7 @@ export function unificar({ llamadasTv = [], auditorias = [], auditoriasTv = [], 
   };
   llamadasTv.forEach((c) => poner("tv", c.id, c.called_at, nombres[c.gestor_id], c.servicio, c.decision ? `${c.resultado} → ${c.decision}` : c.resultado, c.resultado === "Contactado"));
   auditorias.forEach((a) => poner(POR_CAUSAL[a.causal] || "cancela", a.id, a.created_at, nombres[a.created_by] || a.created_by_name, a.servicio, a.resultado, a.resultado !== "No contesta"));
-  // Sin resultado = descuento copiado de un monitoreo: nadie llamó desde esta auditoría.
-  auditoriasTv.filter((a) => a.resultado).forEach((a) => poner("audTv", a.id, a.auditado_at, nombres[a.auditado_por] || a.auditado_por_nombre, a.servicio, a.resultado, a.resultado !== "No contesta"));
+  auditoriasTv.forEach((a) => poner("audTv", a.id, a.created_at, nombres[a.created_by] || a.created_by_name, a.servicio, a.resultado, a.resultado !== "No contesta"));
   return out;
 }
 

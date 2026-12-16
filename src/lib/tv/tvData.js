@@ -364,9 +364,11 @@ export async function cargarTodasAuditoriasTv() {
   return out;
 }
 // auditId: una auditoría que ya existe se corrige por su id (las de monitoreo pueden no tener oferta). tecnico: { id, name } de la instalación.
+// llamadaId (sql/105): id nuevo cuando lo que se guarda es una llamada al cliente; la base de datos la anota en el historial. Sin id (corregir datos, validar con el técnico) no cuenta como llamada.
 // validacion (sql/103): { decision: "Aplica" | "No aplica" | "", comentario } = lo hablado con el técnico. Si no se envía, no se toca (así la auditoría se guarda aunque el SQL aún no esté).
-export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, aplicaDescuento, valor, comentarios, validacion }) {
+export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, aplicaDescuento, valor, comentarios, validacion, llamadaId }) {
   const datos = { resultado: resultado || null, aplica_descuento: !!aplicaDescuento, valor: aplicaDescuento ? Number(valor) : null, comentarios: String(comentarios || "").trim() || null };
+  if (llamadaId) datos.ultima_llamada_id = llamadaId;
   if (validacion) {
     const ok = aplicaDescuento && (validacion.decision === "Aplica" || validacion.decision === "No aplica");
     datos.validacion_tecnico = ok ? validacion.decision : null;
@@ -376,6 +378,13 @@ export async function guardarAuditoriaTv({ offer, auditId, tecnico, resultado, a
     ? await supabase.from("tv_auditorias").update(datos).eq("id", auditId)
     : await supabase.from("tv_auditorias").upsert({ ...datos, offer_id: offer.id, servicio: String(offer.servicio), tecnico_id: (tecnico && tecnico.id) || null, tecnico_nombre: (tecnico && tecnico.name) || null, fecha_servicio: offer.fecha_prog || null }, { onConflict: "offer_id" });
   if (error) throw new Error(error.message);
+}
+
+// Llamadas hechas en una auditoría, de la más antigua a la más reciente (sql/105).
+export async function cargarLlamadasAuditoriaTv(auditoriaId) {
+  const { data, error } = await supabase.from("tv_auditoria_llamadas").select("id,resultado,comentarios,created_by_name,created_at").eq("auditoria_id", auditoriaId).order("created_at").range(0, 199);
+  if (error) throw new Error(error.message);
+  return data || [];
 }
 
 export async function actualizarOferta(id, patch) {

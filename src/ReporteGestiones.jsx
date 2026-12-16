@@ -9,7 +9,7 @@ import * as R from "./lib/gestiones/reporteGestiones";
 /* ============================================================================
    LLAMADAS Y GESTIONES (Reportes → Operación del día)
    Cuántas llamadas se hicieron por día, por proceso y por usuario: Instalación de TV (tv_calls), Monitoreos → Auditorías por causal (cancel_audits)
-   y Auditoría a la gestión de TV (tv_auditorias, que guarda solo la última llamada de cada servicio).
+   y Auditoría a la gestión de TV (tv_auditoria_llamadas, sql/105; de antes del historial solo se conserva la última llamada de cada servicio).
 ============================================================================ */
 
 const num = (v) => (v || 0).toLocaleString("es-CO", { maximumFractionDigits: 1 });
@@ -130,7 +130,7 @@ export default function ReporteGestiones({ db, ui }) {
               {!f.proceso && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td className="amg-mono" style={th}>{num(res.total)}</td><td className="amg-mono" style={th}>{num(res.contestaron)}</td><td className="amg-mono" style={th}>{num(res.noContestaron)}</td><td className="amg-mono" style={th}>{pct(res.tasa)}</td><td className="amg-mono" style={th}>{num(res.servicios)}</td><td style={{ fontSize: 12 }}><Delta v={variacion(res.total, resAnt.total)} /></td></tr>}
             </tbody>
           </table>
-          {(!f.proceso || f.proceso === "audTv") && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>La auditoría a gestión de TV guarda solo la última llamada de cada servicio: cuenta una vez por servicio, en el día y con el usuario de esa última llamada.</div>}
+          {(!f.proceso || f.proceso === "audTv") && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>En la auditoría a gestión de TV se cuenta cada llamada desde que se activó el historial (diciembre de 2026). De antes solo se conserva la última llamada de cada servicio.</div>}
         </div>
 
         <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>
