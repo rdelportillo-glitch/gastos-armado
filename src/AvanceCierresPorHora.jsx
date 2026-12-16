@@ -22,6 +22,7 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
   const [from, setFrom] = useState(C.sumarDias(hoy, -6));
   const [to, setTo] = useState(hoy);
   const [por, setPor] = useState("tecnico");
+  const [modo, setModo] = useState("cantidad"); // "cantidad": productos · "porcentaje": parte de los cierres de cada fila que cae en esa hora
   const [f, setF] = useState({ dept: "", coord: "", tec: "", est: "" });
   const [crudo, setCrudo] = useState(null);
   const [error, setError] = useState("");
@@ -71,18 +72,23 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
     const con = porHora.map((n, h) => (n ? h : -1)).filter((h) => h >= 0);
     const horas = con.length ? Array.from({ length: con[con.length - 1] - con[0] + 1 }, (_, i) => con[0] + i) : [];
     const max = filas.reduce((x, g) => Math.max(x, ...g.horas), 0);
+    const maxParte = filas.reduce((x, g) => Math.max(x, ...g.horas.map((n) => n / g.total)), 0);
     const pico = con.reduce((x, h) => (x === null || porHora[h] > porHora[x] ? h : x), null);
-    return { filas, horas, max, pico, porHora, total: conHora.length, antes: conHora.filter((r) => C.estaDentro(r, C.HORA_LIMITE)).length, sinHora: rows.length - conHora.length };
+    return { filas, horas, max, maxParte, pico, porHora, total: conHora.length, antes: conHora.filter((r) => C.estaDentro(r, C.HORA_LIMITE)).length, sinHora: rows.length - conHora.length };
   }, [rows, por]);
 
+  const enPct = modo === "porcentaje";
+  // En la casilla el porcentaje va sin decimales para que quepa; el exacto está al pasar el cursor y en el CSV.
+  const enCasilla = (n, total) => { if (!n) return ""; if (!enPct) return num(n); const p = Math.round((n / total) * 100); return p ? `${p}%` : "<1%"; };
+  const enCsv = (n, total) => (enPct ? pct(n, total) : n);
   const nombre = (k) => (por === "dia" ? ui.fmtDate(k) : k);
   const titulo = FILAS.find((x) => x[0] === por)[1];
   const lim = C.HORA_LIMITE;
   const setFiltro = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "dept" ? { coord: "", tec: "" } : {}), ...(k === "coord" ? { tec: "" } : {}) }));
   const presets = [["Hoy", hoy, hoy], ["Ayer", C.sumarDias(hoy, -1), C.sumarDias(hoy, -1)], ["7 días", C.sumarDias(hoy, -6), hoy], ["30 días", C.sumarDias(hoy, -29), hoy], ["Este mes", `${hoy.slice(0, 7)}-01`, hoy]];
-  const exportar = () => ui.downloadCSV("cierres_por_hora.csv",
+  const exportar = () => ui.downloadCSV(enPct ? "cierres_por_hora_porcentaje.csv" : "cierres_por_hora.csv",
     [titulo, ...M.horas.map(horaLarga), "Total", `% antes de las ${horaLarga(lim)}`],
-    [...M.filas.map((g) => [nombre(g.key), ...M.horas.map((h) => g.horas[h]), g.total, pct(g.antes, g.total)]), ["TOTAL", ...M.horas.map((h) => M.porHora[h]), M.total, pct(M.antes, M.total)]]);
+    [...M.filas.map((g) => [nombre(g.key), ...M.horas.map((h) => enCsv(g.horas[h], g.total)), g.total, pct(g.antes, g.total)]), ["TOTAL", ...M.horas.map((h) => enCsv(M.porHora[h], M.total)), M.total, pct(M.antes, M.total)]]);
 
   const corte = (h) => (h === lim ? { borderLeft: "2px solid #c2410c" } : null);
   const fija = { position: "sticky", left: 0, zIndex: 1, background: "var(--panel)", textAlign: "left", minWidth: 190, maxWidth: 260 };
@@ -98,6 +104,9 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
         <button type="button" className="amg-btn" style={{ marginLeft: "auto" }} disabled={!M.filas.length} onClick={exportar}><Download size={14} /> Exportar CSV</button>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 12 }}>
+        <div role="group" aria-label="Mostrar en" style={{ display: "inline-flex", gap: 4 }}>
+          {[["cantidad", "Cantidades"], ["porcentaje", "Porcentaje"]].map(([k, t]) => <button key={k} type="button" className={`amg-btn amg-cph-modo ${modo === k ? "primary" : ""}`} aria-pressed={modo === k} onClick={() => setModo(k)}>{t}</button>)}
+        </div>
         <select className="amg-select amg-cph-por" style={{ width: 210 }} value={por} onChange={(e) => setPor(e.target.value)}>
           {FILAS.map(([k, t]) => <option key={k} value={k}>Ver por {t.toLowerCase()}</option>)}
         </select>
@@ -145,9 +154,9 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
                   <tr key={g.key}>
                     <th scope="row" style={{ ...fija, fontWeight: 500, padding: "0 6px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={nombre(g.key)}>{nombre(g.key)}</th>
                     {M.horas.map((h) => {
-                      const n = g.horas[h], p = n ? paso(n, M.max) : -1;
+                      const n = g.horas[h], p = !n ? -1 : enPct ? paso(n / g.total, M.maxParte) : paso(n, M.max);
                       return <td key={h} data-hora={h} data-n={n} title={`${nombre(g.key)} · ${horaLarga(h)}: ${num(n)} ${n === 1 ? "producto" : "productos"} (${pct(n, g.total)} de sus cierres)`}
-                        style={{ height: 28, textAlign: "center", borderRadius: 4, fontVariantNumeric: "tabular-nums", background: n ? ESCALA[p] : "var(--panel-2)", color: p >= 3 ? "#fff" : "#0b1c38", ...corte(h) }}>{n ? num(n) : ""}</td>;
+                        style={{ height: 28, textAlign: "center", borderRadius: 4, fontVariantNumeric: "tabular-nums", background: n ? ESCALA[p] : "var(--panel-2)", color: p >= 3 ? "#fff" : "#0b1c38", ...corte(h) }}>{enCasilla(n, g.total)}</td>;
                     })}
                     <td className="amg-mono" style={{ ...der, paddingLeft: 8, fontWeight: 700 }}>{num(g.total)}</td>
                     <td className="amg-mono" style={{ ...der, paddingLeft: 8 }}>{pct(g.antes, g.total)}</td>
@@ -157,7 +166,7 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
               <tfoot>
                 <tr>
                   <th scope="row" style={{ ...fija, fontWeight: 700 }}>Total</th>
-                  {M.horas.map((h) => <td key={h} style={{ textAlign: "center", fontWeight: 700, paddingTop: 4, ...corte(h) }}>{M.porHora[h] ? num(M.porHora[h]) : ""}</td>)}
+                  {M.horas.map((h) => <td key={h} style={{ textAlign: "center", fontWeight: 700, paddingTop: 4, ...corte(h) }}>{enCasilla(M.porHora[h], M.total)}</td>)}
                   <td className="amg-mono" style={{ ...der, paddingLeft: 8, fontWeight: 700 }}>{num(M.total)}</td>
                   <td className="amg-mono" style={{ ...der, paddingLeft: 8, fontWeight: 700 }}>{pct(M.antes, M.total)}</td>
                 </tr>
@@ -165,13 +174,13 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
             </table>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", marginTop: 12, fontSize: 11.5, color: "var(--text-dim)" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Menos cierres
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{enPct ? "Menor porcentaje" : "Menos cierres"}
               <span style={{ display: "inline-flex", gap: 2 }}>{ESCALA.map((c) => <Fragment key={c}><i style={{ width: 20, height: 12, borderRadius: 3, background: c, display: "block" }} /></Fragment>)}</span>
-              Más cierres</span>
+              {enPct ? "Mayor porcentaje" : "Más cierres"}</span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 2, height: 16, background: "#c2410c", display: "block" }} />Límite del NDS: {horaLarga(lim)}</span>
           </div>
         </>)}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.5 }}>La hora es la <b>hora fin de trabajo</b> del reporte de Extreme, y la fecha, el día de ese cierre. Se cuenta por producto (un servicio con 3 productos suma 3) y solo el personal de Biver (el relacionado en Personal). Cada casilla es la cantidad de productos cerrados en esa hora: la de 3 pm va de 3:00 a 3:59 p. m.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.5 }}>La hora es la <b>hora fin de trabajo</b> del reporte de Extreme, y la fecha, el día de ese cierre. Se cuenta por producto (un servicio con 3 productos suma 3) y solo el personal de Biver (el relacionado en Personal). {enPct ? "Cada casilla es el porcentaje de los cierres de esa fila que se hizo en esa hora (cada fila suma 100%), y la fila Total, el de todos los cierres." : "Cada casilla es la cantidad de productos cerrados en esa hora."} La columna de 3 pm va de 3:00 a 3:59 p. m.</div>
       </>)}
     </div>
   );
