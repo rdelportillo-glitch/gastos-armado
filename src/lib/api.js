@@ -241,9 +241,19 @@ async function insertNewAuditRows(prevArr, nextArr, toRow) {
   const prevIds = new Set((prevArr || []).map((x) => x.id));
   const added = (nextArr || []).filter((x) => !prevIds.has(x.id));
   if (added.length === 0) return;
-  const { error } = await supabase.from("audit_log").insert(added.map(toRow));
-  if (error) throw error;
+  const rows = added.map(toRow);
+  const { error } = await supabase.from("audit_log").insert(rows);
+  if (!error) return;
+  if (!yaRegistrada(error)) throw error;
+  // Una o varias entradas ya están guardadas: entraron en un intento anterior cuya respuesta se perdió (persist reintenta el guardado completo).
+  // Un insert es todo o nada, así que se envían de a una para que no se quede sin guardar ninguna de las que faltan.
+  for (const row of rows) {
+    const r = await supabase.from("audit_log").insert([row]);
+    if (r.error && !yaRegistrada(r.error)) throw r.error;
+  }
 }
+// El id de cada entrada es un UUID que pone la app: si choca con la llave primaria es esa misma entrada, ya guardada.
+const yaRegistrada = (error) => error.code === "23505" && /audit_log_pkey/.test(error.message || "");
 
 // profiles no tiene política de RLS para INSERT (los perfiles nuevos solo se
 // crean vía la Edge Function create-user + el trigger de Supabase), así que
