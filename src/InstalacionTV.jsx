@@ -308,7 +308,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
 
 // Completa el valor a cobrar de una oferta que quedó sin él (pulgadas o valor), sin registrar una llamada nueva.
 function ValorModal({ offer, zona, departamento, cfg: cfgBase, ui, onClose, onSaved }) {
-  const est = useEstrato(zona, offer, departamento);
+  const est = useEstrato(zona, offer, departamento, cfgBase);
   const cfg = T.cfgEstrato(cfgBase, est.estrato);
   const defs = T.accionesDisponibles(cfg, offer);
   const [tvs, setTvs] = useState(() => T.tvsDeOferta(offer));
@@ -348,7 +348,7 @@ function ValorModal({ offer, zona, departamento, cfg: cfgBase, ui, onClose, onSa
 /* ------------------------------ Llamada guiada ------------------------------ */
 
 export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
-  const est = useEstrato(cand.zona, offer, cand.departamento);
+  const est = useEstrato(cand.zona, offer, cand.departamento, cfgBase);
   const cfg = T.cfgEstrato(cfgBase, est.estrato); // tarifas del estrato del barrio: precio, guion y lo que se guarda
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
     valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "", pagaria: "", pagariaOtra: "" };
@@ -2085,7 +2085,30 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
             <thead><tr><th>Estrato del barrio</th><th>Hasta {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th><th>Más de {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th></tr></thead>
             <tbody>{[1, 2, 3, 4, 5, 6].map((e) => <tr key={e}><td>{e}{e === 3 ? " (base, y sin estrato)" : ""}</td>{repartoDeEstrato(e).map((r) => [<td key={`c${r.cobra}`} className="amg-mono"><b>{T.fmtCOP(r.cobra)}</b></td>, <td key={`b${r.cobra}`} className="amg-mono">{T.fmtCOP(r.biver)}</td>, <td key={`t${r.cobra}`} className="amg-mono">{T.fmtCOP(r.tecnico)}</td>])}</tr>)}</tbody>
           </table>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Cada estrato suma o resta un 10 % a la tarifa del estrato 3. El técnico gana lo mismo en todos: la diferencia de precio es de Biver. En <b>Cundinamarca</b> no se aplica: se cobra la tarifa base a todos. El estrato de cada barrio se cambia en Maestros → Barrios y zonas equivalentes.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Cada estrato suma o resta un 10 % a la tarifa del estrato 3. El técnico gana lo mismo en todos: la diferencia de precio es de Biver. El estrato de cada barrio se cambia en Maestros → Barrios y zonas equivalentes.</div>
+        </div>
+        <div className="amg-tv-por-depto" style={{ marginTop: 16 }}>
+          <label className="amg-label">Dónde se sube y dónde se baja</label>
+          <div style={{ overflowX: "auto" }}>
+            <table className="amg-table" style={{ fontSize: 12.5 }}>
+              <thead><tr><th>Departamento</th><th>Bajar a estratos 1 y 2</th><th>Subir a estratos 4 a 6</th>{[1, 2, 3, 4, 5, 6].map((e) => <th key={e}>E{e}</th>)}</tr></thead>
+              <tbody>{[...new Set([...Object.keys(T.DEPTOS_TV), ...Object.keys(f.tarifaDeptos || {})])].map((k) => {
+                const r = T.reglaDepto(f, k);
+                const poner = (cambio) => upd({ tarifaDeptos: { ...f.tarifaDeptos, [k]: { ...r, ...cambio } } });
+                return (
+                  <tr key={k} data-depto={k}>
+                    <td>{T.DEPTOS_TV[k] || k}</td>
+                    <td style={{ textAlign: "center" }}><input type="checkbox" disabled={!isAdmin} checked={r.baja} onChange={(e) => poner({ baja: e.target.checked })} /></td>
+                    <td><select className="amg-select" style={{ minWidth: 128 }} disabled={!isAdmin} value={r.tope} onChange={(e) => poner({ tope: Number(e.target.value) })}>
+                      <option value={0}>No subir</option><option value={1}>Hasta +10 %</option><option value={2}>Hasta +20 %</option><option value={3}>Hasta +30 %</option>
+                    </select></td>
+                    {[1, 2, 3, 4, 5, 6].map((e) => { const c = T.cfgEstrato(f, T.estratoQueSeCobra(r, e)); const d = c.valorMenor - f.valorMenor; return <td key={e} className="amg-mono" style={{ textAlign: "right", color: d > 0 ? "var(--blue, #2a6fdb)" : d < 0 ? "var(--green, #3f9d6e)" : undefined, fontWeight: d ? 600 : 400 }}>{Math.round(c.valorMenor / 1000)}</td>; })}
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>E1 a E6: lo que paga el cliente por un TV de hasta {f.umbralPulgadas}", en miles. El de más de {f.umbralPulgadas}" se mueve en el mismo porcentaje. El cambio aplica a las cotizaciones nuevas después de guardar; los precios ya acordados no se tocan.</div>
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13 }}><input type="checkbox" disabled={!isAdmin} checked={!!f.sumarIndeciso} onChange={(e) => upd({ sumarIndeciso: e.target.checked })} /> Sumar los minutos base también a los clientes indecisos (el técnico llega preparado para instalar)</label>
       </div>

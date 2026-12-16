@@ -18,6 +18,9 @@ const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").re
 // Valores de la "Propuesta Instalación TV Biver". El administrador los ajusta en la pestaña Configuración.
 export const TV_CONFIG_DEFAULT = {
   umbralPulgadas: 55, valorMenor: 100000, valorMayor: 140000,
+  // Tarifa por estrato en cada departamento: "baja" = se les baja a los estratos 1 y 2; "tope" = hasta cuántos pasos de 10 % se les sube a los 4 a 6.
+  // El departamento que no está aquí cobra la tarifa base a todos.
+  tarifaDeptos: { ATLANTICO: { baja: true, tope: 3 }, ANTIOQUIA: { baja: true, tope: 1 }, BOLIVAR: { baja: false, tope: 3 } },
   minutosBase: 30, sumarIndeciso: true,
   // Adicionales que el gestor puede ofrecer; el administrador agrega más en Configuración.
   acciones: [
@@ -99,8 +102,18 @@ export function cfgEstrato(cfg, estrato) {
   return estrato ? { ...cfg, valorMenor: valorEnEstrato(cfg.valorMenor, estrato), valorMayor: valorEnEstrato(cfg.valorMayor, estrato) } : cfg;
 }
 
-// Departamentos donde no se aplica la tarifa por estrato: se cobra la base a todos.
-export const sinTarifaPorEstrato = (departamento) => /^(CUNDINAMARCA|CU|BOGOTA.*)$/.test(plain(departamento));
+// Departamentos donde opera la instalación de TV (para configurarles la tarifa en Maestros).
+export const DEPTOS_TV = { ANTIOQUIA: "Antioquia", ATLANTICO: "Atlántico", BOLIVAR: "Bolívar", CORDOBA: "Córdoba", CUNDINAMARCA: "Cundinamarca", MAGDALENA: "Magdalena", SANTANDER: "Santander", SUCRE: "Sucre" };
+export function reglaDepto(cfg, departamento) {
+  const r = (cfg.tarifaDeptos || {})[plain(departamento)] || {};
+  return { baja: !!r.baja, tope: Math.min(3, Math.max(0, Math.trunc(Number(r.tope) || 0))) };
+}
+// Con qué estrato se le cobra a un cliente cuyo barrio es de `estrato`, según la regla de su departamento. null = tarifa base.
+export function estratoQueSeCobra(regla, estrato) {
+  if (!estrato || estrato === 3) return estrato || null;
+  const e = estrato < 3 ? (regla.baja ? estrato : 3) : Math.min(estrato, 3 + regla.tope);
+  return e === 3 ? null : e;
+}
 
 // Estrato de una zona equivalente (Maestros → Barrios y zonas equivalentes); null si no lo tiene.
 export async function estratoDeZona(zona) {
