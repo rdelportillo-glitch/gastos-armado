@@ -56,7 +56,8 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
     })();
     const deCancel = (async () => {
       try {
-        const [filas, auditorias] = await Promise.all([A.cargarCancelados({ from: desde, to: hoy }), A.cargarAuditorias({ from: desde })]);
+        const seAudita = A.causalesAuditables(datos.current.causales).includes(A.CAUSAL_CANCELA); // se puede desmarcar en Maestros → Causales
+        const [filas, auditorias] = await Promise.all([seAudita ? A.cargarCancelados({ from: desde, to: hoy }) : Promise.resolve([]), A.cargarAuditorias({ from: desde })]);
         const servicios = [...new Set(filas.map((f) => String(f.servicio)))];
         const clientes = servicios.length ? await A.datosDeClientes(servicios, datos.current.services) : new Map();
         if (vigente()) setCancel({ filas, auditorias, clientes, error: "" });

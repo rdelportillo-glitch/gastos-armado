@@ -37,10 +37,11 @@ export function useAlertasAuditoria(session) {
   return { activo, alertas, sinLeer: alertas.filter((x) => !x.leida), marcarLeidas, nueva, cerrarNueva: () => setNueva(null), recargar: cargar };
 }
 
-const tituloDe = (a) => (a.resultado === A.NOVEDAD_NO ? `EL CLIENTE NO CONFIRMA LA NOVEDAD (${a.causal})` : "EL CLIENTE NO CANCELÓ");
+const tituloDe = (a) => (a.resultado === A.NOVEDAD_NO ? `EL CLIENTE NO CONFIRMA LA NOVEDAD (${a.causal})` : a.resultado === A.CAUSAL_NO ? `EL CLIENTE NO CONFIRMA LA CAUSAL (${a.causal})` : "EL CLIENTE NO CANCELÓ");
 function resumen(lista) {
-  const cancela = lista.filter((a) => a.resultado !== A.NOVEDAD_NO).length, novedad = lista.length - cancela;
-  return [cancela && `${cancela} ${cancela === 1 ? "cancelación que hizo" : "cancelaciones que hizo"} el técnico, no el cliente`, novedad && `${novedad} ${novedad === 1 ? "novedad que el cliente no confirma" : "novedades que el cliente no confirma"}`].filter(Boolean).join(" · ");
+  const cuantas = (r) => lista.filter((a) => a.resultado === r).length;
+  const novedad = cuantas(A.NOVEDAD_NO), causal = cuantas(A.CAUSAL_NO), cancela = lista.length - novedad - causal;
+  return [cancela && `${cancela} ${cancela === 1 ? "cancelación que hizo" : "cancelaciones que hizo"} el técnico, no el cliente`, novedad && `${novedad} ${novedad === 1 ? "novedad que el cliente no confirma" : "novedades que el cliente no confirma"}`, causal && `${causal} ${causal === 1 ? "causal que el cliente no confirma" : "causales que el cliente no confirma"}`].filter(Boolean).join(" · ");
 }
 
 function Detalle({ a, ui }) {
@@ -75,7 +76,7 @@ export function CampanaAuditoria({ al, ui, onIr }) {
             {n > 0 && <button className="amg-btn ghost" style={{ marginLeft: "auto", fontSize: 11.5, padding: "2px 8px" }} onClick={() => al.marcarLeidas(al.sinLeer.map((x) => x.id))}>Marcar todo leído</button>}
             <X size={16} style={{ cursor: "pointer", marginLeft: n ? 0 : "auto" }} onClick={() => setAbierto(false)} />
           </div>
-          {al.alertas.length === 0 && <div style={{ padding: 16, fontSize: 12.5, color: "var(--text-faint)" }}>Sin alertas. Aquí llegan las auditorías en las que el cliente dice que no canceló (fue el técnico) o no confirma la novedad que reportó el técnico.</div>}
+          {al.alertas.length === 0 && <div style={{ padding: 16, fontSize: 12.5, color: "var(--text-faint)" }}>Sin alertas. Aquí llegan las auditorías en las que el cliente dice que no canceló (fue el técnico) o no confirma la novedad o la causal que reportó el técnico.</div>}
           {al.alertas.map((a) => (
             <div key={a.id} style={{ padding: "9px 12px", borderBottom: "1px solid var(--border)", background: a.leida ? "transparent" : FONDO, opacity: a.leida ? 0.7 : 1 }}>
               <Detalle a={a} ui={ui} />

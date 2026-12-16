@@ -74,8 +74,11 @@ export default function ReporteGestiones({ db, ui }) {
   const lista = useMemo(() => (rangoOk ? R.filtrar(todas, f) : []), [todas, f]);
   const anterior = useMemo(() => (rangoOk ? R.filtrar(todas, { ...f, ...previo }) : []), [todas, f]);
   const res = R.resumen(lista), resAnt = R.resumen(anterior);
-  const procesos = R.porProceso(lista), procesosAnt = R.porProceso(anterior);
-  const visibles = f.proceso ? R.PROCESOS.filter((p) => p.key === f.proceso) : R.PROCESOS;
+  const conOtras = todas.some((g) => g.proceso === "otras");
+  const seMuestra = (p) => !p.opcional || conOtras;
+  const PROCS = R.PROCESOS.filter(seMuestra);
+  const procesos = R.porProceso(lista).filter(seMuestra), procesosAnt = R.porProceso(anterior).filter(seMuestra);
+  const visibles = f.proceso ? PROCS.filter((p) => p.key === f.proceso) : PROCS;
   const usuarios = R.porUsuario(lista);
   const usuariosAnt = new Map(R.porUsuario(anterior).map((u) => [u.usuario, u.total]));
   const dias = R.porDia(lista);
@@ -94,7 +97,7 @@ export default function ReporteGestiones({ db, ui }) {
     const XL = await import("xlsx");
     const libro = XL.utils.book_new();
     const add = (nombre, filas, anchos) => { const h = XL.utils.aoa_to_sheet(filas); h["!cols"] = anchos.map((wch) => ({ wch })); XL.utils.book_append_sheet(libro, h, nombre); };
-    const cab = R.PROCESOS.map((p) => p.nombre), val = (x) => R.PROCESOS.map((p) => x[p.key]);
+    const cab = PROCS.map((p) => p.nombre), val = (x) => PROCS.map((p) => x[p.key]);
     add("Por proceso", [["Proceso", "Gestiones", "Contestaron", "No contestaron", "% contactabilidad", "Servicios", "Período anterior"],
       ...procesos.map((p, i) => [p.nombre, p.total, p.contestaron, p.noContestaron, p.tasa === null ? "" : p.tasa, p.servicios, procesosAnt[i].total]),
       ["TOTAL", res.total, res.contestaron, res.noContestaron, res.tasa === null ? "" : res.tasa, res.servicios, resAnt.total]], [34, 12, 12, 15, 17, 10, 16]);
@@ -125,7 +128,7 @@ export default function ReporteGestiones({ db, ui }) {
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input amg-ges-hasta" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         {presets.map(([n, r]) => <button key={n} type="button" className="amg-btn ghost amg-ges-preset" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setF({ ...f, ...r })}>{n}</button>)}
         <select className="amg-select amg-ges-proceso" style={{ width: 260 }} value={f.proceso} onChange={(e) => setF({ ...f, proceso: e.target.value })}>
-          <option value="">Todos los procesos</option>{R.PROCESOS.map((p) => <option key={p.key} value={p.key}>{p.nombre}</option>)}
+          <option value="">Todos los procesos</option>{PROCS.map((p) => <option key={p.key} value={p.key}>{p.nombre}</option>)}
         </select>
         <select className="amg-select amg-ges-usuario" style={{ width: 220 }} value={f.usuario} onChange={(e) => setF({ ...f, usuario: e.target.value })}>
           <option value="">Todos los usuarios</option>{opcionesUsuario.map((u) => <option key={u} value={u}>{u}</option>)}
