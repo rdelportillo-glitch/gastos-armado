@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { AlertTriangle, Check, Save, Download } from "lucide-react";
 import ExportMenu from "./ExportMenu";
@@ -145,7 +146,7 @@ export default function TableroVentas({ db, session, ui }) {
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>De dónde sale la venta y la ganancia</div>
-          <table className="amg-table amg-tab-lineas" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-tab-lineas" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Fuente</th><th style={th}>Unidades</th><th style={th}>Venta</th><th style={th}>Ganancia Biver</th><th style={th}>Margen</th><th style={th}>% de la ganancia</th><th>Ganancia vs período anterior</th></tr></thead>
             <tbody>
               {act.lineas.map((l, i) => (
@@ -158,7 +159,7 @@ export default function TableroVentas({ db, session, ui }) {
               ))}
               <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td></td><td className="amg-mono" style={th}>{fmtCOP(act.total.venta)}</td><td className="amg-mono" style={th}>{fmtCOP(act.total.ganancia)}</td><td className="amg-mono" style={th}>{pct(act.total.margen)}</td><td className="amg-mono" style={th}>100%</td><td style={{ fontSize: 12 }}><Delta v={X.variacion(act.total.ganancia, ant.total.ganancia)} sufijo="" /></td></tr>
             </tbody>
-          </table>
+          </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
             <b>Productos:</b> ganancia = venta − unidades × costo de producción (el costo incluye la comisión del técnico). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> el valor completo es venta y ganancia (no tienen costo).
           </div>
@@ -188,7 +189,7 @@ export default function TableroVentas({ db, session, ui }) {
               <button type="button" className="amg-btn primary amg-guardar-costos" disabled={!costoCambiado || guardando} onClick={guardar}><Save size={13} /> {guardando ? "Guardando..." : "Guardar costos"}</button>
             </span>}
           </div>
-          <table className="amg-table amg-tab-productos" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-tab-productos" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Producto</th><th style={th}>Unidades</th><th style={th}>Venta</th><th style={th}>Precio promedio</th><th style={th}>Costo por unidad</th><th style={th}>Costo total</th><th style={th}>Comisión técnicos</th><th style={th}>Ganancia</th><th style={th}>Margen</th><th>Unidades vs anterior</th></tr></thead>
             <tbody>
               {act.productos.map((p) => (
@@ -205,12 +206,12 @@ export default function TableroVentas({ db, session, ui }) {
               ))}
               {act.productos.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay ventas de productos en este período.</td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por técnico</div>
-          <table className="amg-table amg-tab-tecnicos" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-tab-tecnicos" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Técnico</th><th style={th}>Productos (uds)</th><th style={th}>Venta productos</th><th style={th}>TV instalados</th><th style={th}>Enviado a Biver (TV)</th><th style={th}>Descuentos</th><th style={th}>Venta total</th><th style={th}>Ganancia Biver</th></tr></thead>
             <tbody>
               {tecnicos.map((t) => (
@@ -219,7 +220,7 @@ export default function TableroVentas({ db, session, ui }) {
               ))}
               {tecnicos.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin movimientos en este período.</td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
         </div>
 
         <div className="amg-card amg-tab-proyeccion" style={{ padding: 14 }}>
@@ -228,7 +229,7 @@ export default function TableroVentas({ db, session, ui }) {
             Con precio de {fmtCOP(precioFF)} y costo de {fmtCOP(costoFF)} por unidad: ganancia de {fmtCOP(precioFF - costoFF)} por litro ({pct((precioFF - costoFF) / precioFF)}).
             {ff ? "" : " Todavía no hay ventas de Full Fresh en el período: se usa el precio de la proyección."} En la presentación comercial: $13.000 de venta y $6.364 de costo (ganancia $6.636, 51%).
           </div>
-          <table className="amg-table" style={{ fontSize: 12.5, marginBottom: 10 }}>
+          <TablaOrdenable className="amg-table" style={{ fontSize: 12.5, marginBottom: 10 }}>
             <thead><tr><th>Escenario</th><th style={th}>Facturación</th><th style={th}>Ganancia Biver</th><th>Avance con las ventas del período ({unidadesFF.toLocaleString("es-CO")} uds de Full Fresh)</th></tr></thead>
             <tbody>
               {proy.map((e) => (
@@ -243,7 +244,7 @@ export default function TableroVentas({ db, session, ui }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TablaOrdenable>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Valores estimados: los costos reales se validan durante el piloto. Ajusta el costo por unidad en la tabla de productos.</div>
         </div>
       </>)}

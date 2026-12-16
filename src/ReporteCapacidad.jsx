@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useMemo } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import TablaOrdenable from "./TablaOrdenable";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import { loadRegionInfo } from "./lib/asignacion/history";
@@ -121,7 +122,7 @@ export default function ReporteCapacidad({ db, ui }) {
       {vista === "tecnico" && (
         <>
           <div className="amg-card" style={{ overflowX: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Técnico</th><th>Departamento</th><th>Región</th><th>Coordinador</th><th>Perfil</th><th>Estado en Personal</th><th>Estado ese día</th><th>Capacidad (min)</th><th>Novedad (min)</th><th>Disponible (min)</th><th title={`Capacidad del técnico activo ÷ ${baseEf} min. No cambia con el día ni con la disponibilidad.`}>Capacidad Jamar fija (técnicos)</th><th title={`Capacidad disponible ese día ÷ ${baseEf} min`}>Capacidad Jamar del día (técnicos)</th></tr></thead>
               <tbody>
                 {tecnicosFilas.map((t) => {
@@ -142,7 +143,7 @@ export default function ReporteCapacidad({ db, ui }) {
                   </tr>
                 )}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
             Una fila por técnico de campo (junior y senior), con los filtros de arriba. <b>Capacidad Jamar fija</b> = la capacidad en minutos de la ficha de Personal de cada técnico <b>activo</b> ÷ los minutos por técnico de Jamar ({baseEf}): es fija, no cambia con el día ni con la disponibilidad, y los inactivos no cuentan. La <b>Capacidad Jamar del día</b> sí parte de la capacidad disponible de la fecha elegida (descuenta sede, almacén y novedades). El CSV descarga esta misma vista.
@@ -165,7 +166,7 @@ export default function ReporteCapacidad({ db, ui }) {
 
       {vista === "depto" && (<>
       <div className="amg-card" style={{ overflowX: "auto" }}>
-        <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Departamento</th><th>Región</th><th>Coordinador</th><th>Activos</th><th>Inactivos</th><th>Total</th><th>Maestros</th><th>Aprendices</th><th>Disponibles</th><th>No disp.</th><th>Capacidad instalada (min)</th><th>Capacidad disponible (min)</th><th>Horas disp.</th><th>% disp.</th><th>Prom. min/técnico</th><th title="Capacidad disponible ÷ minutos por técnico de Jamar: cantidad de técnicos equivalentes">Capacidad Jamar (técnicos)</th><th title={`Capacidad instalada de los técnicos activos ÷ ${baseEf} min. Fija: no cambia con la disponibilidad del día.`}>Capacidad Jamar fija (técnicos)</th></tr></thead>
           <tbody>
             {filas.map((f) => {
@@ -181,7 +182,7 @@ export default function ReporteCapacidad({ db, ui }) {
                 abierto && (
                   <tr key={`${k}|d`}><td colSpan={17} style={{ padding: 0 }}>
                     <div style={{ background: "var(--panel-2)", padding: 8, overflowX: "auto" }}>
-                      <table className="amg-table compact" style={{ fontSize: 12 }}>
+                      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
                         <thead><tr><th>Técnico</th><th>Perfil</th><th>Estado en Personal</th><th>Estado ese día</th><th>Capacidad (min)</th><th>Novedad (min)</th><th>Disponible (min)</th></tr></thead>
                         <tbody>{f.tecnicos.map((t) => (
                           <tr key={t.id} style={{ opacity: t.statusPersonal === "Activo" ? 1 : 0.55 }}>
@@ -189,7 +190,7 @@ export default function ReporteCapacidad({ db, ui }) {
                             <td className="amg-mono">{fmt(t.cap)}</td><td className="amg-mono">{t.nov ? fmt(t.nov) : "-"}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{t.statusPersonal === "Activo" ? fmt(t.capEff) : "-"}</td>
                           </tr>
                         ))}</tbody>
-                      </table>
+                      </TablaOrdenable>
                     </div>
                   </td></tr>
                 ),
@@ -203,7 +204,7 @@ export default function ReporteCapacidad({ db, ui }) {
               </tr>
             )}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
         Solo técnicos de campo (junior y senior); no incluye administrativos. <b>Activos / Inactivos / Total</b> salen del estado en Personal. <b>Capacidad instalada</b> = minutos de todos los activos. <b>Disponibles</b> = activos que ese día pueden salir a ruta (no están en sede o almacén ni con una novedad que los saque, según Asignación → paso 2); su <b>capacidad disponible</b> descuenta los minutos de novedad. <b>Capacidad Jamar</b> = capacidad disponible ÷ los minutos por técnico de Jamar (por defecto 420, no la capacidad de cada técnico): es la cantidad de técnicos equivalentes. <b>Capacidad Jamar fija</b> = capacidad instalada de los técnicos <b>activos</b> ÷ esos mismos minutos: no depende de la disponibilidad del día. Pulsa un departamento para ver sus técnicos, o usa «Por técnico» para verlos uno por uno.

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine, Cell } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
@@ -128,7 +129,7 @@ export default function ReporteMalCerrado({ db, ui }) {
             filtrada.map((x) => [x.key, ...(extra ? extra.map((e) => e.v(x)) : []), x.cierres, x.mal, x.servicios, num2(x.pct), num2(MC.pct(x.mal, S.mal))]))}>Exportar CSV</button>
         </div>
         <div className="amg-card" style={{ overflow: "auto", maxHeight: 520 }}>
-          <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
             <thead><tr><th>{titulo}</th>{extra && extra.map((e) => <th key={e.t}>{e.t}</th>)}<th>Cierres Extreme</th><th>Mal cerrados</th><th>Servicios</th><th style={{ minWidth: 190 }}>% mal cerrado</th><th title="Qué parte de todos los mal cerrados es de este grupo">Part. del total</th></tr></thead>
             <tbody>
               {filtrada.map((x) => (
@@ -143,7 +144,7 @@ export default function ReporteMalCerrado({ db, ui }) {
               ))}
               {filtrada.length === 0 && <tr><td colSpan={6 + (extra ? extra.length : 0)} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay datos con esos filtros.</td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
         </div>
       </>
     );
@@ -234,10 +235,10 @@ export default function ReporteMalCerrado({ db, ui }) {
                 </ResponsiveContainer>
               </div>
               <div className="amg-card" style={{ overflow: "auto", maxHeight: 420 }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Periodo</th><th>Cierres Extreme</th><th>Mal cerrados</th><th>Servicios</th><th style={{ minWidth: 190 }}>% mal cerrado</th></tr></thead>
                   <tbody>{[...serie].reverse().map((x) => <tr key={x.key}><td className="amg-mono">{gran === "dia" ? fechaCorta(x.key) : etiqueta(x.key)}</td><td className="amg-mono">{fmtInt(x.cierres)}</td><td className="amg-mono" style={{ fontWeight: 700, color: x.mal ? ROJO : undefined }}>{fmtInt(x.mal)}</td><td className="amg-mono">{fmtInt(x.servicios)}</td><td><BarraPct p={x.pct} /></td></tr>)}</tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -253,13 +254,13 @@ export default function ReporteMalCerrado({ db, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!pares.length} onClick={() => ui.downloadCSV("mal_cerrado_causales.csv", ["Cerrado en Extreme", "Causal correcta (auditada)", "Casos", "Técnicos", "Participación"], pares.map((x) => [x.extreme, x.auditada, x.casos, x.tecnicos, num2(x.parte)]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto", maxHeight: 520 }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Cerrado en Extreme</th><th>Causal correcta (auditada)</th><th>Casos</th><th>Técnicos</th><th>Participación</th></tr></thead>
                   <tbody>
                     {pares.map((x) => <tr key={x.key}><td>{x.extreme}</td><td style={{ fontWeight: 600 }}>{x.auditada}</td><td className="amg-mono" style={{ fontWeight: 700, color: ROJO }}>{fmtInt(x.casos)}</td><td className="amg-mono">{fmtInt(x.tecnicos)}</td><td className="amg-mono">{fmtPct(x.parte)}</td></tr>)}
                     {pares.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay casos en este rango y filtros.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -273,10 +274,10 @@ export default function ReporteMalCerrado({ db, ui }) {
                   detalle.map((r) => [fechaCorta(r.fecha), r.empresa, r.servicio, r.cliente, r.depto, r.ciudad, r.tecnico, r.coordinador, r.producto, r.causalExtreme, r.causalAuditada, r.diagnostico, r.notas]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: detalle, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th><th>Servicio</th><th>Departamento</th><th>Técnico</th><th>Producto</th><th>Cerrado en Extreme</th><th>Causal correcta</th><th>Diagnóstico / notas</th></tr></thead>
                   <tbody>
-                    {detalle.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((r, i) => (
+                    {detalle.map((r, i) => (
                       <tr key={`${r.servicio}-${r.fecha}-${i}`}>
                         <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fechaCorta(r.fecha)}</td><td className="amg-mono">{r.servicio}</td><td>{r.depto}</td><td>{nombre(r.tecnico)}</td>
                         <td><ui.HoverText text={r.producto} maxChars={36} /></td><td style={{ color: ROJO }}>{r.causalExtreme}</td><td style={{ fontWeight: 600 }}>{r.causalAuditada}</td>
@@ -285,7 +286,7 @@ export default function ReporteMalCerrado({ db, ui }) {
                     ))}
                     {detalle.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay productos mal cerrados en este rango y filtros.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {detalle.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>

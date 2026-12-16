@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
 import { nombreDepartamento } from "./lib/informeJamar";
@@ -151,7 +152,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!deptos.length} onClick={exportarDeptos}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Departamento / ciudad</th><th title="Técnicos que nos pidieron en el mes (promedio de los días con carga si el rango cruza meses)">Técnicos solicitados</th><th title="Técnicos solicitados × jornada, por día">Capacidad (min)</th><th title="Técnicos de campo del departamento en Personal, activos e inactivos (la columna Total de Capacidad instalada)">Total técnicos</th><th title="Suma de la capacidad en minutos (ficha de Personal) de esos técnicos">Capacidad técnicos (min)</th><th title="Capacidad de esos técnicos ÷ jornada">Técnicos según capacidad</th><th title="Tiempo Jamar promedio de los días con carga">Carga prom. (min)</th><th title="Carga promedio ÷ jornada">Técnicos necesarios</th><th title="Técnicos necesarios del día de mayor carga (redondeado hacia arriba)">Día pico</th><th title="Técnicos solicitados menos técnicos necesarios (negativo = falta gente)">Solicitados − necesarios</th><th>% de lo solicitado</th><th>Días +/−</th><th>Alerta</th></tr></thead>
                   <tbody>
                     {deptos.map((d) => (
@@ -183,7 +184,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                       <tr style={{ fontWeight: 700 }}><td>Total</td><td className="amg-mono">{fmt1(tot.solicitados)}</td><td className="amg-mono">{fmtInt(tot.solicitados * jornada)}</td><td className="amg-mono">{totPersonal.n}</td><td className="amg-mono">{fmtInt(totPersonal.cap)}</td><td className="amg-mono">{fmt1(totPersonal.cap / jornada)}</td><td className="amg-mono">{fmtInt(tot.promMin)}</td><td className="amg-mono">{fmt1(tot.necesarios)}</td><td /><td className="amg-mono">{fmt1(tot.solicitados - tot.necesarios)}</td><td className="amg-mono">{fmtPct(tot.uso)}</td><td /><td><Estado e={tot.estado} /></td></tr>
                     )}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -195,7 +196,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!diasLista.length} onClick={exportarDias}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th>{deptos.filter((d) => d.dias.length).map((d) => <th key={d.key} title={`Solicitados ${fmt1(d.solicitados)}`}>{d.nombre}<div style={{ fontWeight: 400, fontSize: 10.5, color: "var(--text-faint)" }}>solicitados {fmt1(d.solicitados)}</div></th>)}<th>Total</th></tr></thead>
                   <tbody>
                     {diasLista.map((day) => {
@@ -209,7 +210,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                     })}
                     {diasLista.length === 0 && <tr><td colSpan={3} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay carga en este rango.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -222,10 +223,10 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!detalle.length} onClick={exportarDetalle}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: detalle, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th><th>Servicio</th><th>Departamento</th><th>Ciudad</th><th>Producto</th><th title="El mayor entre el tiempo de Jamar y el del maestro de Biver">Tiempo Jamar</th><th title="El tiempo que usa Carga (maestro de Biver, o el de Jamar si el producto no está en el maestro)">Tiempo usado</th><th>Origen</th></tr></thead>
                   <tbody>
-                    {detalle.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((r, i) => (
+                    {detalle.map((r, i) => (
                       <tr key={`${r.id}-${r.day}-${i}`} style={r.cancelado ? { opacity: 0.55 } : undefined}>
                         <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fechaCorta(r.day)}</td><td className="amg-mono">{r.servicio}{r.cancelado ? <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>cancelado</div> : null}</td>
                         <td>{nombreDepartamento(r.depto) || r.depto}</td><td>{r.ciudad}</td><td><ui.HoverText text={r.producto} maxChars={36} /></td>
@@ -234,7 +235,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                     ))}
                     {detalle.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay registros en este rango.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {detalle.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>
@@ -264,7 +265,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
                   {meses.map((m) => <button key={m} className={`amg-btn ${m === sel ? "primary" : ""}`} onClick={() => setMesCfg(m)}>{nombreMes(m)}</button>)}
                 </div>
-                <table className="amg-table compact" style={{ fontSize: 12.5, maxWidth: 460 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5, maxWidth: 460 }}>
                   <thead><tr><th>Departamento</th><th>Técnicos solicitados</th><th>Capacidad por día (min)</th>{edit && <th />}</tr></thead>
                   <tbody>
                     {filas.map(([k, n]) => (
@@ -275,7 +276,7 @@ export default function ReporteDimensionamiento({ db, session, ui }) {
                     ))}
                     <tr style={{ fontWeight: 700 }}><td>Total</td><td className="amg-mono">{total}</td><td className="amg-mono">{fmtInt(total * v.jornada)}</td>{edit && <td />}</tr>
                   </tbody>
-                </table>
+                </TablaOrdenable>
                 {esAdmin && !edit && <button className="amg-btn" style={{ marginTop: 12 }} onClick={() => setEdit(JSON.parse(JSON.stringify(cfg)))}>Cambiar técnicos solicitados</button>}
                 {esAdmin && edit && (
                   <div style={{ marginTop: 12 }}>

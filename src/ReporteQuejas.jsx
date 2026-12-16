@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from "recharts";
 import { Upload, Check, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import * as Q from "./lib/quejas";
@@ -184,10 +185,10 @@ export default function ReporteQuejas({ db, session, ui }) {
                 </div>
                 {carga.leido.avisos.map((a, i) => <div key={i} className="amg-alert danger"><AlertTriangle size={14} /> {a}</div>)}
                 <div style={{ overflowX: "auto", marginBottom: 8 }}>
-                  <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                     <thead><tr><th>Fecha</th><th>Caso</th><th>Servicio</th><th>Departamento</th><th>Causal de cierre</th><th>Subcausal</th><th></th></tr></thead>
                     <tbody>{carga.leido.filas.map((x) => <tr key={x.caso}><td className="amg-mono">{ui.fmtDate(x.fecha)}</td><td className="amg-mono">{x.caso}</td><td className="amg-mono">{x.servicio || "–"}</td><td>{x.departamento}</td><td>{x.causal_cierre}</td><td>{x.subcausal}</td><td>{existentes.has(x.caso) ? <ui.Badge text="Ya cargada" color="gray" /> : <ui.Badge text="Nueva" color="blue" />}</td></tr>)}</tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <label style={{ fontSize: 12.5, display: "flex", gap: 6, alignItems: "center" }}>Empresa de estas quejas <input className="amg-input" style={{ width: 120 }} value={carga.empresa} onChange={(e) => setCarga({ ...carga, empresa: e.target.value.toUpperCase() })} /></label>
@@ -235,21 +236,21 @@ export default function ReporteQuejas({ db, session, ui }) {
 
           <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
             <div style={{ padding: "10px 12px 0", fontSize: 13, fontWeight: 600 }}>Por departamento · {Q.mesLargo(mesSel)}</div>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Departamento</th><th>Quejas</th><th>Aplican</th><th>No aplican</th><th>Por revisar</th><th>Servicios armados</th><th>% aplican</th></tr></thead>
               <tbody>
                 {deptos.map((g) => <tr key={g.depto}><td style={{ fontWeight: 600 }}>{g.depto}</td><td className="amg-mono">{g.total}</td><td className="amg-mono" style={{ color: g.aplican ? "var(--red)" : undefined, fontWeight: 600 }}>{g.aplican}</td><td className="amg-mono">{g.noAplican}</td><td className="amg-mono">{g.revisar}</td><td className="amg-mono">{fmtInt(g.servicios)}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{g.servicios ? fmtPct(g.pct) : "–"}</td></tr>)}
                 <tr style={{ fontWeight: 700, background: "var(--bg-soft, rgba(0,0,0,0.03))" }}><td>Total</td><td className="amg-mono">{totalMes.total}</td><td className="amg-mono">{totalMes.aplican}</td><td className="amg-mono">{totalMes.noAplican}</td><td className="amg-mono">{totalMes.revisar}</td><td className="amg-mono">{fmtInt(servicios)}</td><td className="amg-mono">{servicios ? fmtPct(Q.pct(totalMes.aplican, servicios)) : "–"}</td></tr>
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
 
           <div className="amg-card" style={{ overflowX: "auto" }}>
             <div style={{ padding: "10px 12px 0", fontSize: 13, fontWeight: 600 }}>¿De dónde vienen las quejas?</div>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Origen</th><th>Quejas</th><th>Aplican</th></tr></thead>
               <tbody>{origenes.map((o) => <tr key={o.origen}><td>{o.origen}</td><td className="amg-mono">{o.total}</td><td className="amg-mono">{o.aplican}</td></tr>)}</tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
             Los servicios armados son los únicos (día y número de servicio) con resultado Realizado en el histórico de asignación del mes, solo de la empresa {empresa}. Una queja «aplica» cuando se le puede atribuir al técnico; las «por revisar» no cuentan hasta que las decidas.
@@ -267,7 +268,7 @@ export default function ReporteQuejas({ db, session, ui }) {
             <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!filtradas.length} onClick={exportarQuejas}>Exportar CSV</button>
           </div>
           <div className="amg-card" style={{ overflowX: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th></th><th>Fecha</th><th>Caso / servicio</th><th>Departamento</th><th>Técnico causante</th><th title="Causal y hora de fin de trabajo del reporte de Extreme">Cierre en Extreme</th><th>Aplica</th><th>Motivo</th>{puedeEditar && <th></th>}</tr></thead>
               <tbody>
                 {filtradas.map(({ q, a }) => {
@@ -300,7 +301,7 @@ export default function ReporteQuejas({ db, session, ui }) {
                 })}
                 {filtradas.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay quejas con esos filtros.</td></tr>}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
             La hora sale del reporte de Extreme (hora fin de trabajo; carga el de cada día en Cierre en línea). Un cierre del cliente (Cliente cancela, Cliente arma, Dirección errada, Visita no efectiva...) desde las {Q.horaTxt(`${Q.HORA_TARDE}:00`)} cuenta como queja que aplica al técnico. «Decidir» te deja cambiar el resultado, el causante o el técnico, y escribir un comentario.
@@ -315,7 +316,7 @@ export default function ReporteQuejas({ db, session, ui }) {
             <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!tecnicos.length} onClick={exportarTecnicos}>Exportar CSV</button>
           </div>
           <div className="amg-card" style={{ overflowX: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Técnico</th><th>Departamento</th><th>Quejas</th><th>Aplican</th><th>No aplican</th><th>Por revisar</th><th>Servicios armados del mes</th><th title="Quejas que aplican ÷ servicios armados del técnico en el mes">% aplican</th></tr></thead>
               <tbody>
                 {tecnicos.map((t) => (
@@ -331,7 +332,7 @@ export default function ReporteQuejas({ db, session, ui }) {
                 ))}
                 {tecnicos.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay quejas este mes.</td></tr>}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Ordenado por quejas que aplican. Los servicios armados son los del técnico en el histórico del mes (solo {empresa}). «Sin identificar» son quejas cuyo servicio no aparece en Extreme ni en el histórico.</div>
         </>

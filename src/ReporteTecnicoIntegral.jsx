@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
@@ -320,7 +321,7 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!ordenadas.length} onClick={() => exportar("tecnicos", ordenadas, ["Técnico", "Departamento", "Coordinador"], (x) => [x.nombre, x.depto, x.coord])}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto", maxHeight: 640 }}>
-                <table className="amg-table compact ajustada" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact ajustada" style={{ fontSize: 12.5 }}>
                   <thead><Cabeceras extra={<><Cab k="nombre">Técnico</Cab><th>Departamento</th><th>Coordinador</th></>} /></thead>
                   <tbody>
                     {ordenadas.map((x) => (
@@ -330,7 +331,7 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
                     ))}
                     {ordenadas.length === 0 && <tr><td colSpan={14} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay técnicos con datos en este rango y filtros.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -344,12 +345,12 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
                   <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!lista.length} onClick={() => exportar(tab === "departamento" ? "departamentos" : "coordinadores", lista, [titulo, "Técnicos"], (x) => [x.nombre, x.tecnicos])}>Exportar CSV</button>
                 </div>
                 <div className="amg-card" style={{ overflow: "auto" }}>
-                  <table className="amg-table compact ajustada" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table compact ajustada" style={{ fontSize: 12.5 }}>
                     <thead><Cabeceras extra={<><th>{titulo}</th><th>Técnicos</th></>} /></thead>
                     <tbody>
                       {lista.map((x) => <tr key={x.key}>{filaIndicadores(x, <><td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} onClick={() => { setF(tab === "departamento" ? { ...f, dept: x.nombre, coord: "" } : { ...f, coord: x.nombre }); setTab("tablero"); }}>{x.nombre}</button></td><td className="amg-mono">{x.tecnicos}</td></>)}</tr>)}
                     </tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
               </>
             );
@@ -389,33 +390,33 @@ export default function ReporteTecnicoIntegral({ db, session, ui }) {
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 14 }}>
                     <div className="amg-card" style={{ overflow: "auto", maxHeight: 360 }}>
                       <div style={{ padding: "10px 12px 0", fontWeight: 600, fontSize: 13 }}>Quejas del periodo ({fichaDatos.quejas.length})</div>
-                      <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                         <thead><tr><th>Fecha</th><th>Caso / servicio</th><th>Aplica</th><th>Motivo</th></tr></thead>
                         <tbody>
                           {fichaDatos.quejas.map(({ q, a }) => <tr key={q.id}><td className="amg-mono">{fechaCorta(q.fecha)}</td><td className="amg-mono">{q.caso}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{q.servicio}</div></td><td>{a.aplica === "si" ? "Aplica" : a.aplica === "no" ? "No aplica" : "Por revisar"}</td><td style={{ maxWidth: 300 }}>{a.motivo}</td></tr>)}
                           {fichaDatos.quejas.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>Sin quejas en el periodo.</td></tr>}
                         </tbody>
-                      </table>
+                      </TablaOrdenable>
                     </div>
                     <div className="amg-card" style={{ overflow: "auto", maxHeight: 360 }}>
                       <div style={{ padding: "10px 12px 0", fontWeight: 600, fontSize: 13 }}>Productos con garantía ({fichaDatos.regs.filter((r) => r.garantia).length})</div>
-                      <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                         <thead><tr><th>Fecha</th><th>Servicio</th><th>Producto</th><th>Notas</th></tr></thead>
                         <tbody>
                           {fichaDatos.regs.filter((r) => r.garantia).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((r, i) => <tr key={i}><td className="amg-mono">{fechaCorta(r.fecha)}</td><td className="amg-mono">{r.servicio}</td><td>{r.producto}</td><td style={{ maxWidth: 240 }}>{r.notas || "–"}</td></tr>)}
                           {fichaDatos.regs.filter((r) => r.garantia).length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>Sin garantías en el periodo.</td></tr>}
                         </tbody>
-                      </table>
+                      </TablaOrdenable>
                     </div>
                     <div className="amg-card" style={{ overflow: "auto", maxHeight: 360 }}>
                       <div style={{ padding: "10px 12px 0", fontWeight: 600, fontSize: 13 }}>Monitoreos digitales del periodo ({fichaDatos.mon.length})</div>
-                      <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                         <thead><tr><th>Fecha</th><th>Monitoreo</th><th>Servicio</th><th>Calificación</th><th>Semáforo</th></tr></thead>
                         <tbody>
                           {[...fichaDatos.mon].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((m, i) => <tr key={i}><td className="amg-mono">{fechaCorta(m.fecha)}</td><td className="amg-mono">{m.no}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{m.canal}</div></td><td className="amg-mono">{m.servicio || "–"}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{fmtPct(m.score, 1)}{m.critico ? <div style={{ fontSize: 10.5, color: "#e0435c", fontWeight: 400 }}>Error crítico{m.tipoCritico ? `: ${m.tipoCritico}` : ""}</div> : null}</td><td>{m.luz || "–"}</td></tr>)}
                           {fichaDatos.mon.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>Sin monitoreos en el periodo.</td></tr>}
                         </tbody>
-                      </table>
+                      </TablaOrdenable>
                     </div>
                   </div>
                 </>

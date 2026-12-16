@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
 import { fetchAll } from "./lib/maestrosApi";
@@ -93,7 +94,7 @@ export default function ReporteDiferenciaTiempos({ db, ui }) {
 
   const Tabla = ({ lista, extra = [], filaExtra = () => [], abrir = false }) => (
     <div className="amg-card" style={{ overflow: "auto" }}>
-      <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
         <thead><tr><th>{tab === "linea" ? "Línea / sublínea" : tab === "sublinea" ? "Sublínea" : "Producto"}</th>{extra.map((e) => <th key={e}>{e}</th>)}<th title="Productos distintos">Productos</th><th title="Unidades que se pudieron comparar (Jamar y Biver con tiempo)">Unidades</th><th title="Unidades donde el tiempo de Jamar es menor que el del maestro de Biver">Jamar inferior</th>
           <th>Tiempo Jamar</th><th>Tiempo Biver</th><th title="Tiempo Biver − tiempo Jamar">Diferencia (min)</th><th>Dif. %</th><th title={`Diferencia ÷ ${jornada} min ÷ ${dias} día(s) con carga`}>Técnicos equiv./día</th></tr></thead>
         <tbody>
@@ -112,7 +113,7 @@ export default function ReporteDiferenciaTiempos({ db, ui }) {
           ))}
           {lista.length === 0 && <tr><td colSpan={9 + extra.length} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{soloInferior ? "No hay productos con el tiempo de Jamar inferior al del maestro en este rango." : "No hay productos para comparar en este rango."}</td></tr>}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 
@@ -170,10 +171,10 @@ export default function ReporteDiferenciaTiempos({ db, ui }) {
                 <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!detalle.length} onClick={exportar}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: detalle, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th><th>Servicio</th><th>Producto</th><th>Línea · sublínea</th><th>Unid.</th><th>Tiempo Jamar</th><th>Tiempo Biver</th><th>Diferencia</th><th>Estado</th></tr></thead>
                   <tbody>
-                    {detalle.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((x, i) => (
+                    {detalle.map((x, i) => (
                       <tr key={`${x.id}-${x.day}-${i}`}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fechaCorta(x.day)}</td><td className="amg-mono">{x.servicio}</td>
                         <td><ui.HoverText text={x.nombre} maxChars={36} /><div className="amg-mono" style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{x.codigo}</div></td><td>{x.linea} · {x.sublinea}</td><td className="amg-mono">{x.unidades}</td>
                         <td className="amg-mono">{fmtInt(x.jamarT)}</td><td className="amg-mono">{x.biverT ? fmtInt(x.biverT) : "–"}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{x.comparable ? `${x.dif > 0 ? "+" : ""}${fmtInt(x.dif)}` : "–"}</td>
@@ -181,7 +182,7 @@ export default function ReporteDiferenciaTiempos({ db, ui }) {
                     ))}
                     {detalle.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay registros en este rango.</td></tr>}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {detalle.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>

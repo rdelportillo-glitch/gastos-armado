@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
 import { nombreDepartamento } from "./lib/informeJamar";
@@ -99,7 +100,7 @@ export default function ReporteDimensionamientoMinutos({ db, ui }) {
             </div>
 
           <div className="amg-card" style={{ overflow: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead>
                 <tr><th rowSpan={2} style={{ verticalAlign: "bottom" }}>Departamento</th><th rowSpan={2} style={{ verticalAlign: "bottom", whiteSpace: "normal", minWidth: 100 }} title="Total de minutos (Tiempo Jamar: el mayor entre Jamar y el maestro de Biver) de los servicios que llegaron en el rango, ya sea en Asignación, en Carga o en el histórico">Llegó de carga (min)</th><th rowSpan={2} style={{ verticalAlign: "bottom", whiteSpace: "normal", minWidth: 110 }} title="El mismo total pero con el tiempo del maestro de Biver: el que calcula la demanda de Asignación (el de Biver si el producto está en el maestro; si no, el de Jamar)">Llegó de carga con tiempo Biver (min)</th><th colSpan={7} style={{ textAlign: "center", borderLeft: "1px solid var(--border)" }}>En minutos por día</th><th colSpan={7} style={{ textAlign: "center", borderLeft: "1px solid var(--border)" }}>En técnicos (minutos ÷ {jornada})</th><th rowSpan={2} style={{ verticalAlign: "bottom" }}>Alerta</th></tr>
                 <tr>
@@ -136,7 +137,7 @@ export default function ReporteDimensionamientoMinutos({ db, ui }) {
                   </tr>
                 )}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
 
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10, lineHeight: 1.55 }}>

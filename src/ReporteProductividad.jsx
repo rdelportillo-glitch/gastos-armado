@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
@@ -208,7 +209,7 @@ export default function ReporteProductividad({ db, session, ui }) {
                   tecnicos.map((x) => [x.nombre, x.depto, x.dias, x.minutos, String(x.promedio).replace(".", ","), x.pct.toFixed(1).replace(".", ","), x.diasMeta, x.productos]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto", maxHeight: 560 }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Técnico</th><th>Departamento</th><th title="Días en los que tuvo servicios en el histórico">Días</th><th>Minutos</th><th title="Minutos ÷ días con servicios">Promedio por día</th><th style={{ minWidth: 190 }} title={`Promedio por día ÷ ${meta} min`}>% productividad</th><th title="Días con al menos la meta de minutos">Días en meta</th></tr></thead>
                   <tbody>
                     {tecnicos.map((x) => (
@@ -218,7 +219,7 @@ export default function ReporteProductividad({ db, session, ui }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -231,14 +232,14 @@ export default function ReporteProductividad({ db, session, ui }) {
                   diasLista.map((d) => [fechaCorta(d.day), d.nombre, d.servicios, d.productos, String(d.minutos).replace(".", ","), d.pct.toFixed(1).replace(".", ","), d.pueblos]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: diasLista, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th><th>Técnico</th><th>Servicios</th><th>Productos</th><th>Minutos</th><th style={{ minWidth: 190 }}>% productividad</th></tr></thead>
                   <tbody>
-                    {diasLista.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((d) => (
+                    {diasLista.map((d) => (
                       <tr key={`${d.key}|${d.day}`}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fechaCorta(d.day)}</td><td style={{ fontWeight: 600 }}>{d.nombre}</td><td className="amg-mono">{d.servicios}</td><td className="amg-mono">{d.productos}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{fmt1(d.minutos)}</td><td><BarraPct p={d.pct} /></td></tr>
                     ))}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {diasLista.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>
@@ -259,10 +260,10 @@ export default function ReporteProductividad({ db, session, ui }) {
                   detalle.map((x) => [fechaCorta(x.day), x.servicio, x.nombre, x.rol, x.conQuien, x.depto, nombreDepartamento(x.departamento), x.ciudad, x.pueblo ? "Sí" : "No", x.producto, x.causal, ETQ[x.regla], x.complejo ? "Sí" : "No", String(x.base).replace(".", ","), x.extraPueblo, String(x.minutos).replace(".", ","), x.nota]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: detalle, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Fecha</th><th>Servicio</th><th>Técnico</th><th>Producto</th><th>Causal</th><th>Regla</th><th title="Tiempo base de la regla (dividido si fue en pareja)">Base</th><th title="+15 si es pueblo">Pueblo</th><th>Minutos</th></tr></thead>
                   <tbody>
-                    {detalle.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((x, i) => (
+                    {detalle.map((x, i) => (
                       <tr key={`${x.servicio}-${x.day}-${x.key}-${i}`}>
                         <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fechaCorta(x.day)}</td><td className="amg-mono">{x.servicio}</td>
                         <td>{x.nombre}{x.pareja ? <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{x.rol} · en pareja con {x.conQuien}</div> : null}</td>
@@ -272,7 +273,7 @@ export default function ReporteProductividad({ db, session, ui }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {detalle.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>

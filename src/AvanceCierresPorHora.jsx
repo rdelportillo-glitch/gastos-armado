@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, Fragment } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { AlertTriangle, Download } from "lucide-react";
 import * as C from "./lib/cierreExtreme";
 
@@ -143,7 +144,7 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
           <div style={{ padding: 24, textAlign: "center", color: "var(--text-faint)" }}>No hay cierres desde las {horaLarga(DESDE_HORA)} para estas fechas y estos filtros. Los cierres entran al cargar el reporte de Extreme en Carga → Cargar reporte Extreme.</div>
         )) : (<>
           <div style={{ overflow: "auto", maxHeight: 620 }}>
-            <table className="amg-cph-mapa" style={{ borderCollapse: "separate", borderSpacing: 2, fontSize: 12, width: "100%" }}>
+            <TablaOrdenable className="amg-cph-mapa" style={{ borderCollapse: "separate", borderSpacing: 2, fontSize: 12, width: "100%" }}>
               <thead>
                 <tr>
                   <th style={{ ...fija, fontSize: 11, color: "var(--text-faint)", verticalAlign: "bottom" }}>{titulo}</th>
@@ -174,7 +175,7 @@ export default function AvanceCierresPorHora({ db, ui, coordDe, coordVersion }) 
                   <td className="amg-mono" style={{ ...der, paddingLeft: 8, fontWeight: 700 }}>{pct(M.antes, M.total)}</td>
                 </tr>
               </tfoot>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "center", marginTop: 12, fontSize: 11.5, color: "var(--text-dim)" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{enPct ? "Menor porcentaje" : "Menos cierres"}
