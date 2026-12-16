@@ -5,6 +5,7 @@ import ExportMenu from "./ExportMenu";
 import { periodoAnterior, mesAnterior, sumarDias, variacion } from "./lib/tablero/tableroVentas";
 import { cargarGestiones } from "./lib/gestiones/datosGestiones";
 import * as R from "./lib/gestiones/reporteGestiones";
+import * as H from "./lib/gestiones/horas";
 
 /* ============================================================================
    LLAMADAS Y GESTIONES (Reportes → Operación del día)
@@ -39,6 +40,15 @@ export default function ReporteGestiones({ db, ui }) {
   const [crudo, setCrudo] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const [horasGuardadas, setHorasGuardadas] = useState(null);
+  const [errorHoras, setErrorHoras] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    H.cargarHoras()
+      .then((h) => { if (vivo) setHorasGuardadas(h); })
+      .catch((e) => { if (vivo) setErrorHoras(`No se pudieron leer las horas laboradas, así que no se muestra el TMO: ${e.message}`); });
+    return () => { vivo = false; };
+  }, []);
   const rangoOk = !!f.desde && !!f.hasta && f.desde <= f.hasta;
   const previo = rangoOk ? periodoAnterior(f.desde, f.hasta) : null;
 
@@ -54,6 +64,12 @@ export default function ReporteGestiones({ db, ui }) {
 
   const nombres = useMemo(() => Object.fromEntries((db.users || []).map((u) => [u.id, u.name])), [db.users]);
   const todas = useMemo(() => (crudo ? R.unificar({ ...crudo, nombres }) : []), [crudo, nombres]);
+  // Minutos laborados por día de cada persona (Maestros → Llamadas y gestiones), por nombre, que es como se agrupan las gestiones.
+  const minutosDia = useMemo(() => {
+    if (!horasGuardadas) return {};
+    const porId = H.minutosPorUsuario(db.users, horasGuardadas);
+    return Object.fromEntries((db.users || []).filter((u) => porId[u.id]).map((u) => [u.name, porId[u.id]]));
+  }, [db.users, horasGuardadas]);
   const enPeriodo = useMemo(() => (rangoOk ? R.filtrar(todas, { desde: f.desde, hasta: f.hasta }) : []), [todas, f.desde, f.hasta]);
   const lista = useMemo(() => (rangoOk ? R.filtrar(todas, f) : []), [todas, f]);
   const anterior = useMemo(() => (rangoOk ? R.filtrar(todas, { ...f, ...previo }) : []), [todas, f]);
@@ -65,6 +81,11 @@ export default function ReporteGestiones({ db, ui }) {
   const dias = R.porDia(lista);
   const horas = R.porHora(lista);
   const serie = rangoOk ? R.serie(lista, f.desde, f.hasta) : [];
+  // El TMO es sobre toda la jornada: con un solo proceso filtrado no se calcula.
+  const verTmo = !f.proceso && !!horasGuardadas;
+  const tmoDe = (usuario, gestiones, dias) => (verTmo ? H.tmo(gestiones, (minutosDia[usuario] || 0) * dias) : null);
+  const conHoras = usuarios.filter((u) => minutosDia[u.usuario]);
+  const tmoTotal = verTmo ? H.tmo(conHoras.reduce((s, u) => s + u.total, 0), conHoras.reduce((s, u) => s + minutosDia[u.usuario] * u.dias, 0)) : null;
   const opcionesUsuario = [...new Set([...enPeriodo.map((g) => g.usuario), ...(f.usuario ? [f.usuario] : [])])].sort((a, b) => a.localeCompare(b, "es"));
 
   const presets = [["Hoy", { desde: hoy, hasta: hoy }], ["Ayer", { desde: sumarDias(hoy, -1), hasta: sumarDias(hoy, -1) }], ["Últimos 7 días", { desde: sumarDias(hoy, -6), hasta: hoy }], ["Este mes", { desde: `${hoy.slice(0, 7)}-01`, hasta: hoy }], ["Mes anterior", mesAnterior(hoy)]];
@@ -77,10 +98,12 @@ export default function ReporteGestiones({ db, ui }) {
     add("Por proceso", [["Proceso", "Gestiones", "Contestaron", "No contestaron", "% contactabilidad", "Servicios", "Período anterior"],
       ...procesos.map((p, i) => [p.nombre, p.total, p.contestaron, p.noContestaron, p.tasa === null ? "" : p.tasa, p.servicios, procesosAnt[i].total]),
       ["TOTAL", res.total, res.contestaron, res.noContestaron, res.tasa === null ? "" : res.tasa, res.servicios, resAnt.total]], [34, 12, 12, 15, 17, 10, 16]);
-    add("Por usuario", [["Usuario", ...cab, "Total", "Contestaron", "% contactabilidad", "Días con gestiones", "Promedio por día"],
-      ...usuarios.map((u) => [u.usuario, ...val(u), u.total, u.contestaron, u.tasa, u.dias, Math.round(u.promedioDia * 10) / 10])], [28, 16, 24, 30, 28, 24, 10, 12, 17, 17, 16]);
+    const colTmo = verTmo ? ["Horas laboradas", "Llamadas por hora", "TMO"] : [];
+    const valTmo = (usuario, total, dias) => { if (!verTmo) return []; const x = tmoDe(usuario, total, dias); return x ? [H.escribirHoras(x.minutos), Math.round(x.porHora * 10) / 10, H.escribirTmo(x.segundosPorLlamada)] : ["", "", ""]; };
+    add("Por usuario", [["Usuario", ...cab, "Total", "Contestaron", "% contactabilidad", "Días con gestiones", "Promedio por día", ...colTmo],
+      ...usuarios.map((u) => [u.usuario, ...val(u), u.total, u.contestaron, u.tasa, u.dias, Math.round(u.promedioDia * 10) / 10, ...valTmo(u.usuario, u.total, u.dias)])], [28, 16, 24, 30, 28, 24, 10, 12, 17, 17, 16, 15, 16, 14]);
     add("Por día", [["Fecha", ...cab, "Total", "Contestaron"], ...dias.map((d) => [d.dia, ...val(d), d.total, d.contestaron])], [12, 16, 24, 30, 28, 24, 10, 12]);
-    add("Por día y usuario", [["Fecha", "Usuario", ...cab, "Total", "Contestaron"], ...R.porDiaUsuario(lista).map((d) => [d.dia, d.usuario, ...val(d), d.total, d.contestaron])], [12, 28, 16, 24, 30, 28, 24, 10, 12]);
+    add("Por día y usuario", [["Fecha", "Usuario", ...cab, "Total", "Contestaron", ...colTmo], ...R.porDiaUsuario(lista).map((d) => [d.dia, d.usuario, ...val(d), d.total, d.contestaron, ...valTmo(d.usuario, d.total, 1)])], [12, 28, 16, 24, 30, 28, 24, 10, 12, 15, 16, 14]);
     add("Detalle", [["Fecha", "Hora", "Proceso", "Usuario", "Servicio", "Resultado"], ...[...lista].sort((a, b) => `${a.dia}${a.hhmm}`.localeCompare(`${b.dia}${b.hhmm}`)).map((g) => [g.dia, g.hhmm, R.nombreProceso(g.proceso), g.usuario, g.servicio, g.resultado])], [12, 7, 32, 28, 12, 34]);
     XL.writeFile(libro, `llamadas_y_gestiones_${f.desde}_${f.hasta}.xlsx`);
   };
@@ -88,9 +111,15 @@ export default function ReporteGestiones({ db, ui }) {
   const th = { textAlign: "right" };
   const vacio = <span style={{ color: "var(--text-faint)" }}>-</span>;
   const celda = (v) => <td className="amg-mono" style={th}>{v ? num(v) : vacio}</td>;
+  const celdasTmo = (x, conHorasLaboradas) => (<>
+    {conHorasLaboradas && <td className="amg-mono" style={th}>{x ? H.escribirHoras(x.minutos) : vacio}</td>}
+    <td className="amg-mono" style={th}>{x ? num(x.porHora) : vacio}</td>
+    <td className="amg-mono" style={{ ...th, whiteSpace: "nowrap", fontWeight: 600 }}>{x ? H.escribirTmo(x.segundosPorLlamada) : vacio}</td>
+  </>);
   return (
     <div className="amg-gestiones">
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
+      {errorHoras && <div className="amg-alert warn" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {errorHoras}</div>}
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label style={{ fontSize: 12.5 }}>Desde <input type="date" className="amg-input amg-ges-desde" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input amg-ges-hasta" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
@@ -113,6 +142,7 @@ export default function ReporteGestiones({ db, ui }) {
           <Tarjeta label="Servicios gestionados" valor={num(res.servicios)} nota="sin repetir" />
           <Tarjeta label="Promedio por día" valor={res.promedioDia === null ? "-" : num(res.promedioDia)} nota={`${res.dias} día(s) con gestiones`} />
           <Tarjeta label="Usuarios que gestionaron" valor={num(res.usuarios)} />
+          {tmoTotal && <Tarjeta label="TMO" valor={<span style={{ fontSize: 20 }}>{H.escribirTmo(tmoTotal.segundosPorLlamada)}</span>} nota={`${num(tmoTotal.porHora)} llamadas por hora · ${H.escribirHoras(tmoTotal.minutos)} horas laboradas`} />}
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
@@ -149,28 +179,31 @@ export default function ReporteGestiones({ db, ui }) {
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por usuario <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un nombre para ver solo sus gestiones.</span></div>
           <table className="amg-table amg-ges-usuarios" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Usuario</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th><th style={th}>Días</th><th style={th}>Promedio por día</th><th>Frente al período anterior</th></tr></thead>
+            <thead><tr><th>Usuario</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th><th style={th}>Días</th><th style={th}>Promedio por día</th>{verTmo && <><th style={th}>Horas laboradas</th><th style={th}>Llamadas por hora</th><th style={th}>TMO</th></>}<th>Frente al período anterior</th></tr></thead>
             <tbody>
               {usuarios.map((u) => (
                 <tr key={u.usuario} style={f.usuario === u.usuario ? { background: "var(--panel-2)" } : undefined}>
                   <td><button type="button" className="amg-btn ghost" style={{ padding: 0, fontWeight: 600, textAlign: "left" }} onClick={() => setF({ ...f, usuario: f.usuario === u.usuario ? "" : u.usuario })}>{u.usuario}</button></td>
                   {visibles.map((p) => <td key={p.key} className="amg-mono" style={th}>{u[p.key] ? num(u[p.key]) : vacio}</td>)}
                   <td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{num(u.total)}</td><td className="amg-mono" style={th}>{pct(u.tasa)}</td><td className="amg-mono" style={th}>{u.dias}</td><td className="amg-mono" style={th}>{num(u.promedioDia)}</td>
+                  {verTmo && celdasTmo(tmoDe(u.usuario, u.total, u.dias), true)}
                   <td style={{ fontSize: 12 }}><Delta v={variacion(u.total, usuariosAnt.get(u.usuario))} /></td>
                 </tr>
               ))}
-              {usuarios.length === 0 && <tr><td colSpan={visibles.length + 6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay llamadas ni gestiones con estos filtros.</td></tr>}
+              {usuarios.length === 0 && <tr><td colSpan={visibles.length + (verTmo ? 9 : 6)} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay llamadas ni gestiones con estos filtros.</td></tr>}
             </tbody>
           </table>
+          {verTmo && usuarios.length > 0 && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>Horas laboradas = días con gestiones × horas por día de cada persona, que se configuran en Maestros → Llamadas y gestiones. Llamadas por hora = gestiones ÷ horas laboradas. TMO = horas laboradas ÷ gestiones.</div>}
+          {f.proceso && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>El TMO se calcula sobre toda la jornada: para verlo, deja «Todos los procesos».</div>}
         </div>
 
         {dias.length > 0 && <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14, maxHeight: 420, overflowY: "auto" }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Día por día{f.usuario ? ` · ${f.usuario}` : ""}</div>
           <table className="amg-table amg-ges-dias" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Fecha</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th></tr></thead>
+            <thead><tr><th>Fecha</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th>{verTmo && f.usuario && minutosDia[f.usuario] && <><th style={th}>Llamadas por hora</th><th style={th}>TMO</th></>}</tr></thead>
             <tbody>{dias.map((d) => (
               <tr key={d.dia}><td className="amg-mono">{ui.fmtDate(d.dia)}</td>{visibles.map((p) => <td key={p.key} className="amg-mono" style={th}>{d[p.key] ? num(d[p.key]) : vacio}</td>)}
-                <td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{num(d.total)}</td><td className="amg-mono" style={th}>{pct(d.tasa)}</td></tr>
+                <td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{num(d.total)}</td><td className="amg-mono" style={th}>{pct(d.tasa)}</td>{verTmo && f.usuario && minutosDia[f.usuario] && celdasTmo(tmoDe(f.usuario, d.total, 1), false)}</tr>
             ))}</tbody>
           </table>
         </div>}
