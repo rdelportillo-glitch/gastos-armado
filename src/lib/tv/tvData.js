@@ -3,7 +3,7 @@ import { supabase } from "../supabaseClient";
 import { fmtCOP, tvTexto, sinMontajeTv, textoPulgadas, detalleTvs } from "./tvText.js";
 import { NUEVAS_OBJECIONES, clasificarOtra } from "./objeciones.js";
 import { MENSAJES_WSP_DEFAULT, mensajesGuardados } from "./mensajeWsp.js";
-import { valorACobrar, televisoresDe } from "./tvCobro.js";
+import { valorACobrar, televisoresDe, valorEnEstrato } from "./tvCobro.js";
 import { esParticular } from "./tvText.js";
 import { esMotivoDevolucion } from "../asignacion/devolucion.js";
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
@@ -94,6 +94,19 @@ export function accionesDisponibles(cfg, offer) {
   return [...activas, ...snap.filter((s) => !cfg.acciones.some((a) => a.key === s.key))];
 }
 
+// La misma configuración con las dos tarifas llevadas al estrato del barrio (los adicionales no cambian).
+export function cfgEstrato(cfg, estrato) {
+  return estrato ? { ...cfg, valorMenor: valorEnEstrato(cfg.valorMenor, estrato), valorMayor: valorEnEstrato(cfg.valorMayor, estrato) } : cfg;
+}
+
+// Estrato de una zona equivalente (Maestros → Barrios y zonas equivalentes); null si no lo tiene.
+export async function estratoDeZona(zona) {
+  if (!zona) return null;
+  const { data, error } = await supabase.from("geo_zones").select("estrato").eq("name", zona).limit(1);
+  if (error) throw new Error(error.message);
+  return (data && data[0] && data[0].estrato) || null;
+}
+
 // Valor y minutos de la instalación según pulgadas y acciones adicionales elegidas ({ desmonte_tv: true, ... }).
 export function calcPrecio(cfg, pulgadas, acciones = {}) {
   const p = Number(pulgadas) || 0;
@@ -168,8 +181,9 @@ export function buildQueue(services, cfg, conOferta = new Set()) {
     if (!s.servicioExterno || s.finalizedAt || !s.asig || !["Pendiente", "En gestión"].includes(s.estadoGestion)) return;
     const tv = esProductoTv(s.asig, cfg) && (!sinMontajeTv(s.asig) || conOferta.has(String(s.servicioExterno)));
     const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre || "", telefonos: telefonosDe(s.asig.telefono), telefonoTxt: s.asig.telefono || "",
-      direccion: s.direccion || "", ciudad: s.ciudadExterna || "", barrio: s.asig.barrio || "", departamento: s.departamentoExterno || "", region: s.asig.region ?? null,
+      direccion: s.direccion || "", ciudad: s.ciudadExterna || "", barrio: s.asig.barrio || "", zona: s.asig.zona || "", departamento: s.departamentoExterno || "", region: s.asig.region ?? null,
       fechaProg: s.date, createdAt: s.createdAt, productos: [], tipoArmado: [], registros: [], retirado: null, tecnicoId: null, tecnicoNombre: "", estadoGestion: s.estadoGestion, hayTv: false };
+      if (!g.zona && s.asig.zona) g.zona = s.asig.zona;
       g.registros.push(s.id); // todos los registros del servicio (para retirarlo de la asignación si el cliente cancela o lo arma)
     if (s.asig.preventiva && s.asig.cancelada) g.retirado = s.asig.preventiva; // retirado por gestión preventiva (también desde esta agenda): se sigue mostrando para poder deshacerlo
     // TIPOARMADO de la base de Jamar (ARMADO_OP, EMPAQUE_Y_DESARME...) de los productos de TV del servicio.
@@ -262,6 +276,8 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
     const precio = calcPrecioTvs({ ...cfg, acciones: accionesDisponibles(cfg, offer) }, datos.tvs);
     Object.assign(row, {
       ...camposTvs(cfg, offer, datos.tvs),
+      // Estrato con el que se calculó la tarifa (sql/112). No viene cuando la oferta ya tenía valor acordado: esa conserva el suyo.
+      ...(datos.estrato === undefined ? {} : { estrato: datos.estrato }),
       valor_total: datos.valorTotal === "" || datos.valorTotal === null || datos.valorTotal === undefined ? precio.total : Number(datos.valorTotal),
       forma_pago: datos.formaPago || null,
       ...(datos.descuentoCliente === undefined ? {} : { descuento_cliente: !!datos.descuentoCliente }),

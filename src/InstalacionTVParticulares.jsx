@@ -3,6 +3,8 @@ import { Plus, Pencil, Ban, Send, AlertTriangle, Save, MessageCircle, Download }
 import * as X from "./lib/tv/particulares";
 import * as T from "./lib/tv/tvData";
 import TvLista from "./TvLista";
+import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
+import { locate } from "./lib/asignacion/engine.js";
 import { valorACobrar, descuentoAlCliente, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
 import * as P from "./lib/programacion/progData";
 import { loadMasters, isRouteTech } from "./lib/asignacion/data";
@@ -185,7 +187,7 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
     valor: "", tecnicoId: "", apoyoId: "",
   }));
   // Un valor acordado distinto del calculado se conserva al editar.
-  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { tvs: T.tvsDeOferta(offer) }).total ? String(offer.valor_total ?? "") : null));
+  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { tvs: T.tvsDeOferta(offer), estrato: offer.estrato }).total ? String(offer.valor_total ?? "") : null));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
@@ -194,15 +196,21 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
   const ciudades = region != null ? geo.ciudades(region) : [];
   const barrios = region != null && f.city ? geo.barrios(region, f.city) : [];
   const defs = T.accionesDisponibles(cfg, offer);
-  const precio = X.precioDe(cfg, offer, f);
+  // Tarifa según el estrato del barrio. Al editar sin cambiar de barrio se conserva la que se acordó.
+  const mismoBarrio = !!order && f.city === (order.city || "") && f.neighborhood === (order.neighborhood || "");
+  const zona = f.city ? locate(masters.M, masters.idx, f.department, f.city, f.neighborhood).zona || "" : "";
+  const est = useEstrato(zona, mismoBarrio ? offer : null);
+  const cfgTarifa = T.cfgEstrato(cfg, est.estrato);
+  const precio = X.precioDe(cfg, offer, { ...f, estrato: est.estrato });
   const valor = valorEd ?? (precio.total ? String(precio.total) : "");
   const tecnicos = db.technicians.filter(isRouteTech).sort((a, b) => a.name.localeCompare(b.name, "es"));
   const cambiaFecha = !!offer && f.fecha !== offer.fecha_prog;
 
   const guardar = async () => {
-    const datos = { ...f, valor: valorEd === null ? "" : valorEd };
+    const datos = { ...f, valor: valorEd === null ? "" : valorEd, estrato: est.estrato };
     const falta = X.faltaEn(datos, barrios);
     if (falta) { setError(falta); return; }
+    if (avisoEstrato(est)) { setError(avisoEstrato(est)); return; }
     if (f.apoyoId && f.apoyoId === f.tecnicoId) { setError("El apoyo debe ser otra persona."); return; }
     setBusy(true); setError("");
     try { await onSave(datos); } catch (e) { setError(e.message); setBusy(false); }
@@ -231,8 +239,9 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
           {valorEd !== null && precio.total > 0 && Number(valorEd) !== precio.total && <div style={{ fontSize: 11, color: "var(--accent)" }}>La tarifa es {T.fmtCOP(precio.total)} · <button className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setValorEd(null)}>usar tarifa</button></div>}</div>
         <div>{lbl("Forma de pago", true)}<select className="amg-select amg-p-formaPago" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select></div>
       </div>
+      {f.city && <TarifaEstrato est={est} cfg={cfgTarifa} style={{ marginTop: 10 }} />}
       <div style={{ marginTop: 10 }}>
-        <TvLista lista={f.tvs} cfg={cfg} defs={defs} clasePulgadas="amg-p-pulgadas" onChange={(tvs) => set({ tvs })} />
+        <TvLista lista={f.tvs} cfg={cfgTarifa} defs={defs} clasePulgadas="amg-p-pulgadas" onChange={(tvs) => set({ tvs })} />
       </div>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 12.5 }}>
         <label style={{ display: "flex", gap: 5, alignItems: "center" }}><input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(descuentoAlCliente({ televisores: f.tvs }))}{f.tvs.length > 1 ? `: ${T.fmtCOP(DESCUENTO_CLIENTE)} por televisor` : ""})</label>
