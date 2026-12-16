@@ -1101,6 +1101,8 @@ export default function App() {
   const [selectedTechId, setSelectedTechId] = useState(null);
   const [monPrefill, setMonPrefill] = useState(null); // desde el cronograma: abre el formulario de monitoreo con el técnico y el auditor elegidos
   const [loadError, setLoadError] = useState("");
+  const [reintentando, setReintentando] = useState(false);
+  const [intentoCarga, setIntentoCarga] = useState(0);
   const dbRef = useRef(null);
   // Refresco automático: lo que otras personas guardan aparece solo, sin recargar la página.
   const persistando = useRef(0);        // guardados en curso
@@ -1125,20 +1127,24 @@ export default function App() {
   // Cargar todos los datos cuando hay una sesión activa
   useEffect(() => {
     if (!session) { setDb(null); dbRef.current = null; return; }
+    let vigente = true; // si se cierra sesión mientras se reintenta, esta carga ya no escribe nada
     (async () => {
       setLoading(true);
       setLoadError("");
+      setReintentando(false);
       try {
-        const loaded = await api.loadAll();
+        const loaded = await api.loadAll({ alReintentar: () => { if (vigente) setReintentando(true); } });
+        if (!vigente) return;
         setDb(loaded);
         dbRef.current = loaded;
       } catch (e) {
-        setLoadError(e.message || String(e));
+        if (vigente) setLoadError(e.message || String(e));
       } finally {
-        setLoading(false);
+        if (vigente) setLoading(false);
       }
     })();
-  }, [session]);
+    return () => { vigente = false; };
+  }, [session, intentoCarga]);
 
   // Devuelve true si se guardó y false si no (en ese caso ya avisó y revirtió el cambio en pantalla).
   const persist = useCallback(async (next) => {
@@ -1251,7 +1257,7 @@ export default function App() {
     return (
       <div className="amg-app" style={{ alignItems: "center", justifyContent: "center", width: "100%" }}>
         <GlobalStyles />
-        <PantallaCarga />
+        <PantallaCarga reintentando={reintentando} />
       </div>
     );
   }
@@ -1269,10 +1275,21 @@ export default function App() {
     return (
       <div className="amg-app" style={{ alignItems: "center", justifyContent: "center", width: "100%", flexDirection: "column", gap: 10 }}>
         <GlobalStyles />
-        <div style={{ color: "var(--red)", fontSize: 13.5, maxWidth: 480, textAlign: "center" }}>
-          No se pudieron cargar los datos desde Supabase: {loadError}
+        {api.esFallaPasajera(loadError) ? (
+          <div className="amg-error-carga" style={{ maxWidth: 480, textAlign: "center" }}>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>La base de datos está tardando en responder</div>
+            <div style={{ fontSize: 13.5, color: "var(--text-dim)" }}>Lo intentamos varias veces y no contestó. Espera un momento y pulsa Reintentar; no tienes que cerrar sesión.</div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Detalle: {loadError}</div>
+          </div>
+        ) : (
+          <div className="amg-error-carga" style={{ color: "var(--red)", fontSize: 13.5, maxWidth: 480, textAlign: "center" }}>
+            No se pudieron cargar los datos desde Supabase: {loadError}
+          </div>
+        )}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="amg-btn primary" onClick={() => { setLoadError(""); setLoading(true); setIntentoCarga((n) => n + 1); }}>Reintentar</button>
+          <button className="amg-btn" onClick={handleLogout}>Cerrar sesión</button>
         </div>
-        <button className="amg-btn" onClick={handleLogout}>Cerrar sesión</button>
       </div>
     );
   }

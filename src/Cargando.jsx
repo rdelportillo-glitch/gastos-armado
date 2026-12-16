@@ -106,7 +106,7 @@ function Castor() {
   );
 }
 
-export default function PantallaCarga() {
+export default function PantallaCarga({ reintentando = false }) {
   const [i, setI] = useState(0);
   const [pct, setPct] = useState(6);
   const [largo, setLargo] = useState(false);
@@ -124,7 +124,7 @@ export default function PantallaCarga() {
       <div style={{ width: 220, height: 6, background: "var(--panel-2)", borderRadius: 4, overflow: "hidden" }}>
         <div style={{ width: `${pct}%`, height: "100%", background: "var(--accent)", borderRadius: 4, transition: "width 0.3s linear" }} />
       </div>
-      <div style={{ color: "var(--text-faint)", fontSize: 12, minHeight: 16 }}>{largo ? "Esto está tardando un poco más de lo normal. Si no avanza, recarga con Ctrl+F5." : "Plataforma Operativa - Biver"}</div>
+      <div style={{ color: "var(--text-faint)", fontSize: 12, minHeight: 16 }}>{reintentando ? "La base de datos tardó en responder. Reintentando, no cierres la página…" : largo ? "Esto está tardando un poco más de lo normal. Si no avanza, recarga con Ctrl+F5." : "Plataforma Operativa - Biver"}</div>
     </div>
   );
 }
