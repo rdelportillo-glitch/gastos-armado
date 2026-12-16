@@ -20,10 +20,26 @@ export async function signOut() {
   await supabase.auth.signOut();
 }
 
+/* ------------------- REINTENTO DE FALLAS PASAJERAS -------------------- */
+// Una consulta que se pasó de tiempo o un corte momentáneo de red no debe dejar la plataforma sin abrir: se vuelve a intentar sola.
+// Los demás errores (permisos, una tabla que no existe...) salen de una vez: reintentarlos no los arregla.
+const PASAJERO = /statement timeout|canceling statement|57014|Failed to fetch|NetworkError|Load failed|fetch failed|JWT issued at future|PGRST303|PGRST00[0-3]|timed? ?out|\b50[234]\b|bad gateway|service unavailable|gateway time/i;
+export const esFallaPasajera = (e) => PASAJERO.test(`${e?.message || e || ""} ${e?.code || ""}`);
+const ESPERAS_REINTENTO = [1500, 4000, 9000];
+async function conReintento(consulta, alReintentar) {
+  for (let intento = 0; ; intento++) {
+    let r;
+    try { r = await consulta(); } catch (e) { r = { data: null, error: e }; }
+    if (!r.error || intento >= ESPERAS_REINTENTO.length || !esFallaPasajera(r.error)) return r;
+    alReintentar?.();
+    await new Promise((s) => setTimeout(s, ESPERAS_REINTENTO[intento]));
+  }
+}
+
 export async function getCurrentSessionProfile() {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return null;
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
+  const { data, error } = await conReintento(() => supabase.from("profiles").select("*").eq("id", session.user.id).single());
   if (error || !data) return null;
   return rowToProfile(data);
 }
@@ -90,11 +106,11 @@ export async function adminUpdateUserAuth({ userId, email, password }) {
 
 // Supabase devuelve como máximo 1000 filas por consulta. Las tablas que crecen todos los días
 // (gastos, servicios, movimientos de stock) se leen por páginas para no perder registros.
-async function selectAllPages(table, orderCol, ascending = false) {
+async function selectAllPages(table, orderCol, ascending = false, pedir = (consulta) => consulta()) {
   const PAGE = 1000;
   const out = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase.from(table).select("*").order(orderCol, { ascending }).order("id").range(from, from + PAGE - 1);
+    const { data, error } = await pedir(() => supabase.from(table).select("*").order(orderCol, { ascending }).order("id").range(from, from + PAGE - 1));
     if (error) return { data: null, error };
     out.push(...(data || []));
     if (!data || data.length < PAGE) break;
@@ -102,22 +118,24 @@ async function selectAllPages(table, orderCol, ascending = false) {
   return { data: out, error: null };
 }
 
-export async function loadAll() {
+// Cada consulta (y cada página de las tablas grandes) se reintenta por su cuenta: si falla una, no se vuelve a descargar lo demás.
+export async function loadAll({ alReintentar } = {}) {
+  const pedir = (consulta) => conReintento(consulta, alReintentar);
   const [tech, cat, sub, prod, exp, ast, asg, prof, aud, svc, stk, atypes, cau, sup] = await Promise.all([
-    supabase.from("technicians").select("*").order("code"),
-    supabase.from("categories").select("*").order("name"),
-    supabase.from("subcategories").select("*").order("name"),
-    supabase.from("products").select("*").order("name"),
-    selectAllPages("expenses", "date"),
-    supabase.from("assets").select("*").order("code"),
-    supabase.from("asset_assignments").select("*").order("from_date"),
-    supabase.from("profiles").select("*").order("name"),
-    supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(500),
-    selectAllPages("services", "date"),
-    selectAllPages("stock_movements", "date"),
-    supabase.from("asset_types").select("*").order("name"),
-    supabase.from("causales").select("*").order("name"),
-    supabase.from("suppliers").select("*").order("name"),
+    pedir(() => supabase.from("technicians").select("*").order("code")),
+    pedir(() => supabase.from("categories").select("*").order("name")),
+    pedir(() => supabase.from("subcategories").select("*").order("name")),
+    pedir(() => supabase.from("products").select("*").order("name")),
+    selectAllPages("expenses", "date", false, pedir),
+    pedir(() => supabase.from("assets").select("*").order("code")),
+    pedir(() => supabase.from("asset_assignments").select("*").order("from_date")),
+    pedir(() => supabase.from("profiles").select("*").order("name")),
+    pedir(() => supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(500)),
+    selectAllPages("services", "date", false, pedir),
+    selectAllPages("stock_movements", "date", false, pedir),
+    pedir(() => supabase.from("asset_types").select("*").order("name")),
+    pedir(() => supabase.from("causales").select("*").order("name")),
+    pedir(() => supabase.from("suppliers").select("*").order("name")),
   ]);
 
   // "causales" no se incluye en esta validación a propósito: si la tabla aún
