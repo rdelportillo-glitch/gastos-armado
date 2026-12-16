@@ -8,6 +8,8 @@ import { CSV_CARGA_HEADERS } from "./asignacion/csvCarga";
 export const FUE_TECNICO = "Técnico canceló";
 export const NOVEDAD_SI = "Novedad confirmada";
 export const NOVEDAD_NO = "Novedad no confirmada";
+// Respuestas que generan alerta de auditoría: el cliente desmiente lo que reportó el técnico (que el cliente canceló, o que hubo una novedad).
+export const RESULTADOS_ALERTA = [FUE_TECNICO, NOVEDAD_NO];
 export const CAUSAL_CANCELA = "CLIENTE CANCELA";
 export const CAUSAL_NO_ARMADO = "NO ARMADO POR NOVEDAD";
 export const CAUSAL_ARMADO_NOVEDAD = "ARMADO CON NOVEDAD";
@@ -134,18 +136,19 @@ export async function registrarAuditoria(fila) {
   return data;
 }
 
-// Alertas: los servicios cuya última respuesta concluyente es que canceló el técnico (si luego se corrige a "Cliente canceló", la alerta desaparece).
+// Alertas: los servicios cuya última respuesta concluyente es que canceló el técnico o que el cliente no confirma la novedad (si luego se corrige, la alerta desaparece).
+// Se decide por el resultado y no por la columna "alerta", que la base de datos solo marca para "Técnico canceló" (sql/84).
 export function alertasVigentes(auditorias) {
   const m = new Map();
   (auditorias || []).forEach((a) => { const k = llaveDe(a.servicio, a.fecha_cierre, a.causal); if (!m.has(k)) m.set(k, []); m.get(k).push(a); });
   const out = [];
-  m.forEach((lista) => { const { ultima, estado } = estadoAuditoria(lista); if (estado === FUE_TECNICO) out.push(ultima); });
+  m.forEach((lista) => { const { ultima, estado } = estadoAuditoria(lista); if (RESULTADOS_ALERTA.includes(estado)) out.push(ultima); });
   return out.sort((a, b) => porFecha(b, a));
 }
 
 export async function cargarAlertas({ userId }) {
   const desde = new Date(Date.now() - DIAS_ALERTA * 864e5).toISOString();
-  const recientes = await supabase.from("cancel_audits").select("*").eq("alerta", true).gte("created_at", desde).order("created_at", { ascending: false }).range(0, 199);
+  const recientes = await supabase.from("cancel_audits").select("*").in("resultado", RESULTADOS_ALERTA).gte("created_at", desde).order("created_at", { ascending: false }).range(0, 199);
   if (recientes.error) throw new Error(recientes.error.message);
   const servicios = [...new Set((recientes.data || []).map((a) => String(a.servicio)))];
   if (!servicios.length) return [];

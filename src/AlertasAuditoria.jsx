@@ -3,7 +3,8 @@ import { PhoneOff, X } from "lucide-react";
 import * as A from "./lib/auditoriaCancelacion";
 
 /* ============================================================================
-   Alertas de las auditorías de cancelación (Monitoreos → Auditorías): el cliente confirmó que NO canceló, fue el técnico.
+   Alertas de Monitoreos → Auditorías, cuando el cliente desmiente lo que reportó el técnico: no canceló (fue el técnico)
+   o no confirma la novedad de un NO ARMADO POR NOVEDAD o de un ARMADO CON NOVEDAD.
    Funcionan como las de la gestión preventiva (campana, cuadro emergente y franja) pero son aparte: otro ícono, otro color y su propia lista.
    Las ven el administrador y el operador.
 ============================================================================ */
@@ -36,10 +37,16 @@ export function useAlertasAuditoria(session) {
   return { activo, alertas, sinLeer: alertas.filter((x) => !x.leida), marcarLeidas, nueva, cerrarNueva: () => setNueva(null), recargar: cargar };
 }
 
+const tituloDe = (a) => (a.resultado === A.NOVEDAD_NO ? `EL CLIENTE NO CONFIRMA LA NOVEDAD (${a.causal})` : "EL CLIENTE NO CANCELÓ");
+function resumen(lista) {
+  const cancela = lista.filter((a) => a.resultado !== A.NOVEDAD_NO).length, novedad = lista.length - cancela;
+  return [cancela && `${cancela} ${cancela === 1 ? "cancelación que hizo" : "cancelaciones que hizo"} el técnico, no el cliente`, novedad && `${novedad} ${novedad === 1 ? "novedad que el cliente no confirma" : "novedades que el cliente no confirma"}`].filter(Boolean).join(" · ");
+}
+
 function Detalle({ a, ui }) {
   return (
     <>
-      <div style={{ fontWeight: 700, fontSize: 12.5, color: COLOR }}>EL CLIENTE NO CANCELÓ · Servicio {a.servicio}</div>
+      <div style={{ fontWeight: 700, fontSize: 12.5, color: COLOR }}>{tituloDe(a)} · Servicio {a.servicio}</div>
       <div style={{ fontSize: 12.5 }}>Técnico: <b>{a.technician_name || "sin técnico"}</b> · {a.cliente || "-"}</div>
       {(a.departamento || a.ciudad) && <div style={{ fontSize: 12 }}>📍 {[a.departamento, a.ciudad].filter(Boolean).join(" · ")}</div>}
       {a.productos && <div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{a.productos}</div>}
@@ -54,7 +61,7 @@ export function CampanaAuditoria({ al, ui, onIr }) {
   const [abierto, setAbierto] = useState(false);
   if (!al.activo) return null;
   const n = al.sinLeer.length;
-  const titulo = n ? `${n} alerta(s) de auditoría: el técnico canceló` : "Alertas de auditoría de cancelaciones";
+  const titulo = n ? `${n} alerta(s) de auditoría: ${resumen(al.sinLeer)}` : "Alertas de auditoría";
   return (
     <div style={{ position: "relative" }}>
       <button className="amg-btn ghost amg-campana-auditoria" style={{ padding: "4px 8px", position: "relative" }} title={titulo} aria-label={titulo} onClick={() => setAbierto((v) => !v)}>
@@ -68,7 +75,7 @@ export function CampanaAuditoria({ al, ui, onIr }) {
             {n > 0 && <button className="amg-btn ghost" style={{ marginLeft: "auto", fontSize: 11.5, padding: "2px 8px" }} onClick={() => al.marcarLeidas(al.sinLeer.map((x) => x.id))}>Marcar todo leído</button>}
             <X size={16} style={{ cursor: "pointer", marginLeft: n ? 0 : "auto" }} onClick={() => setAbierto(false)} />
           </div>
-          {al.alertas.length === 0 && <div style={{ padding: 16, fontSize: 12.5, color: "var(--text-faint)" }}>Sin alertas. Aquí llegan las auditorías en las que el cliente confirma que no canceló, sino el técnico.</div>}
+          {al.alertas.length === 0 && <div style={{ padding: 16, fontSize: 12.5, color: "var(--text-faint)" }}>Sin alertas. Aquí llegan las auditorías en las que el cliente dice que no canceló (fue el técnico) o no confirma la novedad que reportó el técnico.</div>}
           {al.alertas.map((a) => (
             <div key={a.id} style={{ padding: "9px 12px", borderBottom: "1px solid var(--border)", background: a.leida ? "transparent" : FONDO, opacity: a.leida ? 0.7 : 1 }}>
               <Detalle a={a} ui={ui} />
@@ -106,7 +113,7 @@ export function FranjaAuditoria({ al, ui, onIr, enModulo = false }) {
   return (
     <div className="amg-alert amg-franja-auditoria" style={{ display: "block", marginBottom: 12, background: FONDO, border: `1px solid ${COLOR}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, color: COLOR, flexWrap: "wrap" }}>
-        <PhoneOff size={15} /><b>Auditorías: {al.sinLeer.length} cancelación(es) que hizo el técnico, no el cliente</b>
+        <PhoneOff size={15} /><b>Auditorías: {resumen(al.sinLeer)}</b>
         <button className="amg-btn" style={{ marginLeft: "auto", fontSize: 11.5, padding: "2px 8px" }} onClick={() => al.marcarLeidas(al.sinLeer.map((x) => x.id))}>Marcar todo leído</button>
         {!enModulo && <button className="amg-btn ghost" style={{ fontSize: 11.5, padding: "2px 8px" }} onClick={() => onIr("auditoriacancel")}>Ver auditorías</button>}
       </div>

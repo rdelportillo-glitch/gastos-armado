@@ -124,7 +124,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
     <div>
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 12, lineHeight: 1.6 }}>
         Servicios que Extreme cerró como <b>CLIENTE CANCELA</b>, <b>NO ARMADO POR NOVEDAD</b> o <b>ARMADO CON NOVEDAD</b> (del reporte que se carga en Carga → Cargar reporte Extreme).
-        Llama al cliente y registra quién canceló o si confirma la novedad. Si canceló el técnico, se genera una alerta para administradores y operadores.
+        Llama al cliente y registra quién canceló o si confirma la novedad. Si canceló el técnico o el cliente no confirma la novedad, se genera una alerta para administradores y operadores.
       </div>
       <div className="amg-card" style={{ padding: 12, marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label className="amg-label" style={{ margin: 0 }}>Cerrados desde</label><input type="date" className="amg-input" style={{ width: 150 }} value={desde} onChange={(e) => setDesde(e.target.value)} />
@@ -241,7 +241,7 @@ export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
         servicio: g.servicio, fecha_cierre: g.dia, ...(tipo !== A.CAUSAL_CANCELA ? { causal: tipo } : {}), resultado, nota: [nota.trim(), verNotif ? resumenNotificacion(notif) : ""].filter(Boolean).join(" · ") || null, cliente: g.cliente || null, telefono: g.telefono || null,
         technician_id: g.technician_id || null, technician_name: g.tecnico || null, departamento: g.departamento || null, ciudad: g.ciudad || null, productos: g.productos.join(" · ") || null,
       });
-      await onSaved(`Auditoría guardada: servicio ${g.servicio} · ${resultado}.${resultado === A.FUE_TECNICO ? " Se generó la alerta para administradores y operadores." : ""}`);
+      await onSaved(`Auditoría guardada: servicio ${g.servicio} · ${resultado}.${A.RESULTADOS_ALERTA.includes(resultado) ? " Se generó la alerta para administradores y operadores." : ""}`);
     } catch (e) { setError(`No se pudo guardar: ${e.message}. ${SQL_PENDIENTE}`); setBusy(false); }
   };
   return (
@@ -265,7 +265,7 @@ export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
       </div>
       <label className="amg-label">Comentario {exigeNota(resultado) ? "* (qué dijo el cliente)" : ""}</label>
       <textarea className="amg-textarea" rows={3} value={nota} onChange={(e) => setNota(e.target.value)} />
-      {resultado === A.FUE_TECNICO && <div className="amg-alert warn" style={{ marginTop: 10 }}><AlertTriangle size={14} /> Se generará una alerta para administradores y operadores.</div>}
+      {A.RESULTADOS_ALERTA.includes(resultado) && <div className="amg-alert warn" style={{ marginTop: 10 }}><AlertTriangle size={14} /> Se generará una alerta para administradores y operadores.</div>}
       {verNotif && <div style={{ marginTop: 12 }}><NotificarNovedad g={g} agente={agente} ui={ui} value={notif} onChange={setNotif} /></div>}
       {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}
     </ui.Modal>
