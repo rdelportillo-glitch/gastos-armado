@@ -3199,7 +3199,7 @@ function MaestroFormModal({ title, fields, initial, locked, onSave, onClose }) {
               <select className="amg-select" value={f[fd.key] ?? ""} onChange={(e) => setF({ ...f, [fd.key]: e.target.value, ...Object.fromEntries((fd.resets || []).map((k) => [k, ""])) })}>
                 <option value="">Seleccionar...</option>
                 {(typeof fd.options === "function" ? fd.options(f) : fd.options).map((o) => <option key={o} value={o}>{o}</option>)}
-                {f[fd.key] && !(typeof fd.options === "function" ? fd.options(f) : fd.options).includes(f[fd.key]) && <option value={f[fd.key]}>{f[fd.key]} (no está en el maestro)</option>}
+                {f[fd.key] && !(typeof fd.options === "function" ? fd.options(f) : fd.options).map(String).includes(String(f[fd.key])) && <option value={f[fd.key]}>{f[fd.key]} (no está en el maestro)</option>}
               </select>
             ) : fd.type === "check" ? (
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, paddingTop: 6 }}>
@@ -3506,6 +3506,18 @@ function ImportMaestrosModal({ kind, onClose, onDone }) {
 
 const REGIONES_OPT = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: n, label: `Región ${n}` }));
 
+// Estrato de un barrio (sql/109). Con porcentaje viene del censo DANE 2018 (qué parte de sus viviendas está en ese estrato); sin porcentaje, se puso a mano.
+function CeldaEstrato({ z }) {
+  if (!z || z.estrato === null || z.estrato === undefined) return "-";
+  const pct = z.estrato_pct === null || z.estrato_pct === undefined ? null : Number(z.estrato_pct);
+  const mixto = pct !== null && pct < 50;
+  return (
+    <span className="amg-estrato" style={{ whiteSpace: "nowrap" }} title={pct === null ? "Puesto a mano" : `Estrato predominante según el DANE (Censo 2018): ${pct} % de las viviendas del barrio.${mixto ? " Es un barrio mixto: conviene revisarlo." : ""}`}>
+      <b className="amg-mono">{z.estrato}</b>{mixto && <span style={{ marginLeft: 6 }}><Badge text="Mixto" color="amber" /></span>}
+    </span>
+  );
+}
+
 function MaestroZonasBarrios({ db, persist, addAudit, session }) {
   const [sub, setSub] = useState("zonas");
   const [importOpen, setImportOpen] = useState(false);
@@ -3526,6 +3538,7 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
     { key: "name", label: "Zona equivalente", required: true, wide: true, upper: true },
     { key: "zone_type", label: "Tipo", type: "select", options: ["MUNICIPIO", "BARRIO"], required: true },
     { key: "region", label: "Región", type: "number", required: true },
+    { key: "estrato", label: "Estrato", type: "select", options: ["1", "2", "3", "4", "5", "6"], showIf: (f) => f.zone_type !== "MUNICIPIO" },
     { key: "zone_id", label: "IDZona (sector)", type: "number" }, { key: "cluster", label: "Cluster", type: "number" },
     { key: "head", label: "Cabecera" }, { key: "dept_abbr", label: "Abreviatura del departamento", upper: true },
     { key: "compatibility", label: "Z.Compatibilidad", type: "number" }, { key: "danger", label: "Peligrosidad" },
@@ -3565,11 +3578,12 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
         <MaestroLista {...common} key="zonas" entity="zona equivalente" table="geo_zones" orderBy="name" hasActive newLabel="Nueva zona"
           searchCols={["name", "head"]} searchPlaceholder="Buscar zona..." fields={zonaFields} rowLabel={(r) => r.name}
           exportar={{ archivo: "zonas_equivalentes", hoja: "Zonas equivalentes",
-            headers: ["Zona equivalente", "Tipo", "Región", "IDZona", "Cluster", "Cabecera", "Abreviatura depto.", "Compatibilidad", "Peligrosidad", "Latitud", "Longitud", "Km", "Tiempo (min)", "Viático Biver", "Viático Técnico", "Estado"],
-            fila: (r) => [r.name, r.zone_type, r.region, r.zone_id, r.cluster, r.head, r.dept_abbr, r.compatibility, r.danger, r.latitude, r.longitude, r.distance_km, r.travel_time, viaticoBiver(r, valorKm), viaticoTecnico(r, valorKmTec), r.active === false ? "Inactivo" : "Activo"].map((v) => v ?? "") }}
-          filtersDef={[{ key: "region", label: "Todas las regiones", options: REGIONES_OPT }, { key: "zone_type", label: "Todos los tipos", options: [{ value: "MUNICIPIO", label: "Municipio" }, { value: "BARRIO", label: "Barrio" }] }]}
+            headers: ["Zona equivalente", "Tipo", "Estrato", "% de viviendas en ese estrato", "Región", "IDZona", "Cluster", "Cabecera", "Abreviatura depto.", "Compatibilidad", "Peligrosidad", "Latitud", "Longitud", "Km", "Tiempo (min)", "Viático Biver", "Viático Técnico", "Estado"],
+            fila: (r) => [r.name, r.zone_type, r.estrato, r.estrato_pct, r.region, r.zone_id, r.cluster, r.head, r.dept_abbr, r.compatibility, r.danger, r.latitude, r.longitude, r.distance_km, r.travel_time, viaticoBiver(r, valorKm), viaticoTecnico(r, valorKmTec), r.active === false ? "Inactivo" : "Activo"].map((v) => v ?? "") }}
+          filtersDef={[{ key: "region", label: "Todas las regiones", options: REGIONES_OPT }, { key: "zone_type", label: "Todos los tipos", options: [{ value: "MUNICIPIO", label: "Municipio" }, { value: "BARRIO", label: "Barrio" }] },
+            { key: "estrato", label: "Todos los estratos", options: [...[1, 2, 3, 4, 5, 6].map((n) => ({ value: n, label: `Estrato ${n}` })), { value: "__null__", label: "Sin estrato" }] }]}
           columns={[
-            { label: "Zona equivalente", key: "name" }, { label: "Tipo", key: "zone_type" }, { label: "Región", key: "region", mono: true }, { label: "IDZona", key: "zone_id", mono: true },
+            { label: "Zona equivalente", key: "name" }, { label: "Tipo", key: "zone_type" }, { label: "Estrato", render: (r) => <CeldaEstrato z={r} /> }, { label: "Región", key: "region", mono: true }, { label: "IDZona", key: "zone_id", mono: true },
             { label: "Compat.", key: "compatibility", mono: true }, { label: "Km", key: "distance_km", mono: true },
             { label: "Viático Biver", mono: true, render: (r) => { const v = viaticoBiver(r, valorKm), propio = r.valor_km !== null && r.valor_km !== undefined; return v === null ? "-" : <b style={{ whiteSpace: "nowrap" }} title={propio ? `Con el valor propio de esta zona: ${pesosZona(r.valor_km)} por km` : undefined}>{pesosZona(v)}{propio ? " *" : ""}</b>; } },
             { label: "Viático Técnico", mono: true, render: (r) => { const v = viaticoTecnico(r, valorKmTec); return v === null ? "-" : <b style={{ whiteSpace: "nowrap" }}>{pesosZona(v)}</b>; } },
@@ -3578,10 +3592,10 @@ function MaestroZonasBarrios({ db, persist, addAudit, session }) {
           ]} />
       )}
       {sub === "barrios" && (
-        <MaestroLista {...common} key="barrios" entity="barrio" table="geo_neighborhoods" select="*,zone:geo_zones(name)" orderBy="city" hasActive newLabel="Nuevo barrio"
+        <MaestroLista {...common} key="barrios" entity="barrio" table="geo_neighborhoods" select="*,zone:geo_zones(name,estrato,estrato_pct)" orderBy="city" hasActive newLabel="Nuevo barrio"
           searchCols={["city", "neighborhood"]} searchPlaceholder="Buscar ciudad o barrio..." fields={barrioFields} rowLabel={(r) => `${r.city} · ${r.neighborhood}`}
           filtersDef={[{ key: "region", label: "Todas las regiones", options: REGIONES_OPT }]}
-          columns={[{ label: "Ciudad", key: "city" }, { label: "Barrio", key: "neighborhood" }, { label: "Zona equivalente", render: (r) => r.zone?.name || "-" }, { label: "Región", key: "region", mono: true }, { label: "Tipo", key: "zone_type" }]} />
+          columns={[{ label: "Ciudad", key: "city" }, { label: "Barrio", key: "neighborhood" }, { label: "Zona equivalente", render: (r) => r.zone?.name || "-" }, { label: "Estrato", render: (r) => <CeldaEstrato z={r.zone} /> }, { label: "Región", key: "region", mono: true }, { label: "Tipo", key: "zone_type" }]} />
       )}
       {sub === "deptos" && (
         <MaestroLista {...common} key="deptos" entity="departamento/región" table="geo_abbreviations" pk="abbr" orderBy="region_id" newLabel="Nueva abreviatura"
