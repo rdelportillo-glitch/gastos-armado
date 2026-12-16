@@ -38,8 +38,39 @@ export async function inventarioVentas(tecnicoId = null) {
   if (error) throw new Error(error.message);
   return (data || []).map((r) => ({
     technicianId: r.technician_id, productId: r.product_id, nombre: r.product_name, precio: Number(r.unit_price), comision: Number(r.commission), enVenta: !!r.price_active,
-    entregado: Number(r.entregado), vendido: Number(r.vendido), stock: Number(r.stock),
+    entregado: Number(r.entregado), vendido: Number(r.vendido), baja: Number(r.baja || 0), stock: Number(r.stock),
   }));
+}
+
+// ------------------------------- Bajas del inventario de un técnico (sql/106) -------------------------------
+// Unidades dañadas, derramadas, perdidas o vencidas: se le descuentan de su stock. Se crean y se anulan solo con funciones de la base de datos.
+export const MOTIVOS_BAJA = ["Dañado", "Derramado", "Perdido", "Vencido", "Otro"];
+
+export async function cargarBajas() {
+  const out = [];
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await supabase.from("tecnico_bajas").select("*").order("created_at", { ascending: false }).range(start, start + 499);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 500) break;
+  }
+  return out.map((b) => ({
+    id: b.id, consecutivo: b.consecutive, fecha: String(b.baja_date).slice(0, 10), technicianId: b.technician_id, productId: b.product_id, producto: b.product_name, cantidad: Number(b.quantity),
+    motivo: b.reason, nota: b.notes || "", soportePath: b.proof_path || "", registro: b.created_by_name || "", estado: b.status, motivoAnulacion: b.void_reason || "",
+  }));
+}
+
+// payload: { id, technician_id, product_id, quantity, reason, notes, baja_date, proof_path?, proof_name? }. El id lo pone la pantalla: repetir el guardado no duplica la baja.
+export async function registrarBaja(payload) {
+  const { data, error } = await supabase.rpc("registrar_baja_tecnico", { p: payload });
+  if (error) throw new Error(msg(error));
+  return data;
+}
+
+export async function anularBaja(id, motivo) {
+  const { data, error } = await supabase.rpc("anular_baja_tecnico", { p_baja: id, p_motivo: motivo });
+  if (error) throw new Error(msg(error));
+  return data;
 }
 
 // ------------------------------------------ Ventas ------------------------------------------

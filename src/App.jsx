@@ -22,6 +22,7 @@ import MonitoreosCronograma from "./MonitoreosCronograma";
 import HistoricoModule from "./Historico";
 import TableroVentas from "./TableroVentas";
 import ReporteGestiones from "./ReporteGestiones";
+import BajasTecnico from "./BajasTecnico";
 import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
@@ -2463,12 +2464,13 @@ function TecnicoFormModal({ tech, technicians, coordCfg, onClose, onSave }) {
 // Insumos que tiene una persona según los registros: lo entregado (Inventario → Entregas, sin anuladas) menos lo que vendió en Ventas. El consumo en los trabajos no se registra.
 function InventarioPersona({ db, techId }) {
   const [vendidos, setVendidos] = useState(new Map());
+  const [bajas, setBajas] = useState(new Map());
   const [errorVentas, setErrorVentas] = useState("");
   useEffect(() => {
     let alive = true;
-    setVendidos(new Map()); setErrorVentas("");
+    setVendidos(new Map()); setBajas(new Map()); setErrorVentas("");
     inventarioVentas(techId)
-      .then((l) => { if (alive) setVendidos(new Map(l.filter((r) => r.technicianId === techId).map((r) => [`p:${r.productId}`, r.vendido]))); })
+      .then((l) => { if (alive) { const suyos = l.filter((r) => r.technicianId === techId); setVendidos(new Map(suyos.map((r) => [`p:${r.productId}`, r.vendido]))); setBajas(new Map(suyos.map((r) => [`p:${r.productId}`, r.baja]))); } })
       .catch((e) => { if (alive) setErrorVentas(e.message); });
     return () => { alive = false; };
   }, [techId]);
@@ -2482,9 +2484,10 @@ function InventarioPersona({ db, techId }) {
     if (!f.ultima || m.date > f.ultima.date) f.ultima = m;
     porInsumo.set(k, f);
   });
-  const filas = [...porInsumo.values()].map((f) => { const vendido = vendidos.get(f.key) || 0; return { ...f, vendido, saldo: f.entregado - vendido }; })
+  const filas = [...porInsumo.values()].map((f) => { const vendido = vendidos.get(f.key) || 0, baja = bajas.get(f.key) || 0; return { ...f, vendido, baja, saldo: f.entregado - vendido - baja }; })
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   const hayVentas = filas.some((f) => f.vendido > 0);
+  const hayBajas = filas.some((f) => f.baja > 0);
 
   return (
     <div className="amg-card amg-inventario-persona" style={{ padding: 14, marginBottom: 14 }}>
@@ -2494,13 +2497,14 @@ function InventarioPersona({ db, techId }) {
         <>
           <div style={{ overflowX: "auto" }}>
             <table className="amg-table">
-              <thead><tr><th>Insumo</th><th>Subcategoría</th><th>Entregado</th>{hayVentas && <th>Vendido</th>}<th>En inventario</th><th>Última entrega</th></tr></thead>
+              <thead><tr><th>Insumo</th><th>Subcategoría</th><th>Entregado</th>{hayVentas && <th>Vendido</th>}{hayBajas && <th>De baja</th>}<th>En inventario</th><th>Última entrega</th></tr></thead>
               <tbody>
                 {filas.map((f) => (
                   <tr key={f.key}>
                     <td>{f.nombre}</td><td>{f.sub}</td>
                     <td className="amg-mono">{f.entregado}</td>
                     {hayVentas && <td className="amg-mono">{f.vendido || "-"}</td>}
+                    {hayBajas && <td className="amg-mono">{f.baja || "-"}</td>}
                     <td className="amg-mono" style={{ fontWeight: 700, color: f.saldo > 0 ? undefined : "var(--text-faint)" }}>{f.saldo}</td>
                     <td><span className="amg-mono">{fmtDate(f.ultima.date)}</span> <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{f.ultima.consecutive || ""} · {f.ultima.quantity} und.{f.entregas > 1 ? ` · ${f.entregas} entregas` : ""}</span></td>
                   </tr>
@@ -2508,7 +2512,7 @@ function InventarioPersona({ db, techId }) {
               </tbody>
             </table>
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>En inventario = lo entregado (sin entregas anuladas) menos lo vendido en Ventas. El consumo en los trabajos no se registra, así que no se descuenta.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>En inventario = lo entregado (sin entregas anuladas) menos lo vendido en Ventas y menos lo dado de baja (Inventario → Bajas de técnicos). El consumo en los trabajos no se registra, así que no se descuenta.</div>
         </>
       )}
     </div>
@@ -5352,13 +5356,15 @@ function Inventario({ db, persist, addAudit, session }) {
     <div>
       <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
         <button className={`amg-btn ${scope === "insumos" ? "primary" : ""}`} onClick={() => setScope("insumos")}>Insumos</button>
-        <button className={`amg-btn ${scope === "activos" ? "primary" : ""}`} onClick={() => setScope("activos")}>Activos y herramientas</button>
+        <button className={`amg-btn ${scope === "activos" ? "primary" : ""}`} onClick={() => { setScope("activos"); if (tab === "bajas") setTab("stock"); }}>Activos y herramientas</button>
       </div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
         <div className={`amg-tab ${tab === "stock" ? "active" : ""}`} onClick={() => setTab("stock")}>Stock actual</div>
         <div className={`amg-tab ${tab === "compras" ? "active" : ""}`} onClick={() => setTab("compras")}>Compras (entradas)</div>
         <div className={`amg-tab ${tab === "entregas" ? "active" : ""}`} onClick={() => setTab("entregas")}>Entregas a técnicos (salidas)</div>
+        {scope === "insumos" && <div className={`amg-tab ${tab === "bajas" ? "active" : ""}`} onClick={() => setTab("bajas")}>Bajas de técnicos (daños)</div>}
       </div>
+      {scope === "insumos" && tab === "bajas" && <BajasTecnico db={db} session={session} ui={ASIGNACION_UI} persist={persist} addAudit={addAudit} />}
       {scope === "insumos" && tab === "stock" && <StockActual db={db} />}
       {scope === "insumos" && tab === "compras" && <MovimientosCompras db={db} persist={persist} addAudit={addAudit} session={session} canWrite={canWrite} />}
       {scope === "insumos" && tab === "entregas" && <MovimientosEntregas db={db} persist={persist} addAudit={addAudit} session={session} canWrite={canWrite} />}
