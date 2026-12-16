@@ -40,7 +40,7 @@ function Tarjeta({ label, valor, delta, nota, accent }) {
 
 export default function TableroVentas({ db, session, ui }) {
   const esAdmin = session && session.role === "admin";
-  const [f, setF] = useState(() => ({ ...X.mesVigente(hoyLocal()), incluir: X.INCLUIR_TODOS }));
+  const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: X.mesVigente(h).desde, hasta: h, incluir: X.INCLUIR_TODOS }; });
   const [datos, setDatos] = useState({ ventas: [], ofertas: [] });
   const [auditorias, setAuditorias] = useState([]);
   const [costos, setCostos] = useState({ porDefecto: "", productos: {} });
@@ -50,7 +50,7 @@ export default function TableroVentas({ db, session, ui }) {
   const [aviso, setAviso] = useState("");
   const [guardando, setGuardando] = useState(false);
   const rangoOk = !!f.desde && !!f.hasta && f.desde <= f.hasta;
-  const previo = rangoOk ? X.periodoAnterior(f.desde, f.hasta) : null;
+  const previo = rangoOk ? X.periodoComparable(f.desde, f.hasta) : null;
 
   // Descuentos por auditoría y costos: una sola vez.
   useEffect(() => {
@@ -86,7 +86,7 @@ export default function TableroVentas({ db, session, ui }) {
   const proy = X.proyeccion({ precio: precioFF, costo: costoFF, unidadesReales: ff ? ff.unidades : 0 });
   const unidadesFF = ff ? ff.unidades : 0;
 
-  const presets = () => { const h = hoyLocal(); return [["Este mes", X.mesVigente(h)], ["Mes anterior", X.mesAnterior(h)], ["Últimos 30 días", { desde: X.sumarDias(h, -29), hasta: h }], ["Este año", X.anioVigente(h)]]; };
+  const presets = () => { const h = hoyLocal(); return [["Este mes", { desde: X.mesVigente(h).desde, hasta: h }], ["Mes anterior", X.mesAnterior(h)], ["Últimos 30 días", { desde: X.sumarDias(h, -29), hasta: h }], ["Este año", { desde: X.anioVigente(h).desde, hasta: h }]]; };
   const costoCambiado = editCostos && JSON.stringify(editCostos) !== JSON.stringify(costos);
   const setCostoProducto = (id, v) => setEditCostos((c) => ({ ...c, productos: { ...c.productos, [id]: v } }));
   const guardar = async () => {
@@ -133,6 +133,7 @@ export default function TableroVentas({ db, session, ui }) {
       {rangoOk && cargando && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando...</div>}
 
       {act && (<>
+        <div className="amg-tab-comparado" style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 8 }}>Los porcentajes comparan contra el {ui.fmtDate(previo.desde)} al {ui.fmtDate(previo.hasta)}.</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px,1fr))", gap: 12, marginBottom: 14 }}>
           <Tarjeta label="Venta total" valor={fmtCOP(act.total.venta)} delta={X.variacion(act.total.venta, ant.total.venta)} accent />
           <Tarjeta label="Ganancia Biver" valor={fmtCOP(act.total.ganancia)} delta={X.variacion(act.total.ganancia, ant.total.ganancia)} accent />

@@ -38,6 +38,24 @@ export function mesAnterior(hoy) {
 }
 export function anioVigente(hoy) { const y = dia(hoy).slice(0, 4); return { desde: `${y}-01-01`, hasta: `${y}-12-31` }; }
 
+// Con qué se compara un período: un mes (completo o corrido hasta hoy) contra los mismos días del mes anterior, el año contra las mismas fechas del año pasado
+// y cualquier otro rango contra los días inmediatamente anteriores.
+export function periodoComparable(desde, hasta) {
+  const d = dia(desde), h = dia(hasta);
+  if (d.slice(8) === "01" && d.slice(0, 7) === h.slice(0, 7)) {
+    const previo = mesAnterior(d);
+    if (h === mesVigente(d).hasta) return previo;
+    const tope = previo.hasta.slice(8);
+    return { desde: previo.desde, hasta: `${previo.desde.slice(0, 8)}${h.slice(8) < tope ? h.slice(8) : tope}` };
+  }
+  if (d.slice(5) === "01-01" && d.slice(0, 4) === h.slice(0, 4)) {
+    const y = Number(d.slice(0, 4)) - 1;
+    const tope = mesVigente(`${y}-${h.slice(5, 7)}-01`).hasta.slice(8);
+    return { desde: `${y}-01-01`, hasta: `${y}-${h.slice(5, 8)}${h.slice(8) < tope ? h.slice(8) : tope}` };
+  }
+  return periodoAnterior(d, h);
+}
+
 // Variación porcentual frente al período anterior (null cuando no hay con qué comparar).
 export const variacion = (actual, previo) => (num(previo) > 0 ? (num(actual) - num(previo)) / num(previo) : null);
 
