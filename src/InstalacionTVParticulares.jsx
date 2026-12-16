@@ -199,7 +199,7 @@ function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave })
   // Tarifa según el estrato del barrio. Al editar sin cambiar de barrio se conserva la que se acordó.
   const mismoBarrio = !!order && f.city === (order.city || "") && f.neighborhood === (order.neighborhood || "");
   const zona = f.city ? locate(masters.M, masters.idx, f.department, f.city, f.neighborhood).zona || "" : "";
-  const est = useEstrato(zona, mismoBarrio ? offer : null);
+  const est = useEstrato(zona, mismoBarrio ? offer : null, f.department, cfg);
   const cfgTarifa = T.cfgEstrato(cfg, est.estrato);
   const precio = X.precioDe(cfg, offer, { ...f, estrato: est.estrato });
   const valor = valorEd ?? (precio.total ? String(precio.total) : "");
