@@ -78,14 +78,14 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
     setBusy(true); setError("");
     try {
       let soporte = null;
-      if (pago === "Transferencia") {
+      if (archivo) {
         const clave = `${tecId}|${archivo.name}|${archivo.size}`;
         if (!subido.current || subido.current.clave !== clave) subido.current = { clave, ...(await V.subirSoporteVenta(tecId, archivo)) };
         soporte = subido.current;
       }
       const v = await V.registrarVenta({
         ...(esTecnico ? {} : { technician_id: tecId, sale_date: fecha }), origin: origen, service_no: servicio.trim(), customer_name: cliente.trim(), doc_type: tipoDoc, doc_number: doc.trim().replace(/[.\s,]/g, ""),
-        payment_method: pago, payment_ref: pago === "Transferencia" ? ref.trim() : "", payment_proof_path: soporte ? soporte.path : "", payment_proof_name: soporte ? soporte.nombre : "", notes: nota.trim(), items: lin.filter((l) => l.p && l.cant > 0).map((l) => ({ product_id: l.productId, quantity: l.cant })),
+        payment_method: pago, payment_ref: soporte ? ref.trim() : "", payment_proof_path: soporte ? soporte.path : "", payment_proof_name: soporte ? soporte.nombre : "", notes: nota.trim(), items: lin.filter((l) => l.p && l.cant > 0).map((l) => ({ product_id: l.productId, quantity: l.cant })),
       });
       onGuardada(v);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -143,8 +143,22 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 14 }}>
         <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Forma de pago</label>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{V.PAGOS.map((p) => <button key={p} type="button" className={`amg-btn ${pago === p ? "primary" : ""}`} style={{ flex: "1 1 140px", justifyContent: "center", padding: "9px 12px" }} onClick={() => setPago(p)}>{p}</button>)}</div>
-          {pago !== "Transferencia" && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 4 }}>Si el cliente paga por transferencia, elige Transferencia: ahí se adjunta el soporte del pago.</div>}
         </div>
+        {pago === "Efectivo" && (
+          <div className="amg-venta-efectivo" style={{ gridColumn: "1 / -1", padding: 10, background: "var(--panel-2)", borderRadius: 6 }}>
+            <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 4 }}>El cliente paga en efectivo y el valor se transfiere a Biver{total > 0 ? `: ${V.fmtCOP(total)}` : ""}</div>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>{esTecnico ? "Si ya transferiste, adjunta el comprobante. Si no, registra la venta: queda «Por transferir» y lo adjuntas después." : "Si el técnico ya transfirió, adjunta el comprobante. Si no, la venta queda «Por transferir» hasta que se adjunte."}</div>
+            <div style={{ marginBottom: 8 }}><DatosTransferencia cfg={datosCfg} compacto /></div>
+            <label className="amg-btn" style={{ cursor: "pointer" }}><Paperclip size={14} /> {archivo ? "Cambiar soporte" : "Ya transferí: adjuntar soporte (opcional)"}
+              <input type="file" className="amg-venta-soporte" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => { setArchivo(e.target.files[0] || null); e.target.value = ""; }} /></label>
+            {archivo && <>
+              <span style={{ marginLeft: 8, fontSize: 12.5 }}><FileText size={13} /> {archivo.name}</span>
+              <button type="button" className="amg-btn ghost" style={{ marginLeft: 6 }} title="Quitar el soporte" onClick={() => setArchivo(null)}><X size={14} /></button>
+              <label className="amg-label" style={{ marginTop: 8 }}>Referencia o número de aprobación (opcional)</label>
+              <input className="amg-input amg-mono" value={ref} onChange={(e) => setRef(e.target.value)} />
+            </>}
+          </div>
+        )}
         {pago === "Transferencia" && (
           <div ref={cajaTransfer} style={{ gridColumn: "1 / -1", padding: 10, background: "var(--panel-2)", borderRadius: 6, border: archivo ? "1px solid transparent" : "1px solid var(--red)" }}>
             <div style={{ marginBottom: 8 }}><DatosTransferencia cfg={datosCfg} compacto /></div>
@@ -160,6 +174,52 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
         <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Observación (opcional)</label><input className="amg-input" value={nota} onChange={(e) => setNota(e.target.value)} /></div>
       </div>
       {problemas.length > 0 && <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--red)" }}>Para registrar falta: {problemas[0]}</div>}
+    </ui.Modal>
+  );
+}
+
+/* ------------- Registrar la transferencia a Biver de ventas en efectivo (un comprobante puede pagar varias) ------------- */
+function TransferenciaModal({ ventas, nombre, ui, esTecnico, datosCfg, onClose, onGuardada }) {
+  const [marcadas, setMarcadas] = useState(() => new Set(ventas.map((v) => v.id)));
+  const [ref, setRef] = useState("");
+  const [archivo, setArchivo] = useState(null);
+  const subido = useRef(null); // si falla el guardado y se reintenta, el archivo no se sube otra vez
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const elegidas = ventas.filter((v) => marcadas.has(v.id));
+  const total = elegidas.reduce((s, v) => s + v.total, 0);
+  const cambiar = (id) => setMarcadas((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const guardar = async () => {
+    setBusy(true); setError("");
+    try {
+      const tec = ventas[0].technicianId, clave = `${tec}|${archivo.name}|${archivo.size}`;
+      if (!subido.current || subido.current.clave !== clave) subido.current = { clave, ...(await V.subirSoporteVenta(tec, archivo)) };
+      await V.registrarTransferencia(elegidas, subido.current, ref.trim());
+      onGuardada(elegidas, total);
+    } catch (e) { setError(e.message); setBusy(false); }
+  };
+  return (
+    <ui.Modal title={esTecnico ? "Registrar mi transferencia a Biver" : `Registrar la transferencia de ${nombre}`} onClose={busy ? () => {} : onClose} width={560}
+      footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cancelar</button><button className="amg-btn primary amg-transferencia-guardar" disabled={busy || !archivo || !elegidas.length} onClick={guardar}>{busy ? "Guardando..." : `Guardar · ${V.fmtCOP(total)}`}</button></>}>
+      {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
+      <label className="amg-label">Ventas en efectivo que cubre esta transferencia</label>
+      <div className="amg-transferencia-ventas" style={{ border: "1px solid var(--border)", borderRadius: 6, padding: 6, maxHeight: 220, overflowY: "auto" }}>
+        {ventas.map((v) => (
+          <label key={v.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "5px 2px", fontSize: 12.5 }}>
+            <input type="checkbox" checked={marcadas.has(v.id)} onChange={() => cambiar(v.id)} />
+            <span style={{ flex: 1 }}><b className="amg-mono">{v.consecutivo}</b> · {ui.fmtDate(v.fecha)} · {v.cliente}</span>
+            <b className="amg-mono">{V.fmtCOP(v.total)}</b>
+          </label>
+        ))}
+      </div>
+      <div className="amg-transferencia-total" style={{ margin: "10px 0", fontSize: 14 }}>Valor a transferir: <b>{V.fmtCOP(total)}</b></div>
+      <DatosTransferencia cfg={datosCfg} compacto />
+      <label className="amg-label" style={{ marginTop: 10 }}>Referencia o número de aprobación (opcional)</label>
+      <input className="amg-input amg-mono" value={ref} onChange={(e) => setRef(e.target.value)} />
+      <label className="amg-label" style={{ marginTop: 10, color: archivo ? undefined : "var(--red)", fontWeight: 700 }}>Soporte de la transferencia (foto o PDF del comprobante) · obligatorio</label>
+      <label className={`amg-btn ${archivo ? "" : "primary"}`} style={{ cursor: "pointer" }}><Paperclip size={14} /> {archivo ? "Cambiar soporte" : "Adjuntar soporte (foto o PDF)"}
+        <input type="file" className="amg-transferencia-soporte" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => { setArchivo(e.target.files[0] || null); e.target.value = ""; }} /></label>
+      {archivo && <span style={{ marginLeft: 8, fontSize: 12.5 }}><FileText size={13} /> {archivo.name}</span>}
     </ui.Modal>
   );
 }
@@ -183,7 +243,9 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const [anulando, setAnulando] = useState(null);
   const [motivo, setMotivo] = useState("");
   const [abierta, setAbierta] = useState(null);
-  const [f, setF] = useState({ tec: "", estado: "", busca: "" });
+  const [f, setF] = useState({ tec: "", estado: "", cobro: "", busca: "" });
+  const [pendientes, setPendientes] = useState([]); // ventas por transferir a Biver, de cualquier fecha
+  const [transfiriendo, setTransfiriendo] = useState(null); // technicianId de quien se va a registrar la transferencia
   const [catalogo, setCatalogo] = useState(null);
   const [historial, setHistorial] = useState([]);
   const [edit, setEdit] = useState({}); // productId → { precio, comision, activo }
@@ -191,22 +253,32 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const [busy, setBusy] = useState("");
   const [datosCfg, setDatosCfg] = useState(null); // cuenta y llave para la transferencia (Instalación de TV → Configuración)
   useEffect(() => { loadTvConfig().then(setDatosCfg).catch(() => {}); }, []);
-  // El técnico puede cambiar el soporte de su venta hasta 2 horas después de registrarla; administrador y operador, siempre.
-  const puedeCambiarSoporte = (v) => v.estado === "Activa" && v.pago === "Transferencia" && (puedeAnular || (esTecnico && Date.now() - new Date(v.creadaEn).getTime() < 2 * 3600 * 1000));
+  // El técnico adjunta el soporte cuando falta y lo puede cambiar durante 2 horas, mientras no esté verificado; administrador y operador, siempre. La base de datos exige lo mismo.
+  const puedeCambiarSoporte = (v) => v.estado === "Activa" && (puedeAnular || (esTecnico && !v.cobroVerificado && !v.cobroNomina && (!v.soportePath || Date.now() - new Date(v.soporteEn || v.creadaEn).getTime() < 2 * 3600 * 1000)));
   const verSoporte = async (v) => { setError(""); try { window.open(await V.urlSoporteVenta(v.soportePath), "_blank", "noopener"); } catch (e) { setError(`No se pudo abrir el soporte: ${e.message}`); } };
   const cambiarSoporte = async (v, file) => {
     if (!file) return;
     setBusy(`sop-${v.id}`); setError(""); setMsg("");
-    try { await V.adjuntarSoporteVenta(v, file); setMsg(`Soporte de la venta ${v.consecutivo} guardado.`); setRecarga((n) => n + 1); } catch (e) { setError(e.message); }
+    try { await V.registrarTransferencia([v], await V.subirSoporteVenta(v.technicianId, file)); setMsg(`Soporte de la venta ${v.consecutivo} guardado.`); setRecarga((n) => n + 1); } catch (e) { setError(e.message); }
+    setBusy("");
+  };
+  const CONTROL = { verificar: "Comprobante verificado", quitar_verificacion: "Verificación quitada", nomina: "Se descuenta por nómina", quitar_nomina: "Ya no se descuenta por nómina", por_transferir: "Pasa a por transferir" };
+  const controlar = async (v, accion) => {
+    setBusy(`cobro-${v.id}`); setError(""); setMsg("");
+    try {
+      await V.controlCobro(v.id, accion);
+      persist(addAudit(db, { userId: session.id, action: "Control del cobro de venta", record: v.consecutivo, oldValue: V.estadoCobro(v), newValue: CONTROL[accion] }));
+      setMsg(`Venta ${v.consecutivo}: ${CONTROL[accion].toLowerCase()}.`); setRecarga((n) => n + 1);
+    } catch (e) { setError(e.message); }
     setBusy("");
   };
 
   useEffect(() => {
     let alive = true;
     setError("");
-    Promise.all([V.cargarVentas({ from, to }), V.inventarioVentas()])
-      .then(([v, i]) => { if (alive) { setVentas(v); setInv(i); } })
-      .catch((e) => { if (alive) { setVentas([]); setInv([]); setError(`${e.message}. Si es la primera vez, falta correr el SQL de Comercial / Ventas (sql/58) en Supabase.`); } });
+    Promise.all([V.cargarVentas({ from, to }), V.inventarioVentas(), V.cargarPorTransferir()])
+      .then(([v, i, p]) => { if (alive) { setVentas(v); setInv(i); setPendientes(p); } })
+      .catch((e) => { if (alive) { setVentas([]); setInv([]); setPendientes([]); setError(`${e.message}. Si es la primera vez, falta correr el SQL de Comercial / Ventas (sql/58) en Supabase.`); } });
     return () => { alive = false; };
   }, [from, to, recarga]);
   useEffect(() => {
@@ -219,12 +291,18 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const nombreTec = (id) => ((db.technicians || []).find((t) => t.id === id) || {}).name?.replace(/_/g, " ") || "-";
   const filas = useMemo(() => {
     const q = V.plano(f.busca);
-    return (ventas || []).filter((v) => (!f.tec || v.technicianId === f.tec) && (!f.estado || v.estado === f.estado)
+    return (ventas || []).filter((v) => (!f.tec || v.technicianId === f.tec) && (!f.estado || v.estado === f.estado) && (!f.cobro || V.estadoCobro(v) === f.cobro)
       && (!q || V.plano(`${v.consecutivo} ${v.cliente} ${v.documento} ${v.servicio} ${nombreTec(v.technicianId)}`).includes(q)));
   }, [ventas, f, db.technicians]);
   const R = useMemo(() => V.resumirVentas(filas), [filas]);
   const tecnicosConVentas = useMemo(() => [...new Set((ventas || []).map((v) => v.technicianId))].map((id) => ({ id, name: nombreTec(id) })).sort((a, b) => a.name.localeCompare(b.name, "es")), [ventas, db.technicians]);
   const misProductos = (inv || []).filter((r) => r.enVenta || r.stock > 0);
+  const deudas = useMemo(() => {
+    const m = new Map();
+    pendientes.forEach((v) => { const t = m.get(v.technicianId) || { id: v.technicianId, ventas: [], total: 0 }; t.ventas.push(v); t.total += v.total; m.set(v.technicianId, t); });
+    return [...m.values()].sort((a, b) => b.total - a.total);
+  }, [pendientes]);
+  const totalPendiente = pendientes.reduce((s, v) => s + v.total, 0);
 
   const productosStock = (db.products || []).filter((p) => p.trackStock && p.active).sort((a, b) => a.name.localeCompare(b.name, "es"));
   const filaCat = (pid) => (catalogo || []).find((c) => c.product_id === pid);
@@ -251,8 +329,8 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   };
 
   const exportarVentas = () => ui.downloadCSV(`ventas_${from}_${to}.csv`,
-    ["Consecutivo", "Fecha", "Técnico", "Origen", "Servicio", "Cliente", "Tipo doc.", "Documento", "Producto", "Cantidad", "Precio unitario", "Total línea", "Comisión línea", "Forma de pago", "Referencia de la transferencia", "Soporte adjunto", "Estado", "Observación"],
-    filas.flatMap((v) => v.items.map((i) => [v.consecutivo, v.fecha, nombreTec(v.technicianId), v.origen === "servicio" ? "Servicio" : "Particular", v.servicio, v.cliente, v.tipoDoc, v.documento, i.nombre, i.cantidad, i.precio, i.total, i.comisionTotal, v.pago, v.referencia, v.pago === "Transferencia" ? (v.soportePath ? "Sí" : "No") : "", v.estado, v.nota])));
+    ["Consecutivo", "Fecha", "Técnico", "Origen", "Servicio", "Cliente", "Tipo doc.", "Documento", "Producto", "Cantidad", "Precio unitario", "Total línea", "Comisión línea", "Forma de pago", "Referencia de la transferencia", "Soporte adjunto", "Control del cobro", "Estado", "Observación"],
+    filas.flatMap((v) => v.items.map((i) => [v.consecutivo, v.fecha, nombreTec(v.technicianId), v.origen === "servicio" ? "Servicio" : "Particular", v.servicio, v.cliente, v.tipoDoc, v.documento, i.nombre, i.cantidad, i.precio, i.total, i.comisionTotal, v.pago, v.referencia, v.soportePath ? "Sí" : "No", V.estadoCobro(v), v.estado, v.nota])));
   const exportarInventario = () => ui.downloadCSV(`inventario_ventas_por_tecnico.csv`, ["Técnico", "Producto", "Entregado", "Vendido", "De baja", "Stock", "Precio", "Comisión por unidad", "En venta"],
     (inv || []).map((r) => [nombreTec(r.technicianId), r.nombre, r.entregado, r.vendido, r.baja, r.stock, r.precio, r.comision, r.enVenta ? "Sí" : "No"]));
   const exportarResumen = () => ui.downloadCSV(`resumen_ventas_${from}_${to}.csv`, ["Técnico", "Ventas", "Unidades", "Valor vendido", "Comisión"],
@@ -273,31 +351,44 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const tablaVentas = (
     <div className="amg-card" style={{ overflowX: "auto" }}>
       <table className="amg-table compact" style={{ fontSize: 12.5 }}>
-        <thead><tr><th>Venta</th><th>Fecha</th>{!esTecnico && <th>Técnico</th>}<th>Cliente</th><th>Servicio</th><th>Productos</th><th>Total</th><th>Comisión</th><th>Pago</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Venta</th><th>Fecha</th>{!esTecnico && <th>Técnico</th>}<th>Cliente</th><th>Servicio</th><th>Productos</th><th>Total</th><th>Comisión</th><th>Pago</th><th>Control del cobro</th><th>Estado</th></tr></thead>
         <tbody>
           {filas.map((v) => [
             <tr key={v.id} style={{ cursor: "pointer", opacity: v.estado === "Anulada" ? 0.55 : 1 }} onClick={() => setAbierta(abierta === v.id ? null : v.id)}>
               <td className="amg-mono" style={{ fontWeight: 700 }}>{v.consecutivo}</td><td>{ui.fmtDate(v.fecha)}</td>{!esTecnico && <td>{nombreTec(v.technicianId)}</td>}
               <td>{v.cliente}</td><td className="amg-mono">{v.origen === "servicio" ? (v.servicio || "-") : "Particular"}</td>
               <td>{v.items.map((i) => `${i.nombre} ×${i.cantidad}`).join(", ")}</td>
-              <td className="amg-mono" style={{ fontWeight: 700 }}>{V.fmtCOP(v.total)}</td><td className="amg-mono" style={{ color: "var(--green)" }}>{V.fmtCOP(v.comision)}</td><td>{v.pago}{v.pago === "Transferencia" && v.estado === "Activa" && !v.soportePath && <div><ui.Badge text="Sin soporte" color="amber" /></div>}</td>
+              <td className="amg-mono" style={{ fontWeight: 700 }}>{V.fmtCOP(v.total)}</td><td className="amg-mono" style={{ color: "var(--green)" }}>{V.fmtCOP(v.comision)}</td><td>{v.pago}</td>
+              <td className="amg-venta-cobro" style={{ fontSize: 11.5 }}>{v.estado === "Activa" && <>
+                <ui.Badge text={V.estadoCobro(v)} color={V.COLOR_COBRO[V.estadoCobro(v)]} />
+                {v.soportePath && !v.cobroNomina && (puedeAnular ? (
+                  <label style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 4, whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" className="amg-venta-verificar" disabled={busy === `cobro-${v.id}`} checked={v.cobroVerificado} onChange={(e) => controlar(v, e.target.checked ? "verificar" : "quitar_verificacion")} /> Comprobante verificado</label>
+                ) : null)}
+              </>}</td>
               <td>{v.estado === "Anulada" ? <ui.Badge text="Anulada" color="red" /> : <ui.Badge text="Activa" color="green" />}</td>
             </tr>,
             abierta === v.id && (
-              <tr key={`${v.id}|d`}><td colSpan={esTecnico ? 9 : 10} style={{ padding: 0 }}>
+              <tr key={`${v.id}|d`}><td colSpan={esTecnico ? 10 : 11} style={{ padding: 0 }}>
                 <div style={{ background: "var(--panel-2)", padding: 10, fontSize: 12.5, lineHeight: 1.6 }}>
                   <div><b>Cliente:</b> {v.cliente} · <b>{v.tipoDoc || "Documento"}:</b> <span className="amg-mono">{v.documento || "-"}</span>{v.nota ? <> · <b>Observación:</b> {v.nota}</> : null}</div>
                   <table className="amg-table compact" style={{ fontSize: 12, marginTop: 6 }}>
                     <thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Total</th><th>Comisión</th></tr></thead>
                     <tbody>{v.items.map((i, k) => <tr key={k}><td>{i.nombre}</td><td className="amg-mono">{i.cantidad}</td><td className="amg-mono">{V.fmtCOP(i.precio)}</td><td className="amg-mono">{V.fmtCOP(i.total)}</td><td className="amg-mono">{V.fmtCOP(i.comisionTotal)}</td></tr>)}</tbody>
                   </table>
-                  {v.pago === "Transferencia" && (
-                    <div style={{ marginTop: 6, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span><b>Transferencia</b>{v.referencia ? <> · referencia <span className="amg-mono">{v.referencia}</span></> : null}</span>
-                      {v.soportePath ? <button className="amg-btn" onClick={(e) => { e.stopPropagation(); verSoporte(v); }}><FileText size={13} /> Ver soporte</button> : <ui.Badge text="Sin soporte" color="amber" />}
+                  {(v.estado === "Activa" || v.soportePath) && (
+                    <div className="amg-venta-transferencia" style={{ marginTop: 6, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span><b>{v.pago === "Efectivo" ? "Transferencia del técnico a Biver" : "Transferencia"}</b>{v.referencia ? <> · referencia <span className="amg-mono">{v.referencia}</span></> : null}</span>
+                      {v.soportePath ? <button className="amg-btn" onClick={(e) => { e.stopPropagation(); verSoporte(v); }}><FileText size={13} /> Ver soporte</button> : <span style={{ color: V.estadoCobro(v) === V.COBRO.porTransferir ? "var(--red)" : "var(--text-faint)" }}>Sin soporte de pago</span>}
                       {puedeCambiarSoporte(v) && (
                         <label className="amg-btn ghost" style={{ cursor: "pointer" }} onClick={(e) => e.stopPropagation()}><Paperclip size={13} /> {busy === `sop-${v.id}` ? "Subiendo..." : v.soportePath ? "Reemplazar soporte" : "Adjuntar soporte"}
                           <input type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => { cambiarSoporte(v, e.target.files[0]); e.target.value = ""; }} /></label>
+                      )}
+                      {puedeAnular && v.estado === "Activa" && !v.soportePath && (v.cobroNomina
+                        ? <button className="amg-btn ghost" disabled={busy === `cobro-${v.id}`} onClick={(e) => { e.stopPropagation(); controlar(v, "quitar_nomina"); }}>Quitar descuento por nómina</button>
+                        : <button className="amg-btn ghost" disabled={busy === `cobro-${v.id}`} onClick={(e) => { e.stopPropagation(); controlar(v, "nomina"); }}>Se descuenta por nómina (sin transferencia)</button>)}
+                      {puedeAnular && V.estadoCobro(v) === V.COBRO.anterior && (
+                        <button className="amg-btn ghost" disabled={busy === `cobro-${v.id}`} onClick={(e) => { e.stopPropagation(); controlar(v, "por_transferir"); }}>Pasar a «Por transferir»</button>
                       )}
                     </div>
                   )}
@@ -307,8 +398,8 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
               </td></tr>
             ),
           ])}
-          {ventas !== null && filas.length === 0 && <tr><td colSpan={esTecnico ? 9 : 10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay ventas en este rango.</td></tr>}
-          {ventas === null && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Cargando...</td></tr>}
+          {ventas !== null && filas.length === 0 && <tr><td colSpan={esTecnico ? 10 : 11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{f.cobro ? "No hay ventas con ese estado de cobro en este rango." : "No hay ventas en este rango."}</td></tr>}
+          {ventas === null && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Cargando...</td></tr>}
         </tbody>
       </table>
     </div>
@@ -326,6 +417,16 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
 
       {esTecnico && (
         <>
+          {deudas.map((d) => (
+            <div key={d.id} className="amg-card amg-por-transferir" style={{ padding: 14, marginBottom: 12, border: "1px solid var(--red)", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 200px" }}>
+                <div style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Tienes por transferir a Biver</div>
+                <div className="amg-mono" style={{ fontSize: 22, fontWeight: 700, color: "var(--red)" }}>{V.fmtCOP(d.total)}</div>
+                <div style={{ fontSize: 12 }}>{d.ventas.length === 1 ? "1 venta en efectivo" : `${d.ventas.length} ventas en efectivo`}</div>
+              </div>
+              <button className="amg-btn primary" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 12px" }} onClick={() => setTransfiriendo(d.id)}><Paperclip size={15} /> Ya transferí: adjuntar soporte</button>
+            </div>
+          ))}
           <DatosTransferencia cfg={datosCfg} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
             {misProductos.map((r) => <ui.StatCard key={r.productId} label={r.nombre} value={`${fmtInt(r.stock)} und`} accent={r.stock > 0} sub={`${V.fmtCOP(r.precio)} · entregado ${fmtInt(r.entregado)} · vendido ${fmtInt(r.vendido)}${r.baja ? ` · de baja ${fmtInt(r.baja)}` : ""}`} />)}
@@ -344,13 +445,29 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
             {filtroFechas}
             <select className="amg-select" style={{ width: 180 }} value={f.tec} onChange={(e) => setF({ ...f, tec: e.target.value })}><option value="">Todos los técnicos</option>{tecnicosConVentas.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
             <select className="amg-select" style={{ width: 130 }} value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}><option value="">Todas</option><option>Activa</option><option>Anulada</option></select>
+            <select className="amg-select amg-venta-filtro-cobro" style={{ width: 190 }} value={f.cobro} onChange={(e) => setF({ ...f, cobro: e.target.value })}><option value="">Todo el cobro</option>{V.COBROS.map((c) => <option key={c}>{c}</option>)}</select>
             <input className="amg-input" style={{ width: 200 }} placeholder="Buscar venta, cliente, documento..." value={f.busca} onChange={(e) => setF({ ...f, busca: e.target.value })} />
             <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!filas.length} onClick={exportarVentas}>Exportar CSV</button>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
             <ui.StatCard label="Ventas activas" value={fmtInt(R.total.ventas)} accent /><ui.StatCard label="Unidades vendidas" value={fmtInt(R.total.unidades)} />
             <ui.StatCard label="Valor vendido" value={V.fmtCOP(R.total.valor)} accent /><ui.StatCard label="Comisión de técnicos" value={V.fmtCOP(R.total.comision)} />
+            <ui.StatCard label="Por transferir a Biver" value={<span style={{ color: totalPendiente ? "var(--red)" : undefined }}>{V.fmtCOP(totalPendiente)}</span>} sub={`${pendientes.length} venta(s) sin soporte, de cualquier fecha`} />
+            <ui.StatCard label="Comprobantes por verificar" value={fmtInt(filas.filter((v) => V.estadoCobro(v) === V.COBRO.porVerificar).length)} sub="en lo que ves abajo" />
           </div>
+          {deudas.length > 0 && (
+            <div className="amg-card amg-por-transferir" style={{ padding: 12, marginBottom: 12 }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Por transferir a Biver, por técnico</div>
+              {deudas.map((d) => (
+                <div key={d.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "6px 0", borderTop: "1px solid var(--border)", flexWrap: "wrap", fontSize: 12.5 }}>
+                  <b style={{ minWidth: 170 }}>{nombreTec(d.id)}</b>
+                  <span className="amg-mono" style={{ fontWeight: 700, color: "var(--red)", minWidth: 90 }}>{V.fmtCOP(d.total)}</span>
+                  <span style={{ color: "var(--text-dim)", flex: "1 1 220px" }}>{d.ventas.map((v) => `${v.consecutivo} (${ui.fmtDate(v.fecha)})`).join(" · ")}</span>
+                  {puedeAnular && <button className="amg-btn" onClick={() => setTransfiriendo(d.id)}><Paperclip size={13} /> Registrar transferencia</button>}
+                </div>
+              ))}
+            </div>
+          )}
           {tablaVentas}
         </>
       )}
@@ -428,7 +545,12 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
         </div>
       )}
 
-      {modal && <VentaModal db={db} session={session} ui={ui} inv={inv || []} esTecnico={esTecnico} datosCfg={datosCfg} onClose={() => setModal(false)} onGuardada={(v) => { setModal(false); setMsg(`Venta ${v.consecutive} registrada por ${V.fmtCOP(v.total)}.`); setRecarga((n) => n + 1); }} />}
+      {modal && <VentaModal db={db} session={session} ui={ui} inv={inv || []} esTecnico={esTecnico} datosCfg={datosCfg} onClose={() => setModal(false)} onGuardada={(v) => { setModal(false); setMsg(`Venta ${v.consecutive} registrada por ${V.fmtCOP(v.total)}.${v.payment_method === "Efectivo" && !v.payment_proof_path ? ` Queda por transferir a Biver: cuando se haga la transferencia, adjunta el soporte.` : ""}`); setRecarga((n) => n + 1); }} />}
+
+      {transfiriendo && (deudas.find((d) => d.id === transfiriendo) || null) && (
+        <TransferenciaModal ventas={deudas.find((d) => d.id === transfiriendo).ventas} nombre={nombreTec(transfiriendo)} ui={ui} esTecnico={esTecnico} datosCfg={datosCfg} onClose={() => setTransfiriendo(null)}
+          onGuardada={(lista, total) => { setTransfiriendo(null); setMsg(`Transferencia de ${V.fmtCOP(total)} registrada para ${lista.length === 1 ? `la venta ${lista[0].consecutivo}` : `${lista.length} ventas`}. Queda por verificar.`); setRecarga((n) => n + 1); }} />
+      )}
 
       {anulando && (
         <ui.ConfirmModal title={`Anular la venta ${anulando.consecutivo}`} confirmLabel={busy === "anular" ? "Anulando..." : "Anular venta"} danger onConfirm={() => motivo.trim() && anular()} onClose={() => setAnulando(null)}

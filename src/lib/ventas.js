@@ -75,6 +75,15 @@ export async function anularBaja(id, motivo) {
 
 // ------------------------------------------ Ventas ------------------------------------------
 
+const deFila = (v) => ({
+  id: v.id, consecutivo: v.consecutive, fecha: String(v.sale_date).slice(0, 10), technicianId: v.technician_id, origen: v.origin, servicio: v.service_no || "", cliente: v.customer_name,
+  tipoDoc: v.doc_type || "", documento: v.doc_number || "", pago: v.payment_method, nota: v.notes || "", total: Number(v.total), comision: Number(v.commission_total),
+  estado: v.status, motivoAnulacion: v.void_reason || "", anuladaEn: v.voided_at || "", creadaEn: v.created_at,
+  referencia: v.payment_ref || "", soportePath: v.payment_proof_path || "", soporteNombre: v.payment_proof_name || "", soporteEn: v.payment_proof_at || "",
+  cobroAnterior: !!v.cobro_anterior, cobroNomina: !!v.cobro_nomina, cobroVerificado: !!v.cobro_verificado,
+  items: (v.sale_items || []).map((i) => ({ productId: i.product_id, nombre: i.product_name, cantidad: Number(i.quantity), precio: Number(i.unit_price), comision: Number(i.commission), total: Number(i.line_total), comisionTotal: Number(i.commission_total) })),
+});
+
 // Ventas con sus productos, de un rango de fechas (el técnico recibe solo las suyas). Sin límite de 1.000 filas.
 export async function cargarVentas({ from, to, documento } = {}) {
   const out = [];
@@ -88,13 +97,46 @@ export async function cargarVentas({ from, to, documento } = {}) {
     out.push(...(data || []));
     if (!data || data.length < 500) break;
   }
-  return out.map((v) => ({
-    id: v.id, consecutivo: v.consecutive, fecha: String(v.sale_date).slice(0, 10), technicianId: v.technician_id, origen: v.origin, servicio: v.service_no || "", cliente: v.customer_name,
-    tipoDoc: v.doc_type || "", documento: v.doc_number || "", pago: v.payment_method, nota: v.notes || "", total: Number(v.total), comision: Number(v.commission_total),
-    estado: v.status, motivoAnulacion: v.void_reason || "", anuladaEn: v.voided_at || "", creadaEn: v.created_at,
-    referencia: v.payment_ref || "", soportePath: v.payment_proof_path || "", soporteNombre: v.payment_proof_name || "", soporteEn: v.payment_proof_at || "",
-    items: (v.sale_items || []).map((i) => ({ productId: i.product_id, nombre: i.product_name, cantidad: Number(i.quantity), precio: Number(i.unit_price), comision: Number(i.commission), total: Number(i.line_total), comisionTotal: Number(i.commission_total) })),
-  }));
+  return out.map(deFila);
+}
+
+/* ------------------------- Control del cobro (sql/108), el mismo de Instalación de TV ------------------------- */
+// Toda venta termina en una transferencia a Biver con su soporte; si el cliente pagó en efectivo, la transferencia la hace el técnico.
+
+export const COBRO = { porTransferir: "Por transferir", porVerificar: "Por verificar", verificado: "Verificado", nomina: "Por nómina", anterior: "Anterior al control" };
+export const COBROS = Object.values(COBRO);
+export const COLOR_COBRO = { [COBRO.porTransferir]: "red", [COBRO.porVerificar]: "amber", [COBRO.verificado]: "green", [COBRO.nomina]: "blue", [COBRO.anterior]: "gray" };
+export function estadoCobro(v) {
+  if (v.estado !== "Activa") return "";
+  if (v.cobroNomina) return COBRO.nomina;
+  if (v.cobroVerificado) return COBRO.verificado;
+  if (v.soportePath) return COBRO.porVerificar;
+  if (v.cobroAnterior) return COBRO.anterior;
+  return COBRO.porTransferir;
+}
+
+// Lo que está por transferir, sin importar la fecha de la venta (una deuda del mes pasado sigue siendo deuda). El técnico recibe solo lo suyo.
+export async function cargarPorTransferir() {
+  const out = [];
+  for (let start = 0; ; start += 500) {
+    const { data, error } = await supabase.from("sales").select("*, sale_items(*)").eq("status", "Activa").is("payment_proof_path", null).order("created_at").range(start, start + 499);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 500) break;
+  }
+  return out.map(deFila).filter((v) => estadoCobro(v) === COBRO.porTransferir);
+}
+
+// Adjunta un mismo soporte a una o varias ventas del mismo técnico. subido: { path, nombre } de subirSoporteVenta.
+export async function registrarTransferencia(ventas, subido, referencia = null) {
+  const { error } = await supabase.rpc("registrar_transferencia_ventas", { p_ventas: ventas.map((v) => v.id), p_path: subido.path, p_nombre: subido.nombre, p_ref: referencia || null });
+  if (error) throw new Error(msg(error));
+}
+
+// accion: verificar · quitar_verificacion · nomina · quitar_nomina · por_transferir (solo administrador y operador).
+export async function controlCobro(id, accion) {
+  const { error } = await supabase.rpc("control_cobro_venta", { p_venta: id, p_accion: accion });
+  if (error) throw new Error(msg(error));
 }
 
 // payload: { technician_id?, sale_date?, origin, service_no, customer_name, doc_type, doc_number, payment_method, notes, items: [{ product_id, quantity }] }
@@ -127,14 +169,6 @@ export async function urlSoporteVenta(path) {
   const { data, error } = await supabase.storage.from("ventas-soportes").createSignedUrl(path, 600);
   if (error) throw new Error(error.message);
   return data.signedUrl;
-}
-
-// Reemplaza el soporte de una venta por transferencia (el técnico, hasta 2 horas después de registrarla; administrador y operador, siempre).
-export async function adjuntarSoporteVenta(venta, file, referencia = null) {
-  const s = await subirSoporteVenta(venta.technicianId, file);
-  const { data, error } = await supabase.rpc("adjuntar_soporte_venta", { p_venta: venta.id, p_path: s.path, p_nombre: s.nombre, p_ref: referencia });
-  if (error) throw new Error(msg(error));
-  return data;
 }
 
 export async function anularVenta(id, motivo) {
