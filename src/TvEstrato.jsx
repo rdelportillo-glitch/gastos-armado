@@ -2,21 +2,23 @@ import { useEffect, useState } from "react";
 import * as T from "./lib/tv/tvData";
 
 // Estrato con el que se cotiza la instalación de TV. Una oferta que ya tiene valor acordado conserva el suyo (fijo);
-// las demás toman el del barrio, por su zona equivalente.
-export function useEstrato(zona, offer) {
+// las demás toman el del barrio, por su zona equivalente. En los departamentos excluidos se cotiza la base.
+export function useEstrato(zona, offer, departamento) {
   const fijo = !!offer && Number(offer.valor_total) > 0;
+  const excluido = !fijo && T.sinTarifaPorEstrato(departamento);
   const [r, setR] = useState({ zona: null, estrato: null, error: "" });
   const [intento, setIntento] = useState(0);
   useEffect(() => {
-    if (fijo || !zona) return undefined;
+    if (fijo || excluido || !zona) return undefined;
     let vivo = true;
     T.estratoDeZona(zona).then(
       (estrato) => { if (vivo) setR({ zona, estrato, error: "" }); },
       (e) => { if (vivo) setR({ zona, estrato: null, error: e.message }); },
     );
     return () => { vivo = false; };
-  }, [zona, fijo, intento]);
+  }, [zona, fijo, excluido, intento]);
   if (fijo) return { fijo, estrato: offer.estrato || null, cargando: false, error: "" };
+  if (excluido) return { fijo, excluido, estrato: null, cargando: false, error: "" };
   if (!zona) return { fijo, estrato: null, cargando: false, error: "" };
   const listo = r.zona === zona;
   return { fijo, estrato: listo ? r.estrato : null, cargando: !listo, error: listo ? r.error : "", reintentar: () => { setR({ zona: null, estrato: null, error: "" }); setIntento((n) => n + 1); } };
@@ -32,6 +34,7 @@ export function TarifaEstrato({ est, cfg, style }) {
   else if (est.error) texto = <>No se pudo consultar el estrato del barrio. <button type="button" className="amg-btn" style={{ padding: "1px 8px", fontSize: 11.5 }} onClick={est.reintentar}>Reintentar</button></>;
   else if (est.estrato) texto = <><b>Estrato {est.estrato}</b> · {tarifas}{est.fijo ? <span style={{ color: "var(--text-faint)" }}> (la de cuando se acordó)</span> : null}</>;
   else if (est.fijo) texto = <>Esta oferta ya tenía valor acordado: conserva la <b>tarifa base</b>.</>;
+  else if (est.excluido) texto = <><b>Sin tarifa por estrato en este departamento</b>: tarifa base · {tarifas}</>;
   else texto = <><b>Barrio sin estrato</b>: tarifa base · {tarifas}</>;
   return <div className="amg-tv-estrato" style={{ fontSize: 12.5, padding: "6px 10px", borderRadius: 6, background: "var(--panel-2)", border: "1px solid var(--border)", ...style }}>{texto}</div>;
 }

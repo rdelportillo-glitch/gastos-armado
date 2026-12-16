@@ -1,6 +1,7 @@
 // Valores fijos del cobro de la instalación de TV (sin dependencias). La base de datos aplica las mismas reglas (sql/86 y sql/94).
 //   · Precios del estrato 3 (base): $100.000 y $140.000. A Biver se envían $40.000 y $60.000.
-//   · Por estrato del barrio, precio y valor a Biver suben o bajan un 10 % de la base por cada estrato (sql/112). Sin estrato, la base.
+//   · Por estrato del barrio, el precio sube o baja un 10 % de la base por cada estrato (sql/112). Sin estrato, la base.
+//   · El técnico gana lo mismo en todos los estratos ($60.000 y $80.000): toda la diferencia de precio es de Biver (sql/113).
 //   · Con descuento al cliente (lo marca el operador o el administrador): paga $20.000 menos y a Biver se envían $10.000 menos.
 //   · Varios televisores del mismo cliente: se suma la tarifa de cada uno (a cobrar y a Biver) y el descuento va por cada televisor.
 export const DESCUENTO_CLIENTE = 20000;
@@ -14,8 +15,12 @@ export function valorEnEstrato(valor, estrato) {
 }
 // Lo de Biver para la tarifa de un televisor: la de su estrato o, si se acordó la base, la de la base. undefined = no es una tarifa fija.
 function biverDeTarifa(valor, estrato) {
-  for (const [precio, biver] of Object.entries(VALOR_BIVER)) if (valorEnEstrato(precio, estrato) === valor) return valorEnEstrato(biver, estrato);
+  for (const [precio, biver] of Object.entries(VALOR_BIVER)) if (valorEnEstrato(precio, estrato) === valor) return valor - (precio - biver);
   return VALOR_BIVER[valor];
+}
+// Cómo se reparte la tarifa de un estrato entre el técnico y Biver (para mostrarla en Maestros).
+export function repartoDeEstrato(estrato) {
+  return Object.keys(VALOR_BIVER).map((p) => { const cobra = valorEnEstrato(p, estrato), biver = biverDeTarifa(cobra, estrato); return { cobra, biver, tecnico: cobra - biver }; });
 }
 
 // Lista de televisores de una oferta, solo cuando son dos o más (columna `televisores`); null = un solo TV, en las columnas de siempre.

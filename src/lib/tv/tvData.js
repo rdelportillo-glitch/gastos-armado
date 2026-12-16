@@ -99,6 +99,9 @@ export function cfgEstrato(cfg, estrato) {
   return estrato ? { ...cfg, valorMenor: valorEnEstrato(cfg.valorMenor, estrato), valorMayor: valorEnEstrato(cfg.valorMayor, estrato) } : cfg;
 }
 
+// Departamentos donde no se aplica la tarifa por estrato: se cobra la base a todos.
+export const sinTarifaPorEstrato = (departamento) => /^(CUNDINAMARCA|CU|BOGOTA.*)$/.test(plain(departamento));
+
 // Estrato de una zona equivalente (Maestros → Barrios y zonas equivalentes); null si no lo tiene.
 export async function estratoDeZona(zona) {
   if (!zona) return null;
@@ -291,6 +294,8 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
   const { error: e2 } = await supabase.from("tv_calls").insert({
     offer_id: saved.id, servicio: String(cand.servicio), gestor_id: session.id, telefono: llamada.telefono || null, resultado: llamada.resultado,
     decision: llamada.resultado === "Contactado" ? llamada.decision : null, objecion: llamada.objecion || null, nota: llamada.nota || null, proxima_llamada: llamada.proxima || null,
+    // Cuánto pagaría quien responde "Lo hago yo mismo" (sql/113).
+    ...(llamada.dispuesto ? { dispuesto_respuesta: llamada.dispuesto.respuesta, dispuesto_pagar: llamada.dispuesto.valor } : {}),
   });
   if (e2) throw new Error(`La oferta se guardó pero no la llamada: ${e2.message}`);
   return saved;
