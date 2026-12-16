@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Search, ArrowRight, Route, Smartphone, Clock, Car, ClipboardCheck, UserCheck, Smile, MessageSquareWarning, ShieldCheck, Gauge, FileWarning,
-  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent, TrendingUp,
+  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent, TrendingUp, PhoneCall,
 } from "lucide-react";
 
 /* ============================================================================
@@ -16,6 +16,7 @@ export const GRUPOS_REPORTES = [
     { key: "cierreExtreme", nombre: "Cierre en línea (Extreme)", texto: "Cumplimiento del cierre antes de las 5 pm.", icon: Clock, color: "#6b4a2b" },
     { key: "picoplaca", nombre: "Pico y placa por día", texto: "Quién tiene pico y placa y si tuvo ruta.", icon: Car, color: "#8a6d3b" },
     { key: "avanceAuditoria", nombre: "Avance de auditoría", texto: "Cumplimiento de la auditoría de los servicios.", icon: ClipboardCheck, color: "#a8620c" },
+    { key: "gestiones", nombre: "Llamadas y gestiones", texto: "Por día, por proceso (TV y auditorías) y por usuario, con contactabilidad y tendencias.", icon: PhoneCall, color: "#8b5a2b" },
   ] },
   { titulo: "Calidad y desempeño", sub: "indicadores de los técnicos", items: [
     { key: "tecnicoIntegral", nombre: "Técnico integral", texto: "Cierre en línea, garantías, concreción de TV, quejas y CSAT.", icon: UserCheck, color: "#0f7a55" },
