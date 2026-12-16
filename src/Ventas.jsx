@@ -69,7 +69,7 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
   const problemas = [];
   if (!tecId) problemas.push("Falta el técnico.");
   if (!cliente.trim()) problemas.push("Escribe el nombre del cliente.");
-  if (!doc.trim()) problemas.push("Escribe el documento del cliente (se necesita para facturar).");
+  if (!esTecnico && !doc.trim()) problemas.push("Escribe el documento del cliente (se necesita para facturar).");
   if (!lin.some((l) => l.p && l.cant > 0)) problemas.push("Agrega al menos un producto.");
   if (pago === "Transferencia" && !archivo) problemas.push("Adjunta el soporte de la transferencia.");
   lin.forEach((l, i) => { if (l.productId && l.p && l.cant + usado(l.productId, i) > l.p.stock) problemas.push(`De ${l.p.nombre} solo tienes ${l.p.stock}.`); });
@@ -84,7 +84,7 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
         soporte = subido.current;
       }
       const v = await V.registrarVenta({
-        ...(esTecnico ? {} : { technician_id: tecId, sale_date: fecha }), origin: origen, service_no: servicio.trim(), customer_name: cliente.trim(), doc_type: tipoDoc, doc_number: doc.trim().replace(/[.\s,]/g, ""),
+        ...(esTecnico ? {} : { technician_id: tecId, sale_date: fecha }), origin: origen, service_no: servicio.trim(), customer_name: cliente.trim(), doc_type: doc.trim() ? tipoDoc : "", doc_number: doc.trim().replace(/[.\s,]/g, ""),
         payment_method: pago, payment_ref: soporte ? ref.trim() : "", payment_proof_path: soporte ? soporte.path : "", payment_proof_name: soporte ? soporte.nombre : "", notes: nota.trim(), items: lin.filter((l) => l.p && l.cant > 0).map((l) => ({ product_id: l.productId, quantity: l.cant })),
       });
       onGuardada(v);
@@ -112,14 +112,14 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
           </div>
         </div>
         {origen === "servicio" && (
-          <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Número de servicio</label>
+          <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Número de servicio{esTecnico ? " (opcional)" : ""}</label>
             <input className="amg-input" list="ventas-rutas" placeholder={ruta.length ? "Elige de tu ruta o escribe el número" : "Escribe el número de servicio"} value={servicio} onChange={(e) => elegirServicio(e.target.value)} />
             <datalist id="ventas-rutas">{ruta.map((g) => <option key={g.servicio} value={g.servicio}>{g.cliente}</option>)}</datalist></div>
         )}
         <div style={{ gridColumn: "1 / -1" }}><label className="amg-label">Nombre del cliente</label><input className="amg-input" value={cliente} onChange={(e) => { setCliente(e.target.value); auto.current.cliente = false; }} /></div>
         <div><label className="amg-label">Tipo de documento</label><select className="amg-select" value={tipoDoc} onChange={(e) => setTipoDoc(e.target.value)}>{V.TIPOS_DOC.map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
-        <div><label className="amg-label">Número de documento</label><input className="amg-input amg-mono" inputMode="numeric" value={doc} onChange={(e) => { setDoc(e.target.value); auto.current.doc = false; setDocDeServicio(false); }} />
-          <div style={{ fontSize: 11, color: docDeServicio ? "var(--green)" : "var(--text-faint)", marginTop: 3 }}>{docDeServicio ? "Viene del servicio; corrígelo si no es." : "Escríbelo si el servicio no lo trae."}</div></div>
+        <div><label className="amg-label">Número de documento{esTecnico ? " (opcional)" : ""}</label><input className="amg-input amg-mono" inputMode="numeric" value={doc} onChange={(e) => { setDoc(e.target.value); auto.current.doc = false; setDocDeServicio(false); }} />
+          <div style={{ fontSize: 11, color: docDeServicio ? "var(--green)" : "var(--text-faint)", marginTop: 3 }}>{docDeServicio ? "Viene del servicio; corrígelo si no es." : esTecnico ? "Si no lo tienes, puedes dejarlo vacío." : "Escríbelo si el servicio no lo trae."}</div></div>
       </div>
 
       <div style={{ marginTop: 14 }}>
