@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { AlertTriangle, ChevronDown, ChevronRight, Download } from "lucide-react";
 import { fetchHistory } from "./lib/asignacion/history";
@@ -59,7 +60,7 @@ function Matriz({ titulo, filas, columnas, por, medida }) {
   return (
     <div className="amg-card amg-matriz-perfil" style={{ overflowX: "auto", marginBottom: 14 }}>
       <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13 }}>{titulo} <span style={{ fontWeight: 400, fontSize: 11.5, color: "var(--text-faint)" }}>% de la carga que necesita Maestro (el resto es Aprendiz o sin clasificar){columnas.length > MAX_COLUMNAS ? ` · se muestran los últimos ${MAX_COLUMNAS}` : ""}</span></div>
-      <table className="amg-table compact" style={{ fontSize: 11.5 }}>
+      <TablaOrdenable className="amg-table compact" style={{ fontSize: 11.5 }}>
         <thead><tr><th>Departamento</th>{cols.map((k) => <th key={k} style={{ textAlign: "center" }}>{etiqueta(k, por)}</th>)}</tr></thead>
         <tbody>
           {filas.map((f) => {
@@ -67,7 +68,7 @@ function Matriz({ titulo, filas, columnas, por, medida }) {
             return <tr key={f.key}><td style={{ whiteSpace: "nowrap" }}>{f.nombre}</td>{cols.map((k) => <Fragment key={k}>{celda(porClave.get(k))}</Fragment>)}</tr>;
           })}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 }
@@ -266,7 +267,7 @@ export default function ReportePerfilCarga({ db, ui }) {
           {tab === "depto" && (
             <>
               <div className="amg-card amg-perfil-deptos" style={{ overflowX: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Departamento</th>{cabComp}<th title="% Maestro frente al período anterior">Cambio</th><th title="Técnicos de campo activos en Personal: Maestro / Aprendiz">Técnicos M / A</th><th title="Minutos de los Maestros ÷ minutos de todos los técnicos activos">% capacidad Maestro</th><th title="% de carga Maestro menos % de capacidad Maestro. Positivo: hay más trabajo de Maestro que capacidad de Maestros">Brecha</th></tr></thead>
                   <tbody>
                     {deptos.map((d) => {
@@ -285,16 +286,16 @@ export default function ReportePerfilCarga({ db, ui }) {
                             <tr><td colSpan={conSin ? 12 : 11} style={{ padding: 0 }}>
                               <div style={{ background: "var(--panel-2)", padding: 8, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
                                 <div className="amg-card amg-perfil-productos-depto" style={{ flex: "3 1 520px", maxHeight: 340, overflow: "auto" }}>
-                                  <table className="amg-table compact" style={{ fontSize: 12 }}>
+                                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
                                     <thead><tr><th>Producto</th><th>Perfil asignable</th><th>Unidades</th><th>Carga ({unidadMedida})</th><th>% de la carga de {d.nombre}</th></tr></thead>
                                     <tbody>{productosDe(d.items).map((x) => <tr key={`${x.codigo}|${x.nombre}|${x.perfil}`}><td>{x.nombre}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{[x.codigo, x.linea, x.sublinea].filter(Boolean).join(" · ")}</div></td><td><ui.Badge text={x.perfil} color={x.perfil === "Maestro" ? "blue" : x.perfil === "Aprendiz" ? "amber" : "gray"} /></td><td className="amg-mono">{fmtInt(x.unidades)}</td><td className="amg-mono">{fmtInt(x.total)}</td><td className="amg-mono">{fmtPct(d.total ? (x.total / d.total) * 100 : 0)}</td></tr>)}</tbody>
-                                  </table>
+                                  </TablaOrdenable>
                                 </div>
                                 <div className="amg-card" style={{ flex: "2 1 340px", maxHeight: 340, overflow: "auto" }}>
-                                  <table className="amg-table compact" style={{ fontSize: 12 }}>
+                                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
                                     <thead><tr><th>Ciudad</th><th>Carga ({unidadMedida})</th><th>Composición</th><th>% Maestro</th></tr></thead>
                                     <tbody>{P.agrupar(d.items, (r) => r.ciudad || "Sin ciudad", medida).sort((a, b) => b.total - a.total).map((x) => <tr key={x.key}><td>{x.key}</td><td className="amg-mono">{fmtInt(x.total)}</td><td><Barra c={x} alto={12} /></td><td className="amg-mono">{fmtPct(x.pctM)}</td></tr>)}</tbody>
-                                  </table>
+                                  </TablaOrdenable>
                                 </div>
                               </div>
                             </td></tr>
@@ -306,7 +307,7 @@ export default function ReportePerfilCarga({ db, ui }) {
                       <tr style={{ fontWeight: 700, background: "var(--panel-2)" }}><td>TOTAL</td><Celdas c={total} /><td><Cambio n={cambio(total, totalPrevio)} /></td><td colSpan={3}></td></tr>
                     )}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
                 Pulsa un departamento para ver el perfil de cada producto y sus ciudades. <b>Maestro</b> = complejidad Alta o producto empotrable; lo demás lo puede tomar un <b>Aprendiz</b>. Los técnicos y su capacidad son los <b>activos hoy</b> en Personal (senior = Maestro, junior = Aprendiz). La <b>brecha</b> en rojo indica que el peso del trabajo de Maestro supera en más de 5 puntos al peso de los Maestros en la capacidad.
@@ -329,16 +330,16 @@ export default function ReportePerfilCarga({ db, ui }) {
               <Matriz titulo="Departamento por día" filas={deptos} columnas={dias.map((d) => d.key)} por="dia" medida={medida} />
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-start" }}>
                 <div className="amg-card amg-perfil-dias" style={{ flex: "3 1 620px", overflow: "auto", maxHeight: 460 }}>
-                  <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                     <thead><tr><th>Fecha</th>{cabComp}</tr></thead>
                     <tbody>{dias.slice().reverse().map((d) => <tr key={d.key}><td style={{ whiteSpace: "nowrap" }}>{P.DIAS_SEMANA[P.diaSemana(d.key)].slice(0, 3)} {larga(d.key)}</td><Celdas c={d} /></tr>)}{dias.length === 0 && vacio(conSin ? 8 : 7)}</tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
                 <div className="amg-card amg-perfil-semana" style={{ flex: "2 1 360px", overflowX: "auto" }}>
-                  <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                     <thead><tr><th>Día de la semana</th><th>Promedio por día ({unidadMedida})</th><th>Composición</th><th>% Maestro</th></tr></thead>
                     <tbody>{semana.map((s) => <tr key={s.key}><td>{P.DIAS_SEMANA[s.key]}</td><td className="amg-mono">{fmtInt(s.total / s.nDias)}</td><td><Barra c={s} alto={12} /></td><td className="amg-mono">{fmtPct(s.pctM)}</td></tr>)}{semana.length === 0 && vacio(4)}</tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
               </div>
             </>
@@ -373,10 +374,10 @@ export default function ReportePerfilCarga({ db, ui }) {
               </div>
               <Matriz titulo="Departamento por período" filas={deptos} columnas={periodos.map((p) => p.key)} por={por} medida={medida} />
               <div className="amg-card amg-perfil-periodos" style={{ overflowX: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Período</th>{cabComp}<th title="% Maestro frente al período de la fila anterior">Cambio</th></tr></thead>
                   <tbody>{periodos.map((p) => <tr key={p.key}><td style={{ whiteSpace: "nowrap" }}>{etiqueta(p.key, por)}</td><Celdas c={p} /><td><Cambio n={p.cambio} /></td></tr>)}{periodos.length === 0 && vacio(conSin ? 9 : 8)}</tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}
@@ -391,10 +392,10 @@ export default function ReportePerfilCarga({ db, ui }) {
                 <span style={{ fontSize: 12, color: "var(--text-faint)" }}>{fmtInt(productos.length)} {agruparPor === "linea" ? "línea(s)" : "producto(s)"}</span>
               </div>
               <div className="amg-card amg-perfil-tabla-productos" style={{ overflowX: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable paginar={{ datos: productos, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr>{agruparPor === "producto" && <><th>Código</th><th>Producto</th></>}<th>Línea</th><th>Sublínea</th><th>Complejidad</th><th>Empotrable</th><th>Perfil asignable</th><th>Unidades</th><th>Carga ({unidadMedida})</th><th>% de la carga</th></tr></thead>
                   <tbody>
-                    {productos.slice(pagina * PAGINA, (pagina + 1) * PAGINA).map((x) => (
+                    {productos.map((x) => (
                       <tr key={`${x.codigo}|${x.nombre}|${x.linea}|${x.sublinea}|${x.perfil}`}>
                         {agruparPor === "producto" && <><td className="amg-mono">{x.codigo || "-"}</td><td>{x.nombre}</td></>}<td>{x.linea || "-"}</td><td>{x.sublinea || "-"}</td><td>{x.complejidad || "-"}</td><td>{x.empotrable ? "Sí" : "No"}</td>
                         <td><ui.Badge text={x.perfil} color={x.perfil === "Maestro" ? "blue" : x.perfil === "Aprendiz" ? "amber" : "gray"} /></td><td className="amg-mono">{fmtInt(x.unidades)}</td><td className="amg-mono">{fmtInt(x.total)}</td><td className="amg-mono">{fmtPct(total.total ? (x.total / total.total) * 100 : 0)}</td>
@@ -402,7 +403,7 @@ export default function ReportePerfilCarga({ db, ui }) {
                     ))}
                     {productos.length === 0 && vacio(10)}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
               {productos.length > PAGINA && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Check, AlertTriangle, MessageCircle } from "lucide-react";
 import { telefonoWsp, mensajeCancelacion, urlWsp } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
@@ -87,7 +88,7 @@ export default function CancelarMasivoModal({ Modal, db, registros, causalActiva
             {revisado && (
               <div style={{ marginTop: 12 }}>
                 <div style={{ overflowX: "auto", maxHeight: 300, overflowY: "auto" }}>
-                  <table className="amg-table" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
                     <thead><tr><th>Servicio</th><th>Cliente</th><th>Productos</th><th>Técnico</th><th>Resultado</th></tr></thead>
                     <tbody>{filas.map((f) => (
                       <tr key={f.n}>
@@ -95,7 +96,7 @@ export default function CancelarMasivoModal({ Modal, db, registros, causalActiva
                         <td style={{ color: f.estado === "Se cancela" ? "var(--red)" : "var(--text-dim)", fontWeight: f.estado === "Se cancela" ? 600 : 400 }}>{f.estado}</td>
                       </tr>
                     ))}</tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
                 <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginTop: 8 }}>
                   {revisado.numeros.length} número(s){coord ? ` (${coord === SIN_COORD ? "sin coordinador" : "coordinador " + coord})` : ""}: {aCancelar.length} se cancelan, {filas.filter((f) => !f.regs.length).length} no están en Carga (pueden estar pendientes en Asignación o ya finalizados), {filas.filter((f) => f.regs.length && !f.porCancelar.length).length} ya estaban cancelados o realizados.{coord && fueraDelDepto > 0 ? ` Otros ${fueraDelDepto} número(s) no son de este coordinador (son de otro o no están en Carga) y no se tocan.` : ""}

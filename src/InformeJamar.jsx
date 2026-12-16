@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Download, Mail, AlertTriangle, Check, Plus, RotateCcw, Ban } from "lucide-react";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { filasCsvDeHistorico } from "./lib/asignacion/csvCarga";
@@ -35,9 +36,9 @@ function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, not
   const Resumen = ({ tit, lista, formato }) => (
     <div className="amg-card" style={{ padding: 10, overflowX: "auto", maxHeight: 280, overflowY: "auto" }}>
       <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 4 }}>{tit}</div>
-      <table className="amg-table compact" style={{ fontSize: 12 }}>
+      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
         <tbody>{lista.map((x) => <tr key={x.nombre}><td>{formato ? formato(x.nombre) : x.nombre}</td><td className="amg-mono" style={{ textAlign: "right", fontWeight: 600 }}>{x.n}</td></tr>)}</tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
   return (
@@ -61,10 +62,10 @@ function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, not
             <Resumen tit="Por motivo (causal)" lista={g.porMotivo} />
           </div>
           <div className="amg-card" style={{ overflowX: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable paginar={{ datos: orden, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Fecha</th><th>Servicio</th><th>Cliente</th><th>Departamento</th><th>Técnico</th><th>Producto</th><th>Causal / motivo</th></tr></thead>
               <tbody>
-                {orden.slice(pagina * PAGINA, pagina * PAGINA + PAGINA).map((x, i) => (
+                {orden.map((x, i) => (
                   <tr key={`${x.servicio}-${x.fecha}-${i}`}>
                     <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{x.fecha ? fechaCorta(x.fecha) : "–"}</td>
                     <td className="amg-mono">{x.servicio}{x.empresa && x.empresa !== "JAMAR" ? <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{x.empresa}</div> : null}</td>
@@ -74,7 +75,7 @@ function DetalleLista({ titulo, items, totalProductos, color, ui, csvNombre, not
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           {orden.length > PAGINA && (
             <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>
@@ -226,13 +227,13 @@ export function ReporteInformeJamar({ db, session, ui }) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 14 }}>
             <div className="amg-card" style={{ padding: 12, overflowX: "auto" }}>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>2. Volumen por departamento</div>
-              <table className="amg-table" style={{ fontSize: 12.5 }}>
+              <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
                 <thead><tr><th>Departamento</th><th>Total</th><th>Particip.</th><th>Armado</th><th>No armado</th><th>Cancelado</th><th>Devuelto</th><th>% Armado</th></tr></thead>
                 <tbody>
                   {info.listaDeptos.map((d) => <tr key={d.nombre}><td>{d.nombre}</td><td className="amg-mono">{d.total}</td><td className="amg-mono">{fmtPct(d.particip)}</td><td className="amg-mono">{d.armado}</td><td className="amg-mono">{d.noArmado}</td><td className="amg-mono">{d.cancelado}</td><td className="amg-mono">{d.devuelto}</td><td className="amg-mono">{fmtPct(d.pctArmado)}</td></tr>)}
                   <tr style={{ fontWeight: 700, background: "var(--panel-2)" }}><td>Total</td><td className="amg-mono">{info.total}</td><td className="amg-mono">100%</td><td className="amg-mono">{info.armados}</td><td className="amg-mono">{info.noArmados}</td><td className="amg-mono">{info.cancelados}</td><td className="amg-mono">{info.devueltos}</td><td className="amg-mono">{fmtPct(info.pctArmados)}</td></tr>
                 </tbody>
-              </table>
+              </TablaOrdenable>
             </div>
             <div className="amg-card" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>3. Causas de productos no armados ({info.noArmados})</div>
@@ -248,10 +249,10 @@ export function ReporteInformeJamar({ db, session, ui }) {
             </div>
             <div className="amg-card" style={{ padding: 12, overflowX: "auto" }}>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>4. Desglose por tipo de servicio (observación)</div>
-              <table className="amg-table" style={{ fontSize: 12.5 }}>
+              <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
                 <thead><tr><th>Tipo</th><th>Total</th><th>Particip.</th><th>Armado</th><th>No armado</th><th>Cancelado</th><th>Devuelto</th></tr></thead>
                 <tbody>{info.listaTipos.map((t) => <tr key={t.nombre}><td>{t.nombre}</td><td className="amg-mono">{t.total}</td><td className="amg-mono">{fmtPct(t.particip)}</td><td className="amg-mono">{t.armado}</td><td className="amg-mono">{t.noArmado}</td><td className="amg-mono">{t.cancelado}</td><td className="amg-mono">{t.devuelto}</td></tr>)}</tbody>
-              </table>
+              </TablaOrdenable>
             </div>
             <div className="amg-card" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>5. Cancelaciones por causal ({info.cancelados})</div>
@@ -346,7 +347,7 @@ export function MaestroInformeJamar({ db, persist, addAudit, session, ui }) {
       {msg && <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}><Check size={15} /> {msg}</div>}
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 12 }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr><th>Nombre</th><th>Correo</th><th>Envío</th><th>Estado</th><th></th></tr></thead>
           <tbody>
             {cfg.destinatarios.map((d) => (
@@ -363,7 +364,7 @@ export function MaestroInformeJamar({ db, persist, addAudit, session, ui }) {
             ))}
             {cfg.destinatarios.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Aún no hay destinatarios. Agrega el primero abajo.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div className="amg-card" style={{ padding: 12, marginBottom: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <input className="amg-input" style={{ width: 200 }} placeholder="Nombre" value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />

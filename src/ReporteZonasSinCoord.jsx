@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { fetchAll } from "./lib/maestrosApi";
 
 /* ============================================================================
@@ -168,7 +169,7 @@ export default function ReporteZonasSinCoord({ db, ui }) {
       </div>
 
       <div style={{ overflowX: "auto", maxHeight: 520, overflowY: "auto" }}>
-        <table className="amg-table" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr>{th.map((h) => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>
             {tab === "zonas" && lista.map((f) => (
@@ -186,7 +187,7 @@ export default function ReporteZonasSinCoord({ db, ui }) {
             {!R && <tr><td colSpan={th.length} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Cargando maestros...</td></tr>}
             {R && lista.length === 0 && <tr><td colSpan={th.length} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{R[tab].length ? "Nada coincide con los filtros." : "No falta nada en esta lista."}</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
         {ayuda} "Servicios en Carga" cuenta los registros no finalizados ni anulados. Las zonas y los barrios inactivos no se listan. Una zona queda "sin coordenadas" si le falta la latitud o la longitud, o si están fuera de Colombia (por ejemplo, invertidas).

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Check, AlertTriangle, Download, RotateCcw } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import { buildCambiosCargaWorkbook, mailLinks, downloadWorkbook } from "./lib/asignacion/outputs";
@@ -61,12 +62,12 @@ export default function CambioTecnicoCargaModal({ ui, db, fecha, onFecha, onClos
         {cargando && <div style={{ color: "var(--text-faint)", marginBottom: 12 }}>Leyendo Carga...</div>}
         {stats && !vacio && (
           <div style={{ overflowX: "auto", marginBottom: 12, maxHeight: 280, overflowY: "auto" }}>
-            <table className="amg-table" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Servicio</th><th>Departamento</th><th>Técnico anterior</th><th>Técnico nuevo</th><th>Productos</th><th>Tipo</th></tr></thead>
               <tbody>{stats.lista.map((r) => (
                 <tr key={`${r.servicio}|${r.nuevo}`}><td className="amg-mono">{r.servicio}</td><td>{r.depto}</td><td>{r.anterior}</td><td><b>{r.nuevo}</b></td><td className="amg-mono">{r.productos}</td><td style={{ color: "var(--text-dim)" }}>{r.tipo}</td></tr>
               ))}</tbody>
-            </table>
+            </TablaOrdenable>
           </div>
         )}
         {stats && !vacio && <div style={{ marginBottom: 12 }}><b>{stats.servicios}</b> servicio(s) con cambio de técnico.</div>}

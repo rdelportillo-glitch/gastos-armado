@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Download, Upload, Check, AlertTriangle } from "lucide-react";
 import { loadMasters } from "./lib/asignacion/data";
 import { descargarPlantilla, leerArchivo, validarYAgrupar, COLUMNAS } from "./lib/cargaMasiva";
@@ -78,7 +79,7 @@ export default function CargaMasivaModal({ ui, modulo, existentes, reprogramable
                 {res.conError.length > 0 && " Solo se cargan los listos; corrige los errores en el archivo y vuelve a subirlo para los demás."}
               </div>
               <div style={{ overflow: "auto", maxHeight: 380 }}>
-                <table className="amg-table" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Servicio</th><th>Empresa</th><th>Fecha</th><th>Cliente</th><th>Ciudad · barrio</th><th>Productos</th><th>Min</th><th>{prog ? "Tipo" : "Técnico"}</th><th>Estado</th></tr></thead>
                   <tbody>
                     {res.grupos.map((g, i) => (
@@ -99,7 +100,7 @@ export default function CargaMasivaModal({ ui, modulo, existentes, reprogramable
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}

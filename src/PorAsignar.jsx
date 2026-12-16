@@ -1,6 +1,7 @@
 // Carga → Por asignar: servicios que en el paso 3 de Asignación quedaron como "SIN ASIGNAR". No son devueltos: siguen Pendientes.
 // Aquí se asignan durante el día; lo que no se asigne entra solo a la siguiente asignación. También se pueden reprogramar a otra fecha (lib/asignacion/reprogramar.js).
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Check, AlertTriangle, Download, Search, Phone, CalendarClock } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import { reprogramar, conTecnico } from "./lib/asignacion/reprogramar";
@@ -127,7 +128,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
           <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!filtrados.length} onClick={exportar}><Download size={14} /> Exportar CSV</button>
         </div>
         <div style={{ overflowX: "auto" }}>
-          <table className="amg-table" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Quedó</th><th>Servicio</th><th>Cliente / dirección</th><th>Teléfonos</th><th>Ciudad</th><th>Región que atiende</th><th>Productos</th><th>Min</th><th>Asignar a</th><th /></tr></thead>
             <tbody>
               {filtrados.map((g) => {
@@ -160,7 +161,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
               })}
               {filtrados.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay servicios por asignar.</td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
         </div>
       </div>
       {repro && (() => {

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 
 /* ============================================================================
    CAMBIOS DE REGISTROS (Carga e Histórico de asignación) — solo administrador
@@ -53,7 +54,7 @@ export default function CambiosRegistros({ db, ui, modulo, initialQ = "", onClos
         <span style={{ fontSize: 12.5, color: "var(--text-dim)", marginLeft: "auto" }}>{filas.length} cambio(s)</span>
       </div>
       <div style={{ overflow: "auto", maxHeight: 460 }}>
-        <table className="amg-table" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Registro</th><th>Antes</th><th>Después / detalle</th></tr></thead>
           <tbody>
             {filas.map((l) => (
@@ -68,7 +69,7 @@ export default function CambiosRegistros({ db, ui, modulo, initialQ = "", onClos
             ))}
             {filas.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{base.length === 0 ? "Todavía no hay cambios registrados en la auditoría." : "Ningún cambio coincide con los filtros."}</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
     </ui.Modal>
   );

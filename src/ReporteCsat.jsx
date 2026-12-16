@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useMemo } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell } from "recharts";
+import TablaOrdenable from "./TablaOrdenable";
 import { Upload, Check, AlertTriangle } from "lucide-react";
 import * as C from "./lib/csat";
 import { leerPptxCsat } from "./lib/csatPptx";
@@ -150,7 +151,7 @@ export default function ReporteCsat({ db, session, ui }) {
               </div>
               {revisar.length > 0 && (
                 <div style={{ overflowX: "auto", marginBottom: 8 }}>
-                  <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                     <thead><tr><th>Nombre en el PowerPoint</th><th>Estado</th><th>Corresponde en Personal a</th></tr></thead>
                     <tbody>
                       {revisar.map(([k, h]) => {
@@ -171,7 +172,7 @@ export default function ReporteCsat({ db, session, ui }) {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </TablaOrdenable>
                 </div>
               )}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -225,10 +226,10 @@ export default function ReporteCsat({ db, session, ui }) {
                 </BarChart>
               </ResponsiveContainer>
               <div style={{ overflowX: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Departamento</th><th>Satisfechos</th><th>Insatisfechos</th><th>Total</th><th>CSAT</th></tr></thead>
                   <tbody>{oficial.map((d) => <tr key={d.departamento}><td>{d.departamento}</td><td className="amg-mono">{fmtInt(d.satisfechos)}</td><td className="amg-mono" style={{ color: d.insatisfechos ? "var(--red)" : undefined }}>{fmtInt(d.insatisfechos)}</td><td className="amg-mono">{fmtInt(d.satisfechos + d.insatisfechos)}</td><td className="amg-mono" style={{ fontWeight: 700, color: C.nivel(Number(d.csat), meta).color }}>{fmtPct(d.csat, 0)}</td></tr>)}</tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </div>
           )}
@@ -237,7 +238,7 @@ export default function ReporteCsat({ db, session, ui }) {
 
       {datos && meses.length > 0 && tab === "departamentos" && (
         <div className="amg-card" style={{ overflowX: "auto" }}>
-          <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
             <thead>
               <tr><th rowSpan={2}>Departamento (Personal)</th><th rowSpan={2}>Técnicos con CSAT</th>{cols.map((m) => <th key={m} colSpan={2} style={{ textAlign: "center" }}>{C.mesLabel(m)}</th>)}</tr>
               <tr>{cols.map((m) => [<th key={`${m}p`} title="Promedio del CSAT de los técnicos del departamento">Promedio</th>, <th key={`${m}b`} title="Técnicos con CSAT por debajo de la meta">Bajo meta</th>])}</tr>
@@ -251,7 +252,7 @@ export default function ReporteCsat({ db, session, ui }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TablaOrdenable>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", padding: 10 }}>
             Cada técnico se cuenta en el departamento de su ficha de Personal (si no tiene ficha, en el que trae el informe). El informe no trae cuántas encuestas tuvo cada técnico, por eso el <b>promedio</b> es el de los % de sus técnicos y puede diferir del CSAT oficial del departamento, que está en «Resumen y tendencia».
           </div>
@@ -268,7 +269,7 @@ export default function ReporteCsat({ db, session, ui }) {
             <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!filas.length} onClick={exportarTecnicos}>Exportar CSV</button>
           </div>
           <div className="amg-card" style={{ overflowX: "auto" }}>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Técnico</th><th>Departamento</th>{cols.map((m) => <th key={m}>{C.mesLabel(m)}</th>)}<th title={`Cambio frente a ${C.mesLabel(cols[1] || "")}`}>Cambio</th></tr></thead>
               <tbody>
                 {filas.map((t) => {
@@ -284,7 +285,7 @@ export default function ReporteCsat({ db, session, ui }) {
                 })}
                 {filas.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay técnicos con esos filtros.</td></tr>}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
             Ordenado del CSAT más bajo al más alto del mes elegido. Verde: cumple la meta ({fmtPct(meta, 0)}); naranja: hasta 10 puntos por debajo; rojo: más bajo. Si un técnico atendió en varios departamentos, su % del mes es el promedio de ellos. «Sin identificar» son encuestas sin técnico.

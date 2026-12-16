@@ -1,4 +1,5 @@
 import { useState } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { Upload, Check, AlertTriangle } from "lucide-react";
 import { leerCsvAsignacion, planAsignacionCsv } from "./lib/asignacionCsv";
 
@@ -79,7 +80,7 @@ export default function AsignacionCsvModal({ ui, db, onConfirm, onClose }) {
                 {R.conError > 0 && <span style={{ color: "var(--red)" }}>{R.conError} con error</span>}
               </div>
               <div className="amg-card" style={{ overflow: "auto", maxHeight: 380 }}>
-                <table className="amg-table compact">
+                <TablaOrdenable className="amg-table compact">
                   <thead><tr><th>Servicio</th><th>Técnico</th><th>Apoyo</th><th>Prod.</th><th>Resultado</th><th>Detalle</th></tr></thead>
                   <tbody>
                     {[...plan.items].sort((a, b) => ({ error: 0, falta: 1, parcial: 2, ya: 3, "sin-tecnico": 4, ok: 5 }[a.estado] - { error: 0, falta: 1, parcial: 2, ya: 3, "sin-tecnico": 4, ok: 5 }[b.estado])).map((x) => (
@@ -93,7 +94,7 @@ export default function AsignacionCsvModal({ ui, db, onConfirm, onClose }) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </>
           )}

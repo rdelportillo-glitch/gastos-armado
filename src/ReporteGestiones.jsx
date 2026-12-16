@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { AlertTriangle } from "lucide-react";
 import ExportMenu from "./ExportMenu";
@@ -150,7 +151,7 @@ export default function ReporteGestiones({ db, ui }) {
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por proceso</div>
-          <table className="amg-table amg-ges-procesos" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-ges-procesos" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Proceso</th><th style={th}>Gestiones</th><th style={th}>Contestaron</th><th style={th}>No contestaron</th><th style={th}>Contactabilidad</th><th style={th}>Servicios</th><th>Frente al período anterior</th></tr></thead>
             <tbody>
               {procesos.map((p, i) => (f.proceso && p.key !== f.proceso ? null : (
@@ -162,7 +163,7 @@ export default function ReporteGestiones({ db, ui }) {
               )))}
               {!f.proceso && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td className="amg-mono" style={th}>{num(res.total)}</td><td className="amg-mono" style={th}>{num(res.contestaron)}</td><td className="amg-mono" style={th}>{num(res.noContestaron)}</td><td className="amg-mono" style={th}>{pct(res.tasa)}</td><td className="amg-mono" style={th}>{num(res.servicios)}</td><td style={{ fontSize: 12 }}><Delta v={variacion(res.total, resAnt.total)} /></td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
           {(!f.proceso || f.proceso === "audTv") && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>En la auditoría a gestión de TV se cuenta cada llamada desde que se activó el historial (diciembre de 2026). De antes solo se conserva la última llamada de cada servicio.</div>}
         </div>
 
@@ -181,7 +182,7 @@ export default function ReporteGestiones({ db, ui }) {
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por usuario <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un nombre para ver solo sus gestiones.</span></div>
-          <table className="amg-table amg-ges-usuarios" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-ges-usuarios" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Usuario</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th><th style={th}>Días</th><th style={th}>Promedio por día</th>{verTmo && <><th style={th}>Horas laboradas</th><th style={th}>Llamadas por hora</th><th style={th}>TMO</th></>}<th>Frente al período anterior</th></tr></thead>
             <tbody>
               {usuarios.map((u) => (
@@ -195,20 +196,20 @@ export default function ReporteGestiones({ db, ui }) {
               ))}
               {usuarios.length === 0 && <tr><td colSpan={visibles.length + (verTmo ? 9 : 6)} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay llamadas ni gestiones con estos filtros.</td></tr>}
             </tbody>
-          </table>
+          </TablaOrdenable>
           {verTmo && usuarios.length > 0 && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>Horas laboradas = días con gestiones × horas por día de cada persona, que se configuran en Maestros → Llamadas y gestiones. Llamadas por hora = gestiones ÷ horas laboradas. TMO = horas laboradas ÷ gestiones.</div>}
           {f.proceso && <div style={{ padding: "8px 14px 12px", fontSize: 11.5, color: "var(--text-faint)" }}>El TMO se calcula sobre toda la jornada: para verlo, deja «Todos los procesos».</div>}
         </div>
 
         {dias.length > 0 && <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14, maxHeight: 420, overflowY: "auto" }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Día por día{f.usuario ? ` · ${f.usuario}` : ""}</div>
-          <table className="amg-table amg-ges-dias" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table amg-ges-dias" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Fecha</th>{visibles.map((p) => <th key={p.key} style={th} title={p.nombre}>{p.corto}</th>)}<th style={th}>Total</th><th style={th}>Contactabilidad</th>{verTmo && f.usuario && minutosDia[f.usuario] && <><th style={th}>Llamadas por hora</th><th style={th}>TMO</th></>}</tr></thead>
             <tbody>{dias.map((d) => (
               <tr key={d.dia}><td className="amg-mono">{ui.fmtDate(d.dia)}</td>{visibles.map((p) => <td key={p.key} className="amg-mono" style={th}>{d[p.key] ? num(d[p.key]) : vacio}</td>)}
                 <td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{num(d.total)}</td><td className="amg-mono" style={th}>{pct(d.tasa)}</td>{verTmo && f.usuario && minutosDia[f.usuario] && celdasTmo(tmoDe(f.usuario, d.total, 1), false)}</tr>
             ))}</tbody>
-          </table>
+          </TablaOrdenable>
         </div>}
 
         {horas.length > 0 && <div className="amg-card amg-ges-horas" style={{ padding: 14 }}>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { Phone, Check, AlertTriangle, Download, Save, Plus, Paperclip, Send } from "lucide-react";
 import * as C from "./lib/tv/cartaDescuento";
@@ -982,17 +983,17 @@ export function ReporteDescuentosTv({ session, ui, technicians = [] }) {
         {f.incluir === R.INCLUIR_VALIDADOS && <ui.StatCard label="Por validar (no incluidos)" value={porValidar.length} sub={T.fmtCOP(R.totalDe(porValidar))} />}
       </div>
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
-        <table className="amg-table amg-rep-resumen" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table amg-rep-resumen" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Técnico</th><th>Contrato</th><th style={{ textAlign: "right" }}>Descuentos</th><th style={{ textAlign: "right" }}>Total a descontar</th></tr></thead>
           <tbody>
             {resumen.map((r) => <tr key={r.tecnico}><td>{r.tecnico}</td><td>{r.contrato || <span style={{ color: "var(--text-faint)" }}>-</span>}</td><td className="amg-mono" style={{ textAlign: "right" }}>{r.n}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(r.total)}</td></tr>)}
             {resumen.length > 0 && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td></td><td className="amg-mono" style={{ textAlign: "right" }}>{rows.length}</td><td className="amg-mono" style={{ textAlign: "right" }}>{T.fmtCOP(total)}</td></tr>}
             {lista !== null && resumen.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{f.incluir === R.INCLUIR_VALIDADOS && porValidar.length ? `Ningún descuento validado en este período. Hay ${porValidar.length} por validar con el técnico (cambia a «Aplica y por validar» para verlos).` : "Ningún descuento que aplique en este período."}</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div className="amg-card" style={{ overflowX: "auto" }}>
-        <table className="amg-table amg-rep-detalle" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table amg-rep-detalle" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Auditada</th><th>Servicio</th><th>Técnico</th><th>Contrato</th><th>Cliente</th><th>Origen</th><th>Resultado</th><th style={{ textAlign: "right" }}>Descuento</th><th>Validación</th><th>Justificación</th></tr></thead>
           <tbody>
             {rows.map((a, i) => (
@@ -1006,7 +1007,7 @@ export function ReporteDescuentosTv({ session, ui, technicians = [] }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
     </div>
   );
@@ -1437,7 +1438,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
   const Tabla = ({ titulo, filas, col, tecnico }) => (
     <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
       <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13 }}>{titulo}</div>
-      <table className="amg-table" style={{ fontSize: 12.5 }}>
+      <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
         <thead><tr><th>{col}</th><th>Contactados</th><th>Aceptaron</th><th>Indecisos</th><th>Programadas</th><th>Realizadas</th><th>No realiz.</th><th>Repro.</th><th>Sin resultado</th><th>{tecnico ? "Concreción (realiz. ÷ programadas)" : "Concreción (aceptaron + indecisos ÷ gestiones)"}</th><th>Cumplimiento</th><th>Indecisos convertidos</th><th>Cobrado</th></tr></thead>
         <tbody>
           {filas.map((g) => {
@@ -1451,7 +1452,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
           })}
           {filas.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 
@@ -1502,10 +1503,10 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
       <div className="amg-card" style={{ padding: 14, marginBottom: 14, borderColor: c.alertas.length ? "var(--red)" : undefined }}>
         <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, color: c.alertas.length ? "var(--red)" : "var(--green)" }}>{c.alertas.length ? `Señales de alerta (${c.alertas.length})` : "Sin señales de alerta en este rango"}</div>
         {c.alertas.length > 0 && (
-          <table className="amg-table" style={{ fontSize: 12.5 }}>
+          <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Alerta</th><th>Servicio</th><th>Técnico</th><th>Valor</th><th>Detalle</th></tr></thead>
             <tbody>{c.alertas.map((a, i) => <tr key={i}><td><ui.Badge text={a.tipo} color="red" /></td><td className="amg-mono">{a.servicio}</td><td>{a.tecnico}</td><td className="amg-mono">{a.valor === null ? "-" : T.fmtCOP(a.valor)}</td><td>{a.detalle}</td></tr>)}</tbody>
-          </table>
+          </TablaOrdenable>
         )}
         <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Transferencias sin comprobante verificado o sin soporte, cobros que difieren más de 5 % de lo acordado y realizadas sin valor cobrado.</div>
       </div>
@@ -1540,13 +1541,13 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
         {[["Mejores 10 técnicos", mejoresPeores.mejores, "var(--green)", "amg-mejores-tv"], ["Peores 10 técnicos", mejoresPeores.peores, "var(--red)", "amg-peores-tv"]].map(([titulo, lista, color, clase]) => (
           <div key={titulo} className={`amg-card ${clase}`} style={{ overflowX: "auto" }}>
             <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, color }}>{titulo} <span style={{ fontWeight: 400, fontSize: 11.5, color: "var(--text-faint)" }}>por concreción y, en empate, por cobrado</span></div>
-            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+            <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
               <thead><tr><th>#</th><th>Técnico</th><th>Programadas</th><th>Realizadas</th><th>Concreción</th><th>Cobrado</th></tr></thead>
               <tbody>
                 {lista.map((g, i) => <tr key={g.clave}><td className="amg-mono">{g.puestoConcrecion}</td><td>{g.clave}</td><td className="amg-mono">{g.programadas}</td><td className="amg-mono">{g.realizadas}</td><td className="amg-mono" style={{ fontWeight: 700, color }}>{pct1(g.concrecionTecnico)}</td><td className="amg-mono">{T.fmtCOP(g.cobrado)}</td></tr>)}
                 {lista.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>{ranking.califican.length ? "No hay más técnicos para esta lista." : `Ningún técnico tiene ${ranking.min} o más instalaciones programadas en este rango.`}</td></tr>}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
         ))}
       </div>
@@ -1557,13 +1558,13 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
           Ranking por técnico (concreción = realizadas ÷ instalaciones programadas con él)
           <label style={{ marginLeft: "auto", fontSize: 12, fontWeight: 400, display: "flex", alignItems: "center", gap: 6 }} title="Los técnicos con menos instalaciones programadas aparecen al final sin puesto y no entran en mejores y peores">Mínimo de programadas para el ranking <input type="number" min="1" className="amg-input amg-minimo-ranking" style={{ width: 64 }} value={minimo} onChange={(e) => setMinimo(e.target.value)} /></label>
         </div>
-        <table className="amg-table" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>#</th><th>Técnico</th>
-            {[["programadas", "Programadas"]].map(([k, n]) => <th key={k} style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: k, dir: orden.campo === k && orden.dir === "desc" ? "asc" : "desc" })}>{n}{orden.campo === k ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>)}
+            {[["programadas", "Programadas"]].map(([k, n]) => <th key={k} data-orden-propio="" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: k, dir: orden.campo === k && orden.dir === "desc" ? "asc" : "desc" })}>{n}{orden.campo === k ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>)}
             <th>Realizadas</th><th>No realiz.</th><th>Repro.</th><th>Sin resultado</th>
-            <th className="amg-orden-concrecion" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "concrecion", dir: orden.campo === "concrecion" && orden.dir === "desc" ? "asc" : "desc" })}>Concreción{orden.campo === "concrecion" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
+            <th className="amg-orden-concrecion" data-orden-propio="" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "concrecion", dir: orden.campo === "concrecion" && orden.dir === "desc" ? "asc" : "desc" })}>Concreción{orden.campo === "concrecion" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
             <th>Cumplimiento</th><th>Indecisos convertidos</th>
-            <th className="amg-orden-cobrado" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "cobrado", dir: orden.campo === "cobrado" && orden.dir === "desc" ? "asc" : "desc" })}>Cobrado{orden.campo === "cobrado" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
+            <th className="amg-orden-cobrado" data-orden-propio="" style={{ cursor: "pointer" }} onClick={() => setOrden({ campo: "cobrado", dir: orden.campo === "cobrado" && orden.dir === "desc" ? "asc" : "desc" })}>Cobrado{orden.campo === "cobrado" ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>
             </tr></thead>
           <tbody>
             {ranking.filas.map((g) => (
@@ -1575,7 +1576,7 @@ function Concrecion({ db, zona, usuarios, ui, cfg }) {
             ))}
             {ranking.filas.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin datos en este rango.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <Tabla titulo="Por departamento" filas={c.porDepartamento} col="Departamento" />
     </div>
@@ -1682,7 +1683,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Acumulado por técnico <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un técnico para ver solo sus servicios.</span>
         </div>
-        <table className="amg-table" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Técnico</th><th>Pendientes</th><th>Vencidas</th><th>De hoy</th><th>Futuras</th><th>Valor por recaudar</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th><th>Más antigua</th>{puedeCarta && <th>Carta</th>}</tr></thead>
           <tbody>
             {porTecnico.map((g) => (
@@ -1695,17 +1696,17 @@ function PendientesEjecucion({ db, zona, ui, session }) {
             ))}
             {porTecnico.length === 0 && <tr><td colSpan={puedeCarta ? 9 : 8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
 
       <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
         <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           Por servicio ({lista.length}){tec && <button className="amg-btn" style={{ padding: "1px 8px", fontSize: 11 }} onClick={() => setTec("")}>✕ {tec}</button>}
         </div>
-        <table className="amg-table" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable paginar={{ datos: lista, pagina: 0, porPagina: 500 }} className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Situación</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Técnico</th><th>Oferta</th><th>Valor</th><th>Valor a descontar ({PCT_DESCUENTO_PENDIENTE}%)</th></tr></thead>
           <tbody>
-            {lista.slice(0, 500).map((o) => (
+            {lista.map((o) => (
               <tr key={o.id}>
                 <td className="amg-mono">{o.servicio}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{o.fecha_prog ? ui.fmtDate(o.fecha_prog) : "-"}</td>
@@ -1720,7 +1721,7 @@ function PendientesEjecucion({ db, zona, ui, session }) {
             ))}
             {lista.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay instalaciones pendientes con estos filtros.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
         {lista.length > 500 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 500; el CSV trae todas.</div>}
       </div>
       {cartaDe && <CartaPendientesModal nombre={cartaDe} tecnico={db.technicians.find((t) => t.name === cartaDe) || null} session={session} ui={ui} onClose={() => setCartaDe(null)}
@@ -1786,13 +1787,13 @@ function CartaPendientesModal({ nombre, tecnico, items: todos, filtros, session,
       </div>}
       {sinValor > 0 && <div className="amg-alert warn" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {sinValor} servicio(s) sin valor registrado: salen en la carta con descuento $ 0.</div>}
       <div style={{ maxHeight: 190, overflow: "auto", marginBottom: 10 }}>
-        <table className="amg-table compact" style={{ fontSize: 12 }}>
+        <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
           <thead><tr><th>Servicio</th><th>Fecha serv.</th><th>Cliente</th><th>Oferta</th><th>Valor</th><th>Descuento</th></tr></thead>
           <tbody>
             {items.map((x) => <tr key={x.id}><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.fecha ? ui.fmtDate(x.fecha) : "-"}<div style={{ fontSize: 10.5, color: x.grupo === "vencida" ? "var(--red)" : "var(--text-faint)" }}>{x.situacion}</div></td><td>{x.cliente}</td><td>{x.oferta}</td><td className="amg-mono">{T.fmtCOP(x.valor)}</td><td className="amg-mono">{T.fmtCOP(x.descuento)}</td></tr>)}
             {items.length === 0 && <tr><td colSpan={6} style={{ color: "var(--text-faint)" }}>No quedan servicios para la carta.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <label className="amg-label">Detalle (va en la carta; revísalo antes de enviar)</label>
       <textarea className="amg-textarea" rows={3} value={detalle} onChange={(e) => setDetalle(e.target.value)} />
@@ -1883,7 +1884,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
   const Tabla = ({ titulo, filas, col }) => (
     <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
       <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13 }}>{titulo}</div>
-      <table className="amg-table" style={{ fontSize: 12.5 }}>
+      <TablaOrdenable className="amg-table" style={{ fontSize: 12.5 }}>
         <thead><tr><th>{col}</th><th>Llamados</th><th>Llamadas</th><th>Contactados</th><th>Aceptaron</th><th>Indecisos</th><th>No aceptaron</th><th>Contactabilidad</th><th>Aceptación</th><th>Conversión</th><th>Valor aceptado</th></tr></thead>
         <tbody>
           {filas.map((g) => (
@@ -1893,7 +1894,7 @@ function Indicadores({ zona, usuarios, ui, cfg }) {
           ))}
           {filas.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>Sin llamadas en este rango.</td></tr>}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 
@@ -1987,13 +1988,13 @@ function ComentariosOtraModal({ calls, offers, usuarios, desde, hasta, ui, onClo
       </div>}
       <input className="amg-input" style={{ marginBottom: 8 }} placeholder="Buscar en los comentarios..." value={q} onChange={(e) => setQ(e.target.value)} />
       <div style={{ maxHeight: 360, overflow: "auto" }}>
-        <table className="amg-table compact amg-comentarios-otra" style={{ fontSize: 12.5 }}>
+        <TablaOrdenable className="amg-table compact amg-comentarios-otra" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Fecha</th><th>Servicio</th><th>Gestor</th><th>Comentario</th><th>Se cuenta como</th></tr></thead>
           <tbody>
             {visibles.slice(0, 300).map((x, i) => <tr key={i}><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(x.fecha)}</td><td className="amg-mono">{x.servicio}</td><td style={{ whiteSpace: "nowrap" }}>{x.gestor}</td><td style={{ whiteSpace: "normal" }}>{x.nota || <span style={{ color: "var(--text-faint)" }}>(sin comentario)</span>}</td><td style={{ whiteSpace: "normal", fontSize: 11.5, color: x.clase ? "var(--text-dim)" : "var(--red)" }}>{x.clase || "Otra"}</td></tr>)}
             {visibles.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay comentarios que coincidan.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       {visibles.length > 300 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Se muestran 300; el CSV trae todos.</div>}
     </ui.Modal>

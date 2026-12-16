@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
@@ -147,7 +148,7 @@ export default function ReporteResumenRutas({ db, ui }) {
                 ))}
               </div>
               <div style={{ overflowX: "auto" }}>
-                <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+                <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                   <thead><tr><th>Técnico</th><th>Registros</th><th>Armados</th><th>No armados</th><th>Cancelados</th><th>Hallazgos</th></tr></thead>
                   <tbody>
                     {g.resumen.map((r) => {
@@ -161,13 +162,13 @@ export default function ReporteResumenRutas({ db, ui }) {
                         abierto && (
                           <tr key={`${k}|d`}><td colSpan={6} style={{ padding: 0 }}>
                             <div style={{ overflowX: "auto", background: "var(--panel-2)", padding: 8 }}>
-                              <table className="amg-table compact" style={{ fontSize: 12 }}>
+                              <TablaOrdenable className="amg-table compact" style={{ fontSize: 12 }}>
                                 <thead><tr><th>Servicio</th><th>Fecha</th><th>Cliente</th><th>Ciudad</th><th>Barrio</th><th>Producto</th><th>Observación</th><th>¿Armado?</th><th>Causales</th><th>Auditoría</th><th>Resultado del servicio</th></tr></thead>
                                 <tbody>{r.items.map((i, n) => (
                                   <tr key={n} style={COLOR_FILA[i.armado] ? { background: COLOR_FILA[i.armado].pantalla } : undefined}><td className="amg-mono">{i.servicio}</td><td className="amg-mono">{i.fecha}</td><td>{i.cliente}</td><td>{i.ciudad}</td><td>{i.barrio}</td><td>{i.producto}</td><td>{i.observacion}</td><td>{i.armado || "-"}</td><td>{i.causales}</td><td style={{ color: i.auditoria ? "var(--red)" : undefined }}>{i.auditoria}</td>
                                     <td style={{ color: COLOR_ESTADO[i.estadoServicio], fontWeight: 600 }}>{ESTADOS[i.estadoServicio]}</td></tr>
                                 ))}</tbody>
-                              </table>
+                              </TablaOrdenable>
                             </div>
                           </td></tr>
                         ),
@@ -175,7 +176,7 @@ export default function ReporteResumenRutas({ db, ui }) {
                     })}
                     <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td className="amg-mono">{g.tot.productos}</td><td className="amg-mono">{g.tot.armados}</td><td className="amg-mono">{g.tot.noArmados}</td><td className="amg-mono">{g.tot.cancelados}</td><td className="amg-mono">{g.tot.hallazgos}</td></tr>
                   </tbody>
-                </table>
+                </TablaOrdenable>
               </div>
             </div>
           ))}

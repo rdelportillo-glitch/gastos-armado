@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, useMemo } from "react";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine, Cell } from "recharts";
+import TablaOrdenable from "./TablaOrdenable";
 import * as C from "./lib/cierreExtreme";
 
 /* ============================================================================
@@ -164,7 +165,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
 
   const Tabla = ({ lista, titulo, col, linkTab, linkKey }) => (
     <div className="amg-card" style={{ overflow: "auto", maxHeight: 460 }}>
-      <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+      <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
         <thead><tr><th>{titulo}</th><th>Productos</th><th>Dentro</th><th>Fuera</th><th>Sin hora</th><th style={{ minWidth: 190 }}>% cumplimiento</th></tr></thead>
         <tbody>
           {lista.map((x) => (
@@ -175,7 +176,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 
@@ -287,7 +288,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
               return [["Mejores 5 técnicos", mejores], ["Peores 5 técnicos", peores]].map(([t, l]) => (
                 <div key={t} className="amg-card" style={{ padding: 14 }}>
                   <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t} <span style={{ fontSize: 11, color: "var(--text-faint)", fontWeight: 400 }}>(con 20 o más productos)</span></div>
-                  <table className="amg-table compact" style={{ fontSize: 12.5 }}><tbody>{l.map((x) => <tr key={x.key}><td>{x.key}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.coord}</div></td><td className="amg-mono">{fmtInt(x.total)}</td><td><BarraPct p={x.pct} /></td></tr>)}</tbody></table>
+                  <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}><tbody>{l.map((x) => <tr key={x.key}><td>{x.key}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.coord}</div></td><td className="amg-mono">{fmtInt(x.total)}</td><td><BarraPct p={x.pct} /></td></tr>)}</tbody></TablaOrdenable>
                 </div>
               ));
             })()}
@@ -363,7 +364,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
               <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={() => ui.downloadCSV("cierre_en_linea_tecnicos.csv", ["Técnico", "Coordinador", "Departamento", "Productos", "Dentro", "Fuera", "Sin hora", "% cumplimiento", "Hora más frecuente"], lista.map((x) => [x.key, x.coord, bonito(x.depto), x.total, x.dentro, x.fuera, x.pend, (Math.round(x.pct * 10) / 10).toString().replace(".", ","), x.horaFrec ?? ""]))}>Exportar CSV</button>
             </div>
             <div className="amg-card" style={{ overflow: "auto", maxHeight: 560 }}>
-              <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+              <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
                 <thead><tr>{th("key", "Técnico")}{th("coord", "Coordinador")}<th>Departamento</th>{th("total", "Productos")}{th("dentro", "Dentro")}{th("fuera", "Fuera")}{th("pend", "Sin hora")}{th("pct", "% cumplimiento")}<th>Hora frecuente</th></tr></thead>
                 <tbody>{lista.map((x) => (
                   <tr key={x.key}>
@@ -371,7 +372,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
                     <td>{x.coord}</td><td>{bonito(x.depto) || "-"}</td><td className="amg-mono">{fmtInt(x.total)}</td><td className="amg-mono" style={{ color: VERDE }}>{fmtInt(x.dentro)}</td><td className="amg-mono" style={{ color: x.fuera ? ROJO : undefined }}>{fmtInt(x.fuera)}</td><td className="amg-mono">{fmtInt(x.pend)}</td>
                     <td><BarraPct p={x.pct} /></td><td className="amg-mono">{x.horaFrec === null ? "-" : `${x.horaFrec}:00`}</td>
                   </tr>))}</tbody>
-              </table>
+              </TablaOrdenable>
             </div>
           </>
         );

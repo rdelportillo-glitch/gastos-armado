@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
   CartesianGrid, Tooltip, Legend, ResponsiveContainer,
@@ -780,6 +781,12 @@ const GlobalStyles = () => (
       text-align: left; padding: 8px 10px; color: var(--text-faint); font-weight: 600; font-size: 11.5px;
       border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap;
     }
+    th[data-ordenable] { cursor: pointer; user-select: none; }
+    th[data-ordenable]:hover { color: var(--accent); }
+    th[data-ordenable]::after { content: "⇅"; margin-left: 4px; font-size: 0.9em; opacity: 0.35; }
+    th[data-orden] { color: var(--accent); }
+    th[data-orden="asc"]::after { content: "▲"; opacity: 1; }
+    th[data-orden="desc"]::after { content: "▼"; opacity: 1; }
     .amg-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     .amg-table tr:hover td { background: var(--panel-2); }
     .amg-table.compact { font-size: 12px; }
@@ -4280,7 +4287,7 @@ function ImportarExtreme({ db, persist, addAudit, session }) {
           {histError && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> No se pudo revisar el histórico de asignación ({histError}). Se actualizará solo Carga.</div>}
           {histCambian.some((x) => x.patch.causal_auditada === "PENDIENTE") && <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 10 }}>En el histórico, lo que no se ha auditado queda con causal auditada <b>PENDIENTE</b> hasta que un administrador la corrija (Histórico de asignación → editar).</div>}
           <div className="amg-card" style={{ maxHeight: 420, overflow: "auto" }}>
-            <table className="amg-table">
+            <TablaOrdenable className="amg-table">
               <thead><tr><th>Fila</th><th>Servicio</th><th>Código</th><th>Estado</th><th>Causal</th><th>Diagnóstico</th><th></th></tr></thead>
               <tbody>
                 {parsedRows.map((r) => (
@@ -4295,7 +4302,7 @@ function ImportarExtreme({ db, persist, addAudit, session }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
             <button className="amg-btn" onClick={() => { setParsedRows(null); setFileName(""); }}>Elegir otro archivo</button>
@@ -4862,7 +4869,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
         </div>
       )}
       <div className="amg-card" style={{ overflow: "auto", maxHeight: "calc(100vh - 250px)" }}>
-        <table className="amg-table compact">
+        <TablaOrdenable className="amg-table compact">
           <thead><tr><th style={{ width: 28 }}><input type="checkbox" title="Seleccionar todos los registros que se ven" checked={todosMarcados} onChange={marcarTodos} /></th><th>Empresa</th><th>Fecha</th><th>Servicio</th><th>Cliente</th><th>Región</th><th>Producto</th><th>Min</th><th>Dirección</th><th>Zona equivalente</th><th>ID zona</th><th>Técnico</th><th>Apoyo</th><th>Gestión</th><th>Estado Extreme</th><th>Causal Extreme</th><th>Diagnóstico Extreme</th><th>Causal auditada</th><th></th></tr></thead>
           <tbody>
             {rows.map((s) => (
@@ -4918,7 +4925,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
             ))}
             {rows.length === 0 && <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin registros para estos filtros. Aquí solo aparece lo enviado desde Asignación y aún no finalizado. {dateFrom || dateTo ? "Por defecto se muestran solo los de hoy: usa \"Ver todas las fechas\" para ver el resto." : ""}</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-dim)" }}>
         <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
@@ -5268,7 +5275,7 @@ function EditarServicioCargaModal({ db, data, region, onSave, onClose }) {
           <ProductoPicker onPick={elegirProducto} />
           <ProductoManual onAdd={elegirProducto} />
           {nuevo && lineas.length > 0 && (
-            <table className="amg-table compact" style={{ marginTop: 8 }}>
+            <TablaOrdenable className="amg-table compact" style={{ marginTop: 8 }}>
               <thead><tr><th>Código</th><th>Producto</th><th>Cant.</th><th>Min c/u</th><th></th></tr></thead>
               <tbody>{lineas.map((l) => (
                 <tr key={l.code}>
@@ -5278,7 +5285,7 @@ function EditarServicioCargaModal({ db, data, region, onSave, onClose }) {
                   <td><button className="amg-btn ghost" style={{ padding: 4 }} title="Quitar" onClick={() => setLineas((x) => x.filter((y) => y.code !== l.code))}><X size={13} /></button></td>
                 </tr>
               ))}</tbody>
-            </table>
+            </TablaOrdenable>
           )}
           {nuevo && lineas.length > 0 && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>Se crea un registro por unidad: {lineas.reduce((s, l) => s + (Math.max(1, Math.round(Number(l.quantity)) || 1)), 0)} en total, {lineas.reduce((s, l) => s + (Math.max(1, Math.round(Number(l.quantity)) || 1)) * (Number(l.tiempoMin) || 0), 0)} min.</div>}
           {!nuevo && (f.productoExternoCodigo || f.productoExternoNombre) && (
@@ -5294,7 +5301,7 @@ function EditarServicioCargaModal({ db, data, region, onSave, onClose }) {
             <ProductoPicker onPick={agregarExtra} />
             <ProductoManual onAdd={agregarExtra} />
             {extras.length > 0 && (
-              <table className="amg-table compact" style={{ marginTop: 8 }}>
+              <TablaOrdenable className="amg-table compact" style={{ marginTop: 8 }}>
                 <thead><tr><th>Código</th><th>Producto</th><th>Cant.</th><th>Min c/u</th><th></th></tr></thead>
                 <tbody>{extras.map((l) => (
                   <tr key={l.code}>
@@ -5304,7 +5311,7 @@ function EditarServicioCargaModal({ db, data, region, onSave, onClose }) {
                     <td><button className="amg-btn ghost" style={{ padding: 4 }} title="Quitar" onClick={() => setExtras((x) => x.filter((y) => y.code !== l.code))}><X size={13} /></button></td>
                   </tr>
                 ))}</tbody>
-              </table>
+              </TablaOrdenable>
             )}
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Se crean como registros nuevos del mismo servicio, con el mismo cliente, dirección, técnico y orden de ruta, en gestión y sin causal. El producto de arriba no se cambia.{extras.length ? ` Se agregarán ${extras.reduce((s, l) => s + (Math.max(1, Math.round(Number(l.quantity)) || 1)), 0)} registro(s).` : ""}</div>
           </div>
@@ -5410,7 +5417,7 @@ function DepartamentoMatrix({ title, columns, rows, totalLabel = "Total" }) {
   return (
     <div className="amg-card" style={{ padding: 14, marginTop: 16, overflowX: "auto" }}>
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>{title}</div>
-      <table className="amg-table">
+      <TablaOrdenable className="amg-table">
         <thead><tr><th>Departamento</th>{columns.map((c) => <th key={c}>{c}</th>)}<th>{totalLabel}</th></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -5421,7 +5428,7 @@ function DepartamentoMatrix({ title, columns, rows, totalLabel = "Total" }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </TablaOrdenable>
     </div>
   );
 }
@@ -5476,7 +5483,7 @@ function StockActual({ db }) {
         ))}
       </div>
       <div className="amg-card" style={{ overflowX: "auto" }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr><th>Insumo</th><th>Categoría</th><th>Comprado (total)</th><th>Entregado (total)</th><th>Stock disponible</th><th></th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -5495,7 +5502,7 @@ function StockActual({ db }) {
               </td></tr>
             )}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
 
       <DepartamentoMatrix title="Entregas por departamento" columns={items.map(labelOf)} rows={deptoRows} totalLabel="Total entregado" />
@@ -7402,7 +7409,7 @@ function Reportes({ db, session }) {
             <button className="amg-btn" onClick={() => downloadCSV(`${active}.csv`, rep.headers, rows.map((r) => r.map((v) => typeof v === "number" ? v : v)))}><Download size={14} /> Exportar CSV</button>
           </div>
           <div style={{ overflowX: "auto" }}>
-            <table className="amg-table">
+            <TablaOrdenable className="amg-table">
               <thead><tr>{rep.headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
                 {rows.map((r, i) => (
@@ -7413,7 +7420,7 @@ function Reportes({ db, session }) {
               {total !== null && <tfoot><tr><td style={{ fontWeight: 700 }}>Total</td>
                 {rep.headers.slice(1).map((h, k) => <td key={h} className="amg-mono" style={{ fontWeight: 700, color: "var(--accent)" }}>{fmtCOP(rows.reduce((s, r) => s + (Number(r[k + 1]) || 0), 0))}</td>)}
               </tr></tfoot>}
-            </table>
+            </TablaOrdenable>
           </div>
           {rep.note && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>{rep.note}</div>}
         </div>
@@ -7647,7 +7654,7 @@ function ReporteGastos({ db }) {
             <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={() => downloadCSV(`gastos_por_${tabla}.csv`, T.headers, T.rows)}><Download size={14} /> Exportar CSV</button>
           </div>
           <div style={{ overflowX: "auto" }}>
-            <table className="amg-table">
+            <TablaOrdenable className="amg-table">
               <thead><tr>{T.headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
                 {T.rows.map((r, i) => (
@@ -7658,7 +7665,7 @@ function ReporteGastos({ db }) {
               {T.rows.length > 0 && tabla !== "mes" && (
                 <tfoot><tr>{totales.map((v, j) => <td key={j} className={j ? "amg-mono" : ""} style={{ fontWeight: 700, color: j ? "var(--accent)" : undefined }}>{v === null ? "" : celda(v, j === 0 ? "txt" : T.fmt[j])}</td>)}</tr></tfoot>
               )}
-            </table>
+            </TablaOrdenable>
           </div>
           {T.note && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>{T.note}</div>}
         </>
@@ -7809,7 +7816,7 @@ function ReporteAvanceAuditoria({ db }) {
         <StatCard label="Con causal de Extreme" value={total.conExtreme.toLocaleString("es-CO")} sub={`${pct(total.conExtreme, total.total)}% con resultado de Extreme`} />
       </div>
       <div style={{ overflowX: "auto" }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr>{byDay && <th>Fecha</th>}{vista === "tecnico" && <th>Técnico</th>}{vista !== "coord" && <th>Departamento</th>}{vista !== "depto" && <th>Coordinador</th>}<th>Total productos</th><th>Cumplidos</th><th>Pendientes</th><th style={{ minWidth: 180 }}>% cumplimiento{porExtreme ? " (Extreme)" : ""}</th><th>Auditados</th><th title="Productos para los que Extreme ya reportó una causal">Con causal Extreme</th></tr></thead>
           <tbody>
             {filas.map((g) => (
@@ -7832,7 +7839,7 @@ function ReporteAvanceAuditoria({ db }) {
               <td className="amg-mono" style={{ fontWeight: 700 }}>{total.total}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.cumplidos}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.total - total.cumplidos}</td>
               <td className="amg-mono" style={{ fontWeight: 700 }}>{txt1(pct1(total.cumplidos, total.total))}%</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.auditados}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.conExtreme}</td></tr></tfoot>
           )}
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Cumplimiento = productos cumplidos ÷ total de productos (se cuenta por producto, no por servicio), con un decimal. {porExtreme ? <><b>Medido por Extreme:</b> cumplido = el producto tiene una causal reportada por Extreme distinta de PENDIENTE (lo auditado no cuenta); pendiente = Extreme reportó PENDIENTE o todavía no ha reportado nada de ese producto.</> : <><b>Medido por Auditoría:</b> cumplido = el producto tiene una causal (la auditada; si no hay, la de Extreme) distinta de PENDIENTE; pendiente = tiene la causal PENDIENTE o todavía no tiene causal.</>} El estado de la gestión no cuenta; lo pendiente es lo que descuenta. La tarjeta de cumplimiento muestra también el otro resultado para compararlos. Auditados = productos que ya tienen "Causal auditada". Total = todos los productos enviados desde Asignación para esa fecha. El coordinador sale del departamento del producto (Maestros → Coordinadores); si el departamento no tiene, de la ficha del técnico en Personal. La empresa sale del CSV con que se cargó el servicio (columna EMPRESA); si no la trae, se cuenta como JAMAR.</div>
     </div>
@@ -7915,7 +7922,7 @@ function ReportePicoPlaca({ db }) {
         <StatCard label="Total a pagar" value={money(totalAux)} sub={sinValor ? `${sinValor} día(s) sin valor en la matriz (Maestros)` : "según la matriz de Maestros"} accent />
       </div>
       <div style={{ overflowX: "auto" }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr><th>Fecha</th><th>Día</th><th>Técnico</th><th>Departamento</th><th>Contrato</th><th>Transporte</th><th>Placa</th><th>Situación</th><th>Ciudades con pico y placa</th><th>Servicios</th><th>Otras ciudades</th><th>Minutos</th><th>Auxilio</th><th>Valor</th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -7933,7 +7940,7 @@ function ReportePicoPlaca({ db }) {
             ))}
             {rows.length === 0 && <tr><td colSpan={14} style={{ color: "var(--text-faint)", textAlign: "center", padding: 16 }}>Ningún técnico con pico y placa trabajó en una ciudad con restricción en estas fechas. El día de pico y placa está en la ficha de cada persona (Personal).</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ marginTop: 8, fontSize: 11.5, color: "var(--text-faint)" }}>
         Cuenta el día de pico y placa de la ficha de cada técnico activo cuando se le asignó ruta en una ciudad con restricción. Las ciudades con pico y placa de cada departamento se configuran en Maestros → Auxilio de movilidad (por defecto: Atlántico todas menos Barranquilla; Medellín, Cartagena y Bucaramanga). Un técnico solo con servicios en ciudades sin pico y placa no aparece, salvo que marques "Ver también…".
@@ -7986,7 +7993,7 @@ function ReporteAsignacion({ db }) {
         <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={exportCSV}><Download size={14} /> Exportar CSV</button>
       </div>
       <div style={{ overflowX: "auto" }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr>{byDay && <th>Fecha</th>}<th>Técnico</th><th>Departamento</th><th>Servicios</th><th>Movimientos</th><th>Productos</th><th>Minutos de producto</th><th>Productos realizados</th><th>No realizados / sin cerrar</th></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -8004,7 +8011,7 @@ function ReporteAsignacion({ db }) {
               <td className="amg-mono" style={{ fontWeight: 700 }}>{tot.s}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{tot.m}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{tot.p}</td>
               <td className="amg-mono" style={{ fontWeight: 700 }}>{tot.min.toLocaleString("es-CO")}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{tot.rea}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{tot.no}</td></tr></tfoot>
           )}
-        </table>
+        </TablaOrdenable>
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Movimientos = direcciones distintas atendidas el mismo día (varios productos en la misma dirección cuentan como un movimiento). Minutos de producto = tiempo de armado de los productos asignados.</div>
     </div>
@@ -8079,7 +8086,7 @@ function ControlVinipel({ db }) {
       )}
 
       <div className="amg-card" style={{ marginTop: 14, overflowX: "auto" }}>
-        <table className="amg-table">
+        <TablaOrdenable className="amg-table">
           <thead><tr><th>Técnico</th><th>Rollos entregados</th><th>Desarmes</th><th>Empaques</th><th>Garantías</th><th>Total trabajos</th><th>Tasa (rollos/trabajo)</th><th></th></tr></thead>
           <tbody>
             {rows.sort((a, b) => (b.tasa ?? -1) - (a.tasa ?? -1)).map((r) => {
@@ -8099,7 +8106,7 @@ function ControlVinipel({ db }) {
             })}
             {rows.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin datos de vinipel, desarmes, empaques o garantías en este periodo.</td></tr>}
           </tbody>
-        </table>
+        </TablaOrdenable>
       </div>
     </div>
   );

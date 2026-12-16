@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import TablaOrdenable from "./TablaOrdenable";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { AlertTriangle, Download } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -141,13 +142,13 @@ export default function ArmadosInforme({ db, session, ui }) {
           </div>
 
           <div className="amg-card" style={{ overflow: "auto" }}>
-            <table className="amg-table compact">
+            <TablaOrdenable className="amg-table compact">
               <thead><tr><th>Almacén</th><th>Solicitudes</th><th>Abiertas</th><th>Cerradas</th><th>Sin PQR</th><th>Solicitado</th><th>Armado</th><th>No armado</th><th>Cumplimiento</th></tr></thead>
               <tbody>
                 {d.tabla.map((e) => <tr key={e.almacen}><td>{e.almacen}</td><td className="amg-mono">{e.solicitudes}</td><td className="amg-mono">{e.abiertas}</td><td className="amg-mono">{e.cerradas}</td><td className="amg-mono">{e.sinPqr}</td><td className="amg-mono">{fmt(e.solicitadas)}</td><td className="amg-mono">{fmt(e.armadas)}</td><td className="amg-mono">{fmt(e.noArmadas)}</td><td className="amg-mono">{pctDe(e.armadas, e.solicitadas)}%</td></tr>)}
                 {d.tabla.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin solicitudes para estos filtros.</td></tr>}
               </tbody>
-            </table>
+            </TablaOrdenable>
           </div>
           <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-faint)" }}>Solo cuentan los armados no anulados. "Sin canceladas" es el filtro por defecto. Cumplimiento = unidades armadas ÷ unidades solicitadas.</div>
         </>
