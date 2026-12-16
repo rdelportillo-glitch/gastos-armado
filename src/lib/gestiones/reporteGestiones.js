@@ -8,9 +8,11 @@ export const PROCESOS = [
   { key: "noArmado", nombre: "Auditoría: no armado por novedad", corto: "No armado", color: "#00b894" },
   { key: "armadoNovedad", nombre: "Auditoría: armado con novedad", corto: "Armado c/ novedad", color: "#f2a600" },
   { key: "audTv", nombre: "Auditoría a gestión de TV", corto: "Aud. TV", color: "#ee7fac" },
+  { key: "otras", nombre: "Auditoría: otras causales", corto: "Otras causales", color: "#8b5cf6", opcional: true }, // solo se muestra si hay
 ];
 export const nombreProceso = (key) => (PROCESOS.find((p) => p.key === key) || {}).nombre || key;
-const POR_CAUSAL = { "NO ARMADO POR NOVEDAD": "noArmado", "ARMADO CON NOVEDAD": "armadoNovedad" };
+// Las auditorías anteriores a sql/104 no traen causal: eran todas de cliente cancela.
+const POR_CAUSAL = { "CLIENTE CANCELA": "cancela", "NO ARMADO POR NOVEDAD": "noArmado", "ARMADO CON NOVEDAD": "armadoNovedad" };
 
 // Fecha y hora de Colombia (UTC-5, sin horario de verano) de una marca de tiempo: una llamada de las 9 p. m. es de ese día, aunque en UTC ya sea el siguiente.
 export function momento(ts) {
@@ -29,7 +31,7 @@ export function unificar({ llamadasTv = [], auditorias = [], auditoriasTv = [], 
     if (m) out.push({ id: `${proceso}|${id}`, proceso, ...m, usuario: usuario || "Sin usuario", servicio: String(servicio || ""), resultado, contesto });
   };
   llamadasTv.forEach((c) => poner("tv", c.id, c.called_at, nombres[c.gestor_id], c.servicio, c.decision ? `${c.resultado} → ${c.decision}` : c.resultado, c.resultado === "Contactado"));
-  auditorias.forEach((a) => poner(POR_CAUSAL[a.causal] || "cancela", a.id, a.created_at, nombres[a.created_by] || a.created_by_name, a.servicio, a.resultado, a.resultado !== "No contesta"));
+  auditorias.forEach((a) => poner(a.causal ? POR_CAUSAL[a.causal] || "otras" : "cancela", a.id, a.created_at, nombres[a.created_by] || a.created_by_name, a.servicio, a.resultado, a.resultado !== "No contesta"));
   auditoriasTv.forEach((a) => poner("audTv", a.id, a.created_at, nombres[a.created_by] || a.created_by_name, a.servicio, a.resultado, a.resultado !== "No contesta"));
   return out;
 }

@@ -15,7 +15,7 @@ import { numerosDeTelefono, urlLlamada, urlWsp, telefonoWsp } from "./lib/whatsa
    Si el cliente dice que no canceló (fue el técnico) se genera una alerta aparte de la gestión preventiva. No cambia nada en Carga ni en el histórico.
 ============================================================================ */
 
-const COLOR_ESTADO = { "Por llamar": "gray", "No contesta": "amber", "Cliente canceló": "green", "Técnico canceló": "red", "Novedad confirmada": "green", "Novedad no confirmada": "red" };
+const COLOR_ESTADO = { "Por llamar": "gray", "No contesta": "amber", "Cliente canceló": "green", "Técnico canceló": "red", "Novedad confirmada": "green", "Novedad no confirmada": "red", "Causal confirmada": "green", "Causal no confirmada": "red" };
 const COLOR_CAUSAL = { [A.CAUSAL_CANCELA]: "gray", [A.CAUSAL_NO_ARMADO]: "red", [A.CAUSAL_ARMADO_NOVEDAD]: "amber" };
 const GUION_CANCELA = { tono: G.TONO, saludo: G.saludo, ramas: G.RAMAS };
 const POR_CAUSAL = {
@@ -35,9 +35,16 @@ const POR_CAUSAL = {
     { valor: "No contesta", texto: "No contesta" },
   ] },
 };
+const configDe = (tipo) => POR_CAUSAL[tipo] || { titulo: `Auditoría · ${tipo}`, guion: G.guionCausal(tipo), opciones: [
+  { valor: A.CAUSAL_SI, texto: "El cliente confirma la causal" },
+  { valor: A.CAUSAL_NO, texto: "El cliente NO confirma la causal" },
+  { valor: "No contesta", texto: "No contesta" },
+] };
 const ESTADOS_CANCELA = ["Cliente canceló", "Técnico canceló"];
 const ESTADOS_NOVEDAD = [A.NOVEDAD_SI, A.NOVEDAD_NO];
-const exigeNota = (r) => r === A.FUE_TECNICO || r === A.NOVEDAD_NO;
+const ESTADOS_OTRAS = [A.CAUSAL_SI, A.CAUSAL_NO];
+const esNovedad = (tipo) => tipo === A.CAUSAL_NO_ARMADO || tipo === A.CAUSAL_ARMADO_NOVEDAD;
+const exigeNota = (r) => A.RESULTADOS_ALERTA.includes(r);
 const SQL_PENDIENTE = "Si es la primera vez, falta correr en Supabase el SQL de Auditorías (sql/84 y sql/104).";
 
 const restarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -58,8 +65,13 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   const [errorCli, setErrorCli] = useState("");
   const [msg, setMsg] = useState("");
   const [f, setF] = useState({ q: "", causal: "", tecnico: "", depto: "", coord: "", estado: "" });
-  const verCancela = !f.causal || f.causal === A.CAUSAL_CANCELA;
-  const verNovedad = f.causal !== A.CAUSAL_CANCELA;
+  // Qué causales se auditan se elige en Maestros → Causales (columna "Aplica para auditoría").
+  const auditables = useMemo(() => A.causalesAuditables(db.causales), [db.causales]);
+  const claveAuditables = auditables.join("|");
+  const enVista = (es) => (f.causal ? es(f.causal) : auditables.some(es));
+  const verCancela = enVista((c) => c === A.CAUSAL_CANCELA);
+  const verNovedad = enVista(esNovedad);
+  const verOtras = enVista((c) => !A.CAUSALES.includes(c));
   const [modal, setModal] = useState(null); // servicio que se está auditando
 
   const leerAuditorias = useCallback(async () => {
@@ -68,15 +80,15 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   }, [desde]);
   const leerCancelados = useCallback(async () => {
     setCargando(true);
-    try { setFilas(await A.cargarAuditables({ from: desde, to: hasta })); setError(""); }
+    try { setFilas(await A.cargarAuditables({ from: desde, to: hasta }, db.causales)); setError(""); }
     catch (e) { setFilas([]); setError(`No se pudo leer el reporte de Extreme cargado: ${e.message}`); }
     setCargando(false);
-  }, [desde, hasta]);
+  }, [desde, hasta, claveAuditables]);
   useEffect(() => { leerCancelados(); }, [leerCancelados]);
   useEffect(() => { leerAuditorias(); const t = setInterval(leerAuditorias, 30000); return () => clearInterval(t); }, [leerAuditorias]);
 
   const biver = useMemo(() => soloBiver(filas, db.technicians), [filas, db.technicians]);
-  const grupos = useMemo(() => A.agruparCancelados(biver.filas), [biver]);
+  const grupos = useMemo(() => A.agruparCancelados(biver.filas, auditables), [biver, claveAuditables]);
   const claveServicios = useMemo(() => [...new Set(grupos.map((g) => g.servicio))].sort().join("|"), [grupos]);
   useEffect(() => {
     if (!claveServicios) { setClientes(new Map()); return undefined; }
@@ -100,9 +112,9 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
     const m = new Map();
     sinEstado.forEach((g) => {
       const k = g.tecnico || "Sin técnico";
-      const t = m.get(k) || { tecnico: k, total: 0, porLlamar: 0, noContesta: 0, cliente: 0, fueTecnico: 0, novedadSi: 0, novedadNo: 0 };
+      const t = m.get(k) || { tecnico: k, total: 0, porLlamar: 0, noContesta: 0, cliente: 0, fueTecnico: 0, novedadSi: 0, novedadNo: 0, causalSi: 0, causalNo: 0 };
       t.total++;
-      const campo = { "Por llamar": "porLlamar", "No contesta": "noContesta", "Cliente canceló": "cliente", [A.FUE_TECNICO]: "fueTecnico", [A.NOVEDAD_SI]: "novedadSi", [A.NOVEDAD_NO]: "novedadNo" }[g.est.estado];
+      const campo = { "Por llamar": "porLlamar", "No contesta": "noContesta", "Cliente canceló": "cliente", [A.FUE_TECNICO]: "fueTecnico", [A.NOVEDAD_SI]: "novedadSi", [A.NOVEDAD_NO]: "novedadNo", [A.CAUSAL_SI]: "causalSi", [A.CAUSAL_NO]: "causalNo" }[g.est.estado];
       if (campo) t[campo]++;
       m.set(k, t);
     });
@@ -123,8 +135,8 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   return (
     <div>
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 12, lineHeight: 1.6 }}>
-        Servicios que Extreme cerró como <b>CLIENTE CANCELA</b>, <b>NO ARMADO POR NOVEDAD</b> o <b>ARMADO CON NOVEDAD</b> (del reporte que se carga en Carga → Cargar reporte Extreme).
-        Llama al cliente y registra quién canceló o si confirma la novedad. Si canceló el técnico o el cliente no confirma la novedad, se genera una alerta para administradores y operadores.
+        {auditables.length ? <>Servicios que Extreme cerró como {auditables.map((c, i) => <span key={c}>{i === 0 ? "" : i === auditables.length - 1 ? " o " : ", "}<b>{c}</b></span>)} (del reporte que se carga en Carga → Cargar reporte Extreme).</> : <>No hay ninguna causal marcada para auditar.</>}
+        {" "}Llama al cliente y registra lo que responde. Si desmiente lo que reportó el técnico, se genera una alerta para administradores y operadores. Qué causales se auditan se elige en Maestros → Causales.
       </div>
       <div className="amg-card" style={{ padding: 12, marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label className="amg-label" style={{ margin: 0 }}>Cerrados desde</label><input type="date" className="amg-input" style={{ width: 150 }} value={desde} onChange={(e) => setDesde(e.target.value)} />
@@ -133,12 +145,12 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
         <button className="amg-btn" onClick={() => rango(restarDias(hoy, 1), restarDias(hoy, 1))}>Ayer</button>
         <button className="amg-btn" onClick={() => rango(restarDias(hoy, 7), hoy)}>Últimos 7 días</button>
         <select className="amg-select amg-filtro-causal" style={{ width: 230 }} value={f.causal} onChange={(e) => setF({ ...f, causal: e.target.value, estado: "" })}>
-          <option value="">Todas las causales</option>{A.CAUSALES.map((c) => <option key={c} value={c}>{c}</option>)}
+          <option value="">Todas las causales</option>{auditables.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         {sel("tecnico", "Todos los técnicos", unicos("tecnico"))}
         {sel("depto", "Todos los departamentos", unicos("departamento"), 220)}
         {sel("coord", "Todos los coordinadores", unicos("coordinador"), 210)}
-        {sel("estado", "Todos los estados", ["Por llamar", "No contesta", ...(verCancela ? ESTADOS_CANCELA : []), ...(verNovedad ? ESTADOS_NOVEDAD : [])], 190)}
+        {sel("estado", "Todos los estados", ["Por llamar", "No contesta", ...(verCancela ? ESTADOS_CANCELA : []), ...(verNovedad ? ESTADOS_NOVEDAD : []), ...(verOtras ? ESTADOS_OTRAS : [])], 190)}
         <input className="amg-input" style={{ width: 200 }} placeholder="Buscar servicio, cliente..." value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} />
         <button className="amg-btn" onClick={() => { leerCancelados(); leerAuditorias(); }}><RotateCcw size={14} /> Actualizar</button>
         <button className="amg-btn" disabled={!lista.length} onClick={exportar}><Download size={14} /> CSV</button>
@@ -155,6 +167,8 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
         {verCancela && <ui.StatCard label="Fue el técnico" value={<span style={{ color: n(A.FUE_TECNICO) ? "var(--red)" : undefined }}>{n(A.FUE_TECNICO)}</span>} sub={concluidas ? `${Math.round((n(A.FUE_TECNICO) / concluidas) * 100)}% de las ${concluidas} confirmadas` : "sin confirmar todavía"} />}
         {verNovedad && <ui.StatCard label="Novedad confirmada" value={n(A.NOVEDAD_SI)} />}
         {verNovedad && <ui.StatCard label="Novedad no confirmada" value={<span style={{ color: n(A.NOVEDAD_NO) ? "var(--red)" : undefined }}>{n(A.NOVEDAD_NO)}</span>} />}
+        {verOtras && <ui.StatCard label="Causal confirmada" value={n(A.CAUSAL_SI)} />}
+        {verOtras && <ui.StatCard label="Causal no confirmada" value={<span style={{ color: n(A.CAUSAL_NO) ? "var(--red)" : undefined }}>{n(A.CAUSAL_NO)}</span>} />}
       </div>
       {biver.ocultas > 0 && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 10 }}>{biver.ocultas} fila(s) del reporte no se muestran porque su técnico no está en Personal (otros proveedores).</div>}
 
@@ -162,13 +176,14 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "10px 12px", fontWeight: 600, fontSize: 13 }}>Por técnico <span style={{ fontWeight: 400, fontSize: 12, color: "var(--text-faint)" }}>Pulsa un técnico para ver solo sus servicios.</span></div>
           <table className="amg-table amg-por-tecnico" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Técnico</th><th>Servicios</th><th>Por llamar</th><th>No contesta</th>{verCancela && <><th>Cliente sí canceló</th><th>Fue el técnico</th><th title="Fue el técnico ÷ cancelaciones confirmadas">% técnico</th></>}{verNovedad && <><th>Novedad confirmada</th><th>Novedad no confirmada</th></>}</tr></thead>
+            <thead><tr><th>Técnico</th><th>Servicios</th><th>Por llamar</th><th>No contesta</th>{verCancela && <><th>Cliente sí canceló</th><th>Fue el técnico</th><th title="Fue el técnico ÷ cancelaciones confirmadas">% técnico</th></>}{verNovedad && <><th>Novedad confirmada</th><th>Novedad no confirmada</th></>}{verOtras && <><th>Causal confirmada</th><th>Causal no confirmada</th></>}</tr></thead>
             <tbody>{porTecnico.map((t) => (
               <tr key={t.tecnico} style={f.tecnico === t.tecnico ? { background: "var(--panel-2)" } : undefined}>
                 <td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} onClick={() => setF({ ...f, tecnico: f.tecnico === t.tecnico || t.tecnico === "Sin técnico" ? "" : t.tecnico })}>{t.tecnico}</button></td>
                 <td className="amg-mono">{t.total}</td><td className="amg-mono">{t.porLlamar}</td><td className="amg-mono">{t.noContesta}</td>
                 {verCancela && <><td className="amg-mono">{t.cliente}</td><td className="amg-mono" style={{ color: t.fueTecnico ? "var(--red)" : undefined, fontWeight: t.fueTecnico ? 700 : 400 }}>{t.fueTecnico}</td><td className="amg-mono">{pct(t)}</td></>}
                 {verNovedad && <><td className="amg-mono">{t.novedadSi}</td><td className="amg-mono" style={{ color: t.novedadNo ? "var(--red)" : undefined, fontWeight: t.novedadNo ? 700 : 400 }}>{t.novedadNo}</td></>}
+                {verOtras && <><td className="amg-mono">{t.causalSi}</td><td className="amg-mono" style={{ color: t.causalNo ? "var(--red)" : undefined, fontWeight: t.causalNo ? 700 : 400 }}>{t.causalNo}</td></>}
               </tr>
             ))}</tbody>
           </table>
@@ -181,7 +196,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
           <tbody>
             {lista.slice(0, 300).map((g) => (
               <tr key={g.llave}>
-                <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(g.dia)}{g.hora !== null && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.hora}:00</div>}<div style={{ marginTop: 3, fontFamily: "inherit" }}><ui.Badge text={g.tipo} color={COLOR_CAUSAL[g.tipo]} /></div></td>
+                <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(g.dia)}{g.hora !== null && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.hora}:00</div>}<div style={{ marginTop: 3, fontFamily: "inherit" }}><ui.Badge text={g.tipo} color={COLOR_CAUSAL[g.tipo] || "blue"} /></div></td>
                 <td className="amg-mono">{g.servicio}</td>
                 <td>{g.cliente || <span style={{ color: "var(--text-faint)" }}>sin dato</span>}<Telefonos texto={g.telefono} /></td>
                 <td>{g.ciudad}{g.departamento && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.departamento}</div>}{g.direccion && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.direccion}{g.barrio ? ` · ${g.barrio}` : ""}</div>}</td>
@@ -228,9 +243,9 @@ export function AuditarModal({ g, agente, ui, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const tipo = g.tipo || A.CAUSAL_CANCELA;
-  const { titulo, guion, opciones } = POR_CAUSAL[tipo];
+  const { titulo, guion, opciones } = configDe(tipo);
   const faltaNota = exigeNota(resultado) && !nota.trim();
-  const conNovedad = tipo !== A.CAUSAL_CANCELA;
+  const conNovedad = esNovedad(tipo);
   const [notif, setNotif] = useState(() => notificacionInicial(g));
   // Si el cliente no confirma la novedad no hay qué notificarle (salvo que ya se le haya escrito: eso se conserva).
   const verNotif = conNovedad && (resultado !== A.NOVEDAD_NO || notif.enviado);

@@ -8,13 +8,24 @@ import { CSV_CARGA_HEADERS } from "./asignacion/csvCarga";
 export const FUE_TECNICO = "Técnico canceló";
 export const NOVEDAD_SI = "Novedad confirmada";
 export const NOVEDAD_NO = "Novedad no confirmada";
-// Respuestas que generan alerta de auditoría: el cliente desmiente lo que reportó el técnico (que el cliente canceló, o que hubo una novedad).
-export const RESULTADOS_ALERTA = [FUE_TECNICO, NOVEDAD_NO];
+// Respuestas de las demás causales que se marquen "Aplica para auditoría" en Maestros → Causales (sql/107).
+export const CAUSAL_SI = "Causal confirmada";
+export const CAUSAL_NO = "Causal no confirmada";
+// Respuestas que generan alerta de auditoría: el cliente desmiente lo que reportó el técnico (que el cliente canceló, que hubo una novedad o la causal del cierre).
+export const RESULTADOS_ALERTA = [FUE_TECNICO, NOVEDAD_NO, CAUSAL_NO];
 export const CAUSAL_CANCELA = "CLIENTE CANCELA";
 export const CAUSAL_NO_ARMADO = "NO ARMADO POR NOVEDAD";
 export const CAUSAL_ARMADO_NOVEDAD = "ARMADO CON NOVEDAD";
 export const CAUSALES = [CAUSAL_CANCELA, CAUSAL_NO_ARMADO, CAUSAL_ARMADO_NOVEDAD];
-export const causalDe = (causal) => { const p = plano(causal); return CAUSALES.find((c) => p.includes(c)) || null; };
+// Causales que se auditan: las marcadas en Maestros → Causales. Las tres de siempre se auditan mientras no se desmarquen allá.
+export function causalesAuditables(maestro) {
+  const porNombre = new Map((maestro || []).map((c) => [plano(c.name), c]));
+  const base = CAUSALES.filter((c) => (porNombre.get(c) || {}).aplicaAuditoria !== false);
+  const otras = [...porNombre].filter(([k, c]) => c.aplicaAuditoria === true && !CAUSALES.includes(k)).map(([k]) => k).sort((a, b) => a.localeCompare(b, "es"));
+  return [...base, ...otras];
+}
+// Qué causal auditada es la de un cierre de Extreme: primero por nombre exacto y, para las tres de siempre, también si la contiene.
+export const causalDe = (causal, lista = CAUSALES) => { const p = plano(causal); return lista.find((c) => c === p) || CAUSALES.find((c) => p.includes(c)) || null; };
 export const DIAS_ALERTA = 30; // las alertas sin leer se muestran hasta este número de días
 export const esCancelaCliente = (causal) => plano(causal).includes("CLIENTE CANCELA");
 
@@ -30,30 +41,38 @@ async function leerTodo(armar) {
 }
 
 // Filas del reporte de Extreme con una causal, por el día del cierre.
-async function cargarPorCausal(causal, { from, to }) {
-  const filas = await leerTodo(() => {
-    let q = supabase.from("cierre_extreme").select("servicio,codigo,clave,unidad,closed_day,closed_hour,technician_id,tecnico,coordinador,departamento,municipio,estado,causal,loaded_at").ilike("causal", `%${causal.toLowerCase()}%`).order("closed_day", { ascending: false }).order("id");
-    if (from) q = q.gte("closed_day", from);
-    if (to) q = q.lte("closed_day", to);
-    return q;
-  });
-  return filas.filter((r) => causalDe(r.causal) === causal);
+async function cargarPorCausal(causal, { from, to }, lista = CAUSALES, nombre = causal) {
+  // Se busca por el nombre del maestro y por su versión sin tildes, por si Extreme la trae de la otra forma.
+  const variantes = [...new Set([String(nombre).trim().toLowerCase(), causal.toLowerCase()])];
+  const porId = new Map();
+  for (const v of variantes) {
+    const filas = await leerTodo(() => {
+      let q = supabase.from("cierre_extreme").select("servicio,codigo,clave,unidad,closed_day,closed_hour,technician_id,tecnico,coordinador,departamento,municipio,estado,causal,loaded_at").ilike("causal", `%${v}%`).order("closed_day", { ascending: false }).order("id");
+      if (from) q = q.gte("closed_day", from);
+      if (to) q = q.lte("closed_day", to);
+      return q;
+    });
+    filas.forEach((r) => porId.set(`${r.clave}|${r.unidad}`, r));
+  }
+  return [...porId.values()].filter((r) => causalDe(r.causal, lista) === causal);
 }
 // Solo cliente cancela (cola de Gestión telefónica).
 export const cargarCancelados = (rango) => cargarPorCausal(CAUSAL_CANCELA, rango);
 // Todas las causales que se auditan (pantalla de Monitoreos → Auditorías).
-export async function cargarAuditables(rango) {
-  return (await Promise.all(CAUSALES.map((c) => cargarPorCausal(c, rango)))).flat();
+export async function cargarAuditables(rango, maestro) {
+  const lista = causalesAuditables(maestro);
+  const nombres = new Map((maestro || []).map((c) => [plano(c.name), c.name]));
+  return (await Promise.all(lista.map((c) => cargarPorCausal(c, rango, lista, nombres.get(c) || c)))).flat();
 }
 
 // Un mismo servicio puede tener el mismo día una cancelación y una novedad: cada causal se audita por aparte.
 export const llaveDe = (servicio, dia, causal) => `${servicio}|${String(dia || "").slice(0, 10)}${causal && causal !== CAUSAL_CANCELA ? `|${causal}` : ""}`;
 
 // Una auditoría por servicio y día de cierre (el reporte trae una fila por producto).
-export function agruparCancelados(filas) {
+export function agruparCancelados(filas, lista = CAUSALES) {
   const m = new Map();
   (filas || []).forEach((r) => {
-    const tipo = causalDe(r.causal) || CAUSAL_CANCELA;
+    const tipo = causalDe(r.causal, lista) || CAUSAL_CANCELA;
     const k = llaveDe(r.servicio, r.closed_day, tipo);
     const g = m.get(k) || { llave: k, tipo, servicio: String(r.servicio), dia: String(r.closed_day || "").slice(0, 10), hora: null, technician_id: null, tecnico: "", coordinador: "", departamento: "", ciudad: "", causal: r.causal, codigos: [], unidades: 0 };
     g.unidades++;

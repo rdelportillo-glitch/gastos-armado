@@ -40,6 +40,28 @@ export const RAMAS = [
 const noContesta = RAMAS.find((r) => r.resultado === "No contesta");
 const TONO_NOVEDAD = "El objetivo es comprobar qué pasó con el producto: no dé por hecho que hubo (o no) una novedad ni acuse al técnico; deje que el cliente cuente lo que pasó.";
 
+// Guion de cualquier otra causal marcada "Aplica para auditoría" en Maestros → Causales.
+export const guionCausal = (causal) => ({
+  tono: "El objetivo es comprobar con el cliente qué pasó: no dé por hecha la causal ni acuse al técnico; deje que el cliente cuente lo que pasó.",
+  saludo: ({ cliente, agente, productos, fecha }) =>
+    `Buenos días/tardes, ¿hablo con ${cliente || "el titular del servicio"}? Le habla ${agente || "(su nombre)"}, de Biver, empresa encargada del armado de sus muebles Jamar. Le llamo porque el servicio de armado${productos ? ` de ${productos}` : ""} nos aparece cerrado como «${causal}»${fecha ? ` el ${fecha}` : ""}. ¿Me confirma si eso fue lo que pasó?`,
+  ramas: [
+    {
+      resultado: "Causal confirmada", boton: "Sí, eso fue lo que pasó",
+      preguntas: ["Gracias por confirmarlo. ¿Nos puede contar un poco más de lo que pasó?", "¿El servicio quedó pendiente de algo?", "¿Le gustaría que lo programemos de nuevo? ¿Qué día y en qué horario le queda mejor?"],
+      cierre: "Muchas gracias por su tiempo. Dejamos registrado su caso.",
+      anote: "Escriba en Comentarios lo que contó el cliente y, si quiere reprogramar, el día y horario que pidió.",
+    },
+    {
+      resultado: "Causal no confirmada", boton: "No, eso no fue lo que pasó",
+      preguntas: ["Le ofrecemos disculpas. ¿El técnico se comunicó con usted o llegó a su domicilio?", "¿Qué le informó?", "¿Qué pasó con su servicio?", "¿Qué día y en qué horario le queda mejor para atenderlo?"],
+      cierre: "Vamos a revisar su caso para que el servicio quede atendido. Muchas gracias por contarnos.",
+      anote: "Escriba en Comentarios lo que dijo el cliente (es obligatorio). Se genera la alerta.",
+    },
+    noContesta,
+  ],
+});
+
 export const GUION_NO_ARMADO = {
   tono: TONO_NOVEDAD,
   saludo: ({ cliente, agente, productos, fecha }) =>

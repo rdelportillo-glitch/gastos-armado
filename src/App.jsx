@@ -3894,6 +3894,12 @@ function MaestroCausales({ db, persist, addAudit, session }) {
     next = addAudit(next, { userId: session.id, action: "Cambio de gestión de causal", record: c.id, oldValue: `${c.name}: ${c.gestion || "Normal"}`, newValue: v || "Normal" });
     persist(next);
   };
+  // Si la causal aplica para auditoría, los cierres de Extreme con esa causal salen en Monitoreos → Auditorías (sql/107).
+  const cambiarAuditoria = (c, v) => {
+    let next = { ...db, causales: causales.map((x) => (x.id === c.id ? { ...x, aplicaAuditoria: v } : x)) };
+    next = addAudit(next, { userId: session.id, action: "Cambio de auditoría de causal", record: c.id, oldValue: `${c.name}: ${c.aplicaAuditoria ? "Aplica" : "No aplica"}`, newValue: v ? "Aplica" : "No aplica" });
+    persist(next);
+  };
   const cambiarPago = (c, v) => {
     let next = { ...db, causales: causales.map((x) => (x.id === c.id ? { ...x, paymentType: v } : x)) };
     next = addAudit(next, { userId: session.id, action: "Cambio de tipo de pago de causal", record: c.id, oldValue: `${c.name}: ${c.paymentType || "-"}`, newValue: v || "-" });
@@ -3947,7 +3953,7 @@ function MaestroCausales({ db, persist, addAudit, session }) {
       next = { ...db, causales: causales.map((c) => c.id === data.id ? { ...c, name } : c), services };
       next = addAudit(next, { userId: session.id, action: "Edición de causal", record: data.id, oldValue: before.name, newValue: `${name}${afectados ? ` (${afectados} servicios auditados actualizados)` : ""}` });
     } else {
-      const nc = { id: uid("cau"), name, active: true, paymentType: "", gestion: "" };
+      const nc = { id: uid("cau"), name, active: true, paymentType: "", gestion: "", aplicaAuditoria: false };
       next = { ...db, causales: [...causales, nc] };
       next = addAudit(next, { userId: session.id, action: "Creación de causal", record: nc.id, oldValue: "-", newValue: name });
     }
@@ -3980,7 +3986,7 @@ function MaestroCausales({ db, persist, addAudit, session }) {
 
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table">
-          <thead><tr><th>Causal</th><th>Tipo de pago</th><th title="Qué pasa con el registro al auditar esta causal en Carga">Gestión</th><th title="Cuántos minutos suma esta causal en el Reporte de productividad">Productividad</th><th>Estado</th><th>Servicios que la usan</th><th></th></tr></thead>
+          <thead><tr><th>Causal</th><th>Tipo de pago</th><th title="Qué pasa con el registro al auditar esta causal en Carga">Gestión</th><th title="Cuántos minutos suma esta causal en el Reporte de productividad">Productividad</th><th title="Si la marcas, los servicios que Extreme cierre con esta causal salen en Monitoreos → Auditorías para llamar al cliente">Aplica para auditoría</th><th>Estado</th><th>Servicios que la usan</th><th></th></tr></thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.id} style={c.active ? undefined : { opacity: 0.6 }}>
@@ -4003,6 +4009,12 @@ function MaestroCausales({ db, persist, addAudit, session }) {
                     {Prod.ORDEN_REGLAS.map((k) => <option key={k} value={k}>{Prod.etiquetasRegla(cfgProd.config)[k]}</option>)}
                   </select>
                 </td>
+                <td>
+                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12.5 }}>
+                    <input type="checkbox" className="amg-causal-auditoria" data-causal={c.name} checked={!!c.aplicaAuditoria} onChange={(e) => cambiarAuditoria(c, e.target.checked)} />
+                    {c.aplicaAuditoria ? "Sí" : <span style={{ color: "var(--text-faint)" }}>No</span>}
+                  </label>
+                </td>
                 <td><Badge text={c.active ? "Activa" : "Anulada"} color={c.active ? "green" : "gray"} /></td>
                 <td className="amg-mono">{usos[normalize(c.name)] || 0}</td>
                 <td style={{ display: "flex", gap: 4 }}>
@@ -4014,7 +4026,7 @@ function MaestroCausales({ db, persist, addAudit, session }) {
               </tr>
             ))}
             {rows.length === 0 && (
-              <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>
+              <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>
                 {causales.length === 0 ? "No hay causales cargadas. Si ya corriste el SQL de Maestros en Supabase, recarga la página; si no, créalas con \"Nueva causal\"." : "Sin resultados."}
               </td></tr>
             )}
