@@ -18,6 +18,7 @@ import { downloadBlob } from "./lib/asignacion/outputs";
 import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
 import TvLista from "./TvLista";
+import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 import { valorACobrar, valorBiver, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
@@ -290,7 +291,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
                 <td style={{ whiteSpace: "nowrap" }}>{r.c.retirado
                   ? (canEdit ? <button className="amg-btn" style={{ padding: "3px 10px" }} disabled={busyDeshacer === r.c.servicio} title="Devuelve el servicio a la asignación del día" onClick={() => deshacer(r.c)}>{busyDeshacer === r.c.servicio ? "Devolviendo..." : "Deshacer"}</button> : null)
                   : <button className="amg-btn primary" style={{ padding: "3px 10px" }} onClick={() => onOpen(r.c)}><Phone size={12} /> {r.o ? "Gestionar" : "Llamar"}</button>}
-                  {sinValor(r) && canEdit && <button className="amg-btn" style={{ padding: "3px 8px", marginLeft: 4, color: "var(--red)" }} title="Registrar las pulgadas o el valor a cobrar, sin hacer una llamada nueva" onClick={() => setValorDe(r.o)}>Completar valor</button>}</td>
+                  {sinValor(r) && canEdit && <button className="amg-btn" style={{ padding: "3px 8px", marginLeft: 4, color: "var(--red)" }} title="Registrar las pulgadas o el valor a cobrar, sin hacer una llamada nueva" onClick={() => setValorDe(r)}>Completar valor</button>}</td>
               </tr>
             ))}
             {vis.length === 0 && <tr><td colSpan={13} style={{ textAlign: "center", color: "var(--text-faint)", padding: 24 }}>No hay servicios con panel de TV, centro de entretenimiento o mesa flotante para estos filtros. {desde || hasta ? "Por defecto se muestran los del día: usa \"Mañana\" o \"Todas las fechas\" para ver otros. " : ""}Aparecen cuando cargas la base en Asignación (paso 1) y quedan Pendientes o En gestión.</td></tr>}
@@ -300,13 +301,15 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
         Primero van las rellamadas vencidas, luego los que faltan por llamar (por fecha de servicio) y después el resto. Entran los productos de la línea {cfg.linea} con sublínea {cfg.sublineas.join(" / ").toLowerCase()}.
       </div>
-      {valorDe && <ValorModal offer={valorDe} cfg={cfg} ui={ui} onClose={() => setValorDe(null)} onSaved={async () => { setValorDe(null); await onReload(); }} />}
+      {valorDe && <ValorModal offer={valorDe.o} zona={valorDe.c.zona} cfg={cfg} ui={ui} onClose={() => setValorDe(null)} onSaved={async () => { setValorDe(null); await onReload(); }} />}
     </div>
   );
 }
 
 // Completa el valor a cobrar de una oferta que quedó sin él (pulgadas o valor), sin registrar una llamada nueva.
-function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
+function ValorModal({ offer, zona, cfg: cfgBase, ui, onClose, onSaved }) {
+  const est = useEstrato(zona, offer);
+  const cfg = T.cfgEstrato(cfgBase, est.estrato);
   const defs = T.accionesDisponibles(cfg, offer);
   const [tvs, setTvs] = useState(() => T.tvsDeOferta(offer));
   const [valorEd, setValorEd] = useState(null);
@@ -316,13 +319,14 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
   const valor = valorEd === null ? precio.total : valorEd;
   const guardar = async () => {
     setError("");
+    if (avisoEstrato(est)) return setError(avisoEstrato(est));
     const falta = T.tvSinPulgadas(tvs);
     if (falta) return setError(`Escribe las pulgadas del televisor ${falta}, o quítalo.`);
     if (!(Number(tvs[0].pulgadas) > 0) && !(Number(valor) > 0)) return setError("Escribe las pulgadas del TV o el valor a cobrar.");
     if (!(Number(valor) > 0)) return setError("El valor a cobrar debe ser mayor a cero.");
     setBusy(true);
     try {
-      await T.actualizarOferta(offer.id, { ...T.camposTvs(cfg, offer, tvs), valor_total: Number(valor), ...(T.esParticular(offer.servicio) ? {} : { tiempo_min: T.minutosOferta(cfg, offer, tvs, offer.estado) }) });
+      await T.actualizarOferta(offer.id, { ...T.camposTvs(cfg, offer, tvs), ...(est.fijo ? {} : { estrato: est.estrato }), valor_total: Number(valor), ...(T.esParticular(offer.servicio) ? {} : { tiempo_min: T.minutosOferta(cfg, offer, tvs, offer.estado) }) });
       await onSaved();
     } catch (e) { setError(e.message); setBusy(false); }
   };
@@ -330,6 +334,7 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
     <ui.Modal title={`Completar valor · Servicio ${offer.servicio}`} onClose={busy ? () => {} : onClose} width={620}
       footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cancelar</button><button className="amg-btn primary" disabled={busy} onClick={guardar}><Save size={14} /> {busy ? "Guardando..." : "Guardar valor"}</button></>}>
       <div style={{ fontSize: 13, marginBottom: 10 }}>{offer.cliente} · <ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /></div>
+      <TarifaEstrato est={est} cfg={cfg} style={{ marginBottom: 10 }} />
       <TvLista lista={tvs} cfg={cfg} defs={defs} onChange={(l) => { setTvs(l); setValorEd(null); }} />
       <div style={{ marginTop: 10, maxWidth: 260 }}>
         <div><label className="amg-label">Valor a cobrar *</label><input type="number" min="0" className="amg-input amg-mono" value={valor || ""} onChange={(e) => setValorEd(e.target.value === "" ? "" : Number(e.target.value))} />
@@ -342,7 +347,9 @@ function ValorModal({ offer, cfg, ui, onClose, onSaved }) {
 
 /* ------------------------------ Llamada guiada ------------------------------ */
 
-export function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
+export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
+  const est = useEstrato(cand.zona, offer);
+  const cfg = T.cfgEstrato(cfgBase, est.estrato); // tarifas del estrato del barrio: precio, guion y lo que se guarda
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
     valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "" };
   const [f, setF] = useState(vacio);
@@ -390,6 +397,7 @@ export function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios,
     if (!f.resultado) return setError("Elige el resultado de la llamada.");
     if (retira) return retirar();
     if (contacto && !f.decision) return setError("Elige qué respondió el cliente: Aceptó, Indeciso o No aceptó.");
+    if (contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") && avisoEstrato(est)) return setError(avisoEstrato(est));
     const falta = (f.decision === "Aceptó" || f.decision === "Indeciso") ? T.tvSinPulgadas(f.tvs) : 0;
     if (contacto && falta) return setError(`Escribe las pulgadas del televisor ${falta}, o quítalo.`);
     if (f.decision === "Aceptó" && !(Number(f.tvs[0].pulgadas) > 0)) return setError("Escribe las pulgadas del TV para calcular el valor.");
@@ -403,7 +411,7 @@ export function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios,
       await T.registrarLlamada({
         cand, offer, cfg, session,
         llamada: { telefono: f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null },
-        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento } : null,
+        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento, ...(est.fijo ? {} : { estrato: est.estrato }) } : null,
       });
       onSaved(`Llamada registrada: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -426,6 +434,7 @@ export function LlamadaModal({ cand, offer, cfg, session, canEdit, ui, usuarios,
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
               {cand.telefonos.length ? cand.telefonos.map((t) => <a key={t} className="amg-btn" style={{ textDecoration: "none", padding: "3px 10px" }} href={`tel:${t}`}><Phone size={12} /> {t}</a>) : <span style={{ color: "var(--red)" }}>Sin teléfono</span>}
             </div>
+            <TarifaEstrato est={est} cfg={cfg} style={{ marginBottom: 8 }} />
             <div><b>Producto:</b> {cand.productos.join(" · ")}</div>
             <div><b>Servicio de armado:</b> {ui.fmtDate(cand.fechaProg)} · {cand.tecnicoNombre ? `técnico ${cand.tecnicoNombre}` : "técnico sin asignar"}</div>
             {offer && <div style={{ marginTop: 6 }}><ui.Badge text={offer.estado} color={ESTADO_COLOR[offer.estado]} /> <span style={{ color: "var(--text-faint)", fontSize: 12 }}>{offer.intentos} intento(s){offer.gestor_id ? ` · último: ${usuarios[offer.gestor_id] || "-"}` : ""}</span></div>}
@@ -2045,11 +2054,19 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
         <div style={{ fontWeight: 600, marginBottom: 10 }}>Tarifas y tiempos</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px,1fr))", gap: 12 }}>
           <Campo label="Pulgadas límite"><input type="number" className="amg-input" disabled={!isAdmin} value={f.umbralPulgadas} onChange={num("umbralPulgadas")} /></Campo>
-          <Campo label="Valor hasta el límite ($)"><input type="number" className="amg-input" disabled={!isAdmin} value={f.valorMenor} onChange={num("valorMenor")} /></Campo>
-          <Campo label="Valor sobre el límite ($)"><input type="number" className="amg-input" disabled={!isAdmin} value={f.valorMayor} onChange={num("valorMayor")} /></Campo>
+          <Campo label="Valor hasta el límite, estrato 3 ($)"><input type="number" className="amg-input" disabled={!isAdmin} value={f.valorMenor} onChange={num("valorMenor")} /></Campo>
+          <Campo label="Valor sobre el límite, estrato 3 ($)"><input type="number" className="amg-input" disabled={!isAdmin} value={f.valorMayor} onChange={num("valorMayor")} /></Campo>
           <Campo label="Minutos base de la instalación" hint="Se suman a la ruta del técnico."><input type="number" className="amg-input" disabled={!isAdmin} value={f.minutosBase} onChange={num("minutosBase")} /></Campo>
           <Campo label="Intentos máximos sin contacto" hint="Después queda como No contactado."><input type="number" min="1" className="amg-input" disabled={!isAdmin} value={f.maxIntentos} onChange={num("maxIntentos")} /></Campo>
           <Campo label="Horas para rellamar (por defecto)"><input type="number" min="0" className="amg-input" disabled={!isAdmin} value={f.horasRellamada} onChange={num("horasRellamada")} /></Campo>
+        </div>
+        <div className="amg-tv-por-estrato" style={{ marginTop: 14 }}>
+          <label className="amg-label">Cómo queda por estrato</label>
+          <table className="amg-table" style={{ fontSize: 12.5, maxWidth: 520 }}>
+            <thead><tr><th>Estrato del barrio</th><th>Hasta {f.umbralPulgadas}"</th><th>Más de {f.umbralPulgadas}"</th></tr></thead>
+            <tbody>{[1, 2, 3, 4, 5, 6].map((e) => { const c = T.cfgEstrato(f, e); return <tr key={e}><td>{e}{e === 3 ? " (base, y los barrios sin estrato)" : ""}</td><td className="amg-mono">{T.fmtCOP(c.valorMenor)}</td><td className="amg-mono">{T.fmtCOP(c.valorMayor)}</td></tr>; })}</tbody>
+          </table>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Los dos valores de arriba son los del estrato 3: cada estrato suma o resta un 10 %, y lo que se envía a Biver se mueve igual. El estrato de cada barrio se cambia en Maestros → Barrios y zonas equivalentes.</div>
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13 }}><input type="checkbox" disabled={!isAdmin} checked={!!f.sumarIndeciso} onChange={(e) => upd({ sumarIndeciso: e.target.checked })} /> Sumar los minutos base también a los clientes indecisos (el técnico llega preparado para instalar)</label>
       </div>

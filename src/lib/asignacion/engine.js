@@ -845,4 +845,4 @@ import { reporteIndicaIncumplimiento } from "./prioReporte.js";
     return plan;
   }
 
-  export { U, deaccent, haversine, toISODate, buildIndex, enrichBase, enrichTugo, enrichPendientes, buildServices, checkEligible, assign, recompute, weekdayName, DEFAULT_RULES, tipoServicio, prioridad };
+  export { U, deaccent, haversine, toISODate, buildIndex, locate, enrichBase, enrichTugo, enrichPendientes, buildServices, checkEligible, assign, recompute, weekdayName, DEFAULT_RULES, tipoServicio, prioridad };

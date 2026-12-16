@@ -17,7 +17,7 @@ export const nombreProducto = (tvs) => {
 };
 
 // Valor y minutos según las pulgadas y adicionales de cada televisor (los de la configuración; al editar, lo que ya llevaba conserva su valor).
-export const precioDe = (cfg, offer, f) => T.calcPrecioTvs({ ...cfg, acciones: T.accionesDisponibles(cfg, offer) }, f.tvs);
+export const precioDe = (cfg, offer, f) => T.calcPrecioTvs({ ...T.cfgEstrato(cfg, f.estrato), acciones: T.accionesDisponibles(cfg, offer) }, f.tvs);
 
 // Formulario → orden de Programación.
 export function ordenDe(f, precio) {
@@ -35,7 +35,8 @@ function datosOferta(f, cfg, offer, precio, region) {
   return {
     fecha_prog: f.fecha, cliente: f.cliente.trim(), telefonos: f.telefono.trim(), direccion: f.direccion.trim(), ciudad: f.city, departamento: f.department,
     region: region ?? null, productos: nombreProducto(f.tvs),
-    ...T.camposTvs(cfg, offer, f.tvs),
+    ...T.camposTvs(T.cfgEstrato(cfg, f.estrato), offer, f.tvs),
+    estrato: f.estrato ?? null, // estrato con el que se calculó la tarifa (sql/112)
     valor_total: f.valor === "" || f.valor === null || f.valor === undefined ? precio.total : Number(f.valor),
     forma_pago: f.formaPago || null, descuento_cliente: !!f.descuento, tiempo_min: 0,
   };
