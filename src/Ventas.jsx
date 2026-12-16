@@ -253,8 +253,8 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const exportarVentas = () => ui.downloadCSV(`ventas_${from}_${to}.csv`,
     ["Consecutivo", "Fecha", "Técnico", "Origen", "Servicio", "Cliente", "Tipo doc.", "Documento", "Producto", "Cantidad", "Precio unitario", "Total línea", "Comisión línea", "Forma de pago", "Referencia de la transferencia", "Soporte adjunto", "Estado", "Observación"],
     filas.flatMap((v) => v.items.map((i) => [v.consecutivo, v.fecha, nombreTec(v.technicianId), v.origen === "servicio" ? "Servicio" : "Particular", v.servicio, v.cliente, v.tipoDoc, v.documento, i.nombre, i.cantidad, i.precio, i.total, i.comisionTotal, v.pago, v.referencia, v.pago === "Transferencia" ? (v.soportePath ? "Sí" : "No") : "", v.estado, v.nota])));
-  const exportarInventario = () => ui.downloadCSV(`inventario_ventas_por_tecnico.csv`, ["Técnico", "Producto", "Entregado", "Vendido", "Stock", "Precio", "Comisión por unidad", "En venta"],
-    (inv || []).map((r) => [nombreTec(r.technicianId), r.nombre, r.entregado, r.vendido, r.stock, r.precio, r.comision, r.enVenta ? "Sí" : "No"]));
+  const exportarInventario = () => ui.downloadCSV(`inventario_ventas_por_tecnico.csv`, ["Técnico", "Producto", "Entregado", "Vendido", "De baja", "Stock", "Precio", "Comisión por unidad", "En venta"],
+    (inv || []).map((r) => [nombreTec(r.technicianId), r.nombre, r.entregado, r.vendido, r.baja, r.stock, r.precio, r.comision, r.enVenta ? "Sí" : "No"]));
   const exportarResumen = () => ui.downloadCSV(`resumen_ventas_${from}_${to}.csv`, ["Técnico", "Ventas", "Unidades", "Valor vendido", "Comisión"],
     [...R.porTec.map((t) => [nombreTec(t.technicianId), t.ventas, t.unidades, t.valor, t.comision]), ["TOTAL", R.total.ventas, R.total.unidades, R.total.valor, R.total.comision]]);
 
@@ -328,13 +328,13 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
         <>
           <DatosTransferencia cfg={datosCfg} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
-            {misProductos.map((r) => <ui.StatCard key={r.productId} label={r.nombre} value={`${fmtInt(r.stock)} und`} accent={r.stock > 0} sub={`${V.fmtCOP(r.precio)} · entregado ${fmtInt(r.entregado)} · vendido ${fmtInt(r.vendido)}`} />)}
+            {misProductos.map((r) => <ui.StatCard key={r.productId} label={r.nombre} value={`${fmtInt(r.stock)} und`} accent={r.stock > 0} sub={`${V.fmtCOP(r.precio)} · entregado ${fmtInt(r.entregado)} · vendido ${fmtInt(r.vendido)}${r.baja ? ` · de baja ${fmtInt(r.baja)}` : ""}`} />)}
             {inv !== null && misProductos.length === 0 && <div className="amg-card" style={{ padding: 16, color: "var(--text-dim)" }}>Aún no tienes productos para vender en tu inventario.</div>}
           </div>
           <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>{filtroFechas}
             <span style={{ fontSize: 13 }}><b>{R.total.ventas}</b> venta(s) · <b>{fmtInt(R.total.unidades)}</b> und · <b>{V.fmtCOP(R.total.valor)}</b> · comisión <b style={{ color: "var(--green)" }}>{V.fmtCOP(R.total.comision)}</b></span></div>
           {tablaVentas}
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Tu inventario es lo que se te entregó menos lo que has vendido. Cada venta lo descuenta. El precio y tu comisión los define Biver: no se pueden cambiar al vender. Las ventas anuladas no cuentan.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Tu inventario es lo que se te entregó menos lo que has vendido y menos lo que se te haya dado de baja por daño o pérdida. Cada venta lo descuenta. El precio y tu comisión los define Biver: no se pueden cambiar al vender. Las ventas anuladas no cuentan.</div>
         </>
       )}
 
@@ -358,19 +358,19 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
       {!esTecnico && tab === "inventario" && (
         <div className="amg-card" style={{ overflowX: "auto" }}>
           <div style={{ padding: 10, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Lo entregado a cada técnico (Inventario → Entrega) menos lo que ha vendido, de los productos que están en venta.</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Lo entregado a cada técnico (Inventario → Entrega) menos lo que ha vendido y lo dado de baja (Inventario → Bajas de técnicos), de los productos que están en venta.</span>
             <button className="amg-btn" disabled={!(inv || []).length} onClick={exportarInventario}>Exportar CSV</button>
           </div>
           <table className="amg-table compact" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Técnico</th><th>Producto</th><th>Entregado</th><th>Vendido</th><th>Stock del técnico</th><th>Precio</th></tr></thead>
+            <thead><tr><th>Técnico</th><th>Producto</th><th>Entregado</th><th>Vendido</th><th>De baja</th><th>Stock del técnico</th><th>Precio</th></tr></thead>
             <tbody>
               {(inv || []).slice().sort((a, b) => nombreTec(a.technicianId).localeCompare(nombreTec(b.technicianId), "es") || a.nombre.localeCompare(b.nombre, "es")).map((r) => (
                 <tr key={`${r.technicianId}|${r.productId}`}>
                   <td style={{ fontWeight: 600 }}>{nombreTec(r.technicianId)}</td><td>{r.nombre}{!r.enVenta && <span style={{ marginLeft: 6 }}><ui.Badge text="Fuera de venta" color="amber" /></span>}</td>
-                  <td className="amg-mono">{fmtInt(r.entregado)}</td><td className="amg-mono">{fmtInt(r.vendido)}</td><td className="amg-mono" style={{ fontWeight: 700, color: r.stock > 0 ? "var(--green)" : "var(--text-faint)" }}>{fmtInt(r.stock)}</td><td className="amg-mono">{V.fmtCOP(r.precio)}</td>
+                  <td className="amg-mono">{fmtInt(r.entregado)}</td><td className="amg-mono">{fmtInt(r.vendido)}</td><td className="amg-mono">{r.baja ? fmtInt(r.baja) : "-"}</td><td className="amg-mono" style={{ fontWeight: 700, color: r.stock > 0 ? "var(--green)" : "var(--text-faint)" }}>{fmtInt(r.stock)}</td><td className="amg-mono">{V.fmtCOP(r.precio)}</td>
                 </tr>
               ))}
-              {inv !== null && inv.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Ningún técnico tiene productos en venta en su inventario. Pon un producto en venta en «Precios y comisiones» y entrégalo a los técnicos en Inventario.</td></tr>}
+              {inv !== null && inv.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Ningún técnico tiene productos en venta en su inventario. Pon un producto en venta en «Precios y comisiones» y entrégalo a los técnicos en Inventario.</td></tr>}
             </tbody>
           </table>
         </div>
