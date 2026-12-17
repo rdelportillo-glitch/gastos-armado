@@ -9,6 +9,8 @@ import * as R from "./lib/gestiones/reporteGestiones";
 import * as O from "./lib/gestiones/objetivo";
 import { AvanceDelDia, ObjetivoPorDia } from "./ObjetivoGestiones";
 import * as H from "./lib/gestiones/horas";
+import { reporteGestionesPdf } from "./lib/gestiones/reporteGestionesPdf";
+import { downloadBlob } from "./lib/asignacion/outputs";
 
 /* ============================================================================
    LLAMADAS Y GESTIONES (Reportes → Operación del día)
@@ -45,6 +47,7 @@ export default function ReporteGestiones({ db, ui }) {
   const [error, setError] = useState("");
   const [horasGuardadas, setHorasGuardadas] = useState(null);
   const [errorHoras, setErrorHoras] = useState("");
+  const [pdf, setPdf] = useState({ busy: "", error: "" });
   useEffect(() => {
     let vivo = true;
     H.cargarHoras()
@@ -139,6 +142,19 @@ export default function ReporteGestiones({ db, ui }) {
     XL.writeFile(libro, `llamadas_y_gestiones_${f.desde}_${f.hasta}.xlsx`);
   };
 
+  const exportarPdf = async () => {
+    setPdf({ busy: "Generando el PDF...", error: "" });
+    try {
+      const blob = await reporteGestionesPdf({
+        filtros: { desde: f.desde, hasta: f.hasta, proceso: f.proceso, procesoNombre: f.proceso ? R.nombreProceso(f.proceso) : "", usuario: f.usuario },
+        previo, hoy, fmtDate: ui.fmtDate, res, resAnt, procesos, procesosAnt, visibles, usuarios, usuariosAnt, dias, horas, serie, verTmo, tmoDe, tmoTotal,
+        minutosUsuario: f.usuario ? minutosDia[f.usuario] : 0, objetivoDias: armado ? objetivoDias : [], grupos,
+      });
+      downloadBlob(blob, `llamadas_y_gestiones_${f.desde}_${f.hasta}.pdf`);
+      setPdf({ busy: "", error: "" });
+    } catch (e) { setPdf({ busy: "", error: `No se pudo generar el PDF: ${e.message}` }); }
+  };
+
   const th = { textAlign: "right" };
   const vacio = <span style={{ color: "var(--text-faint)" }}>-</span>;
   const celda = (v) => <td className="amg-mono" style={th}>{v ? num(v) : vacio}</td>;
@@ -150,6 +166,7 @@ export default function ReporteGestiones({ db, ui }) {
   return (
     <div className="amg-gestiones">
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
+      {pdf.error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {pdf.error}</div>}
       {errorHoras && <div className="amg-alert warn" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {errorHoras}</div>}
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label style={{ fontSize: 12.5 }}>Desde <input type="date" className="amg-input amg-ges-desde" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
@@ -161,7 +178,7 @@ export default function ReporteGestiones({ db, ui }) {
         <select className="amg-select amg-ges-usuario" style={{ width: 220 }} value={f.usuario} onChange={(e) => setF({ ...f, usuario: e.target.value })}>
           <option value="">Todos los usuarios</option>{opcionesUsuario.map((u) => <option key={u} value={u}>{u}</option>)}
         </select>
-        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!lista.length} items={[{ label: "Excel (proceso, usuario, día y detalle)", onClick: exportarExcel }]} /></span>
+        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!lista.length} busy={pdf.busy} items={[{ label: "PDF (informe)", onClick: exportarPdf, title: "Informe con resumen, tablas y gráficas del período filtrado" }, { label: "Excel (proceso, usuario, día y detalle)", onClick: exportarExcel }]} /></span>
       </div>
       {!rangoOk && <div className="amg-alert warn"><AlertTriangle size={14} /> Elige un período válido (la fecha «desde» no puede ser posterior a «hasta»).</div>}
       {rangoOk && cargando && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando...</div>}
