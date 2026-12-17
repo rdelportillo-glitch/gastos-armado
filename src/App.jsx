@@ -4354,7 +4354,6 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
   const [estadoQ, setEstadoQ] = useState("");
   const [extremeQ, setExtremeQ] = useState(""); // "" = todos · "con" = ya trae reporte de Extreme · "sin" = todavía no · "usar" = los que muestran el botón «Usar Extreme»
   const [auditadoQ, setAuditadoQ] = useState("");
-  const [gestionQ, setGestionQ] = useState("");
   const [regionQ, setRegionQ] = useState("");
   const [coordQ, setCoordQ] = useState(""); // coordinador (según la región que atiende el registro, Maestros → Coordinadores)
   const [empresaFQ, setEmpresaFQ] = useState(""); // empresa del servicio ("" = todas)
@@ -4444,7 +4443,6 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     (!causalQ || s.causalAuditada === causalQ) &&
     (!estadoQ || s.estadoExtreme === estadoQ) &&
     (!extremeQ || (extremeQ === "usar" ? !s.causalAuditada && !!s.causalExtreme : tieneReporteExtreme(s) === (extremeQ === "con"))) &&
-    (!gestionQ || (s.estadoGestion || "Realizado") === gestionQ) &&
     (!regionQ || String(regionOf(s)) === regionQ) &&
     (!empresaFQ || empresaDeReg(s) === empresaFQ) &&
     (!coordQ || zona.pasa(deptoAtiende(s), "", coordQ)) &&
@@ -4731,7 +4729,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
   const tecFiltro = techId ? db.technicians.find((t) => t.id === techId) : null;
   // Con un técnico elegido también entran los servicios donde va de apoyo (aunque el titular sea otro), para que su hoja quede completa.
   const registrosPdf = useMemo(() => registros.filter((s) => pasaFiltros(s, false) && (techId !== "__none" || !s.technicianId) && (!tecFiltro || s.technicianId === tecFiltro.id || normalize(s.tecnico3Nombre) === normalize(tecFiltro.name))),
-    [registros, techId, servicioQ, causalQ, estadoQ, extremeQ, gestionQ, regionQ, coordQ, zona.nombres, auditadoQ, dateFrom, dateTo, regionInfo]);
+    [registros, techId, servicioQ, causalQ, estadoQ, extremeQ, regionQ, coordQ, zona.nombres, auditadoQ, dateFrom, dateTo, regionInfo]);
   const regionesPdf = useMemo(() => Array.from(new Set(registrosPdf.map((s) => regionOf(s) ?? "?"))).sort((a, b) => (a === "?" ? 999 : a) - (b === "?" ? 999 : b)), [registrosPdf, regionInfo]);
   const fechaPdf = dateFrom && dateTo ? (dateFrom === dateTo ? dateFrom : `${dateFrom} a ${dateTo}`) : dateFrom ? `desde ${dateFrom}` : dateTo ? `hasta ${dateTo}` : "todas las fechas";
   // PDF de resumen de la asignación, con lo que hay hoy en Carga (según los filtros).
@@ -4788,9 +4786,6 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
         </select>
         <select className="amg-select" style={{ width: 150 }} value={estadoQ} onChange={(e) => setEstadoQ(e.target.value)}>
           <option value="">Todos los estados</option><option value="Realizado">Realizado</option><option value="No realizado">No realizado</option>
-        </select>
-        <select className="amg-select" style={{ width: 160 }} value={gestionQ} onChange={(e) => setGestionQ(e.target.value)}>
-          <option value="">Gestión: todas</option><option value="En gestión">En gestión</option><option value="Realizado">Realizado</option>
         </select>
         <select className="amg-select" style={{ width: 160 }} value={empresaFQ} title="Filtra por la empresa del servicio" onChange={(e) => setEmpresaFQ(e.target.value)}>
           <option value="">Todas las empresas</option>{empresasPresentes.map((e) => <option key={e} value={e}>{e}</option>)}{empresaFQ && !empresasPresentes.includes(empresaFQ) && <option value={empresaFQ}>{empresaFQ}</option>}
@@ -4899,7 +4894,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
       )}
       <div className="amg-card" style={{ overflow: "auto", maxHeight: "calc(100vh - 250px)" }}>
         <TablaOrdenable className="amg-table compact">
-          <thead><tr><th style={{ width: 28 }}><input type="checkbox" title="Seleccionar todos los registros que se ven" checked={todosMarcados} onChange={marcarTodos} /></th><th>Empresa</th><th>Fecha</th><th>Servicio</th><th>Cliente</th><th>Región</th><th>Producto</th><th>Min</th><th>Dirección</th><th>Zona equivalente</th><th>ID zona</th><th>Técnico</th><th>Apoyo</th><th>Gestión</th><th>Estado Extreme</th><th>Causal Extreme</th><th>Diagnóstico Extreme</th><th>Causal auditada</th><th></th></tr></thead>
+          <thead><tr><th style={{ width: 28 }}><input type="checkbox" title="Seleccionar todos los registros que se ven" checked={todosMarcados} onChange={marcarTodos} /></th><th>Empresa</th><th>Fecha</th><th>Servicio</th><th>Cliente</th><th>Región</th><th>Producto</th><th>Min</th><th>Dirección</th><th>Zona equivalente</th><th>ID zona</th><th>Técnico</th><th>Apoyo</th><th>Estado Extreme</th><th>Causal Extreme</th><th>Diagnóstico Extreme</th><th>Causal auditada</th><th></th></tr></thead>
           <tbody>
             {rows.map((s) => (
               <tr key={s.id} style={sel.has(s.id) ? { background: "rgba(217,141,52,0.12)" } : undefined}>
@@ -4907,7 +4902,8 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={(s.asig && s.asig.empresa) || "JAMAR"} maxChars={14} /></td>
                 <td className="amg-mono">{fmtDate(s.date)}</td>
                 <td className="amg-mono">{s.servicioExterno}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{s.productoExternoCodigo}</div>
-                  {primeraFilaDe.get(String(s.servicioExterno)) === s.id && textoTvDe(s) && <div className="amg-tv-carga" style={{ fontFamily: "inherit", fontSize: 10.5, color: "var(--accent)", maxWidth: 230, whiteSpace: "normal" }} title="Gestión de Instalación de TV">{textoTvDe(s)}</div>}</td>
+                  {primeraFilaDe.get(String(s.servicioExterno)) === s.id && textoTvDe(s) && <div className="amg-tv-carga" style={{ fontFamily: "inherit", fontSize: 10.5, color: "var(--accent)", maxWidth: 230, whiteSpace: "normal" }} title="Gestión de Instalación de TV">{textoTvDe(s)}</div>}
+                  {esFotoReprogramada(s) ? <div style={{ marginTop: 3 }} title={`Reprogramado desde Por asignar para el ${fmtDate(s.asig.reprogramado.para)}`}><Badge text="Reprogramado" color="amber" /></div> : s.asig && s.asig.cancelada ? <div style={{ marginTop: 3 }}><Badge text={gestionDe(s.causalAuditada) === "Devuelto" ? "Devuelto" : "Cancelado"} color="red" /></div> : null}</td>
                 <td style={{ maxWidth: 160 }}><HoverText text={s.clienteNombre} maxChars={22} /></td>
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={regionLabel(regionOf(s))} maxChars={13} /></td>
                 <td>
@@ -4919,10 +4915,9 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td><HoverText text={s.direccion} maxChars={24} /></td>
                 <td><HoverText text={s.asig?.zona} maxChars={20} /></td>
                 <td className="amg-mono">{s.asig?.idzona ?? "-"}</td>
-                <td style={{ maxWidth: 130 }}>{s.technicianId ? <span style={{ cursor: "pointer", color: "var(--accent)" }} title={L.techById[s.technicianId]?.name} onClick={() => onGoTech(s.technicianId)}>{recortar(L.techById[s.technicianId]?.name, 16)}</span> : <span title={s.tecnico2Nombre}>{recortar(s.tecnico2Nombre, 16) || "-"}</span>}</td>
+                <td style={{ maxWidth: 130 }}>{s.technicianId ? <span style={{ cursor: "pointer", color: "var(--accent)" }} title={L.techById[s.technicianId]?.name} onClick={() => onGoTech(s.technicianId)}>{recortar(L.techById[s.technicianId]?.name, 16)}</span> : <span title={s.tecnico2Nombre}>{recortar(s.tecnico2Nombre, 16) || "-"}</span>}
+                  {(() => { const rr = reporteRutaDe.get(`${s.date}|${s.servicioExterno}|${s.technicianId}`); if (!rr) return null; const mp = enlaceMapaRuta(rr); return <div style={{ fontSize: 10.5, color: "var(--green)" }} title="El técnico lo marcó como realizado desde su ruta">Técnico: realizado {new Date(rr.done_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })} {mp ? <a href={mp} target="_blank" rel="noopener noreferrer">ubicación</a> : <span style={{ color: "var(--red)" }}>sin ubicación</span>}</div>; })()}</td>
                 <td style={{ maxWidth: 110 }}><span title={s.tecnico3Nombre}>{recortar(s.tecnico3Nombre, 14) || "-"}</span></td>
-                <td>{esFotoReprogramada(s) ? <span title={`Reprogramado desde Por asignar para el ${fmtDate(s.asig.reprogramado.para)}`}><Badge text="Reprogramado" color="amber" /></span> : s.asig && s.asig.cancelada ? <Badge text={gestionDe(s.causalAuditada) === "Devuelto" ? "Devuelto" : "Cancelado"} color="red" /> : <Badge text={s.estadoGestion || "Realizado"} color={s.estadoGestion === "Pendiente" ? "amber" : s.estadoGestion === "En gestión" ? "blue" : "green"} />}
-                  {(() => { const rr = reporteRutaDe.get(`${s.date}|${s.servicioExterno}|${s.technicianId}`); if (!rr) return null; const mp = enlaceMapaRuta(rr); return <div style={{ fontSize: 10.5, color: "var(--green)", whiteSpace: "nowrap" }} title="El técnico lo marcó como realizado desde su ruta">Técnico: realizado {new Date(rr.done_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })} {mp ? <a href={mp} target="_blank" rel="noopener noreferrer">ubicación</a> : <span style={{ color: "var(--red)" }}>sin ubicación</span>}</div>; })()}</td>
                 <td><HoverText text={s.estadoExtreme} maxChars={16} /></td>
                 <td><HoverText text={s.causalExtreme} maxChars={22} /></td>
                 <td><HoverText text={s.diagnostico} maxChars={24} /></td>
@@ -4952,7 +4947,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={19} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin registros para estos filtros. Aquí solo aparece lo enviado desde Asignación y aún no finalizado. {dateFrom || dateTo ? "Por defecto se muestran solo los de hoy: usa \"Ver todas las fechas\" para ver el resto." : ""}</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={18} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin registros para estos filtros. Aquí solo aparece lo enviado desde Asignación y aún no finalizado. {dateFrom || dateTo ? "Por defecto se muestran solo los de hoy: usa \"Ver todas las fechas\" para ver el resto." : ""}</td></tr>}
           </tbody>
         </TablaOrdenable>
       </div>
