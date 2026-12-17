@@ -6,6 +6,7 @@ import { MENSAJES_WSP_DEFAULT, mensajesGuardados } from "./mensajeWsp.js";
 import { valorACobrar, televisoresDe, valorEnEstrato } from "./tvCobro.js";
 import { esParticular } from "./tvText.js";
 import { esMotivoDevolucion } from "../asignacion/devolucion.js";
+import { DATOS_PAGO, TEXTO_CUENTA, conCuentaVigente } from "./cuentaComercial.js";
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
 
 export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
@@ -39,12 +40,12 @@ export const TV_CONFIG_DEFAULT = {
   objetivos: { contactabilidad: 70, concrecion: 40, cobro: 90, recaudoMes: 3000000 },
   // Panel de TV, centros de entretenimiento y mesa flotante entran a la agenda; "Mesa De Tv" no.
   linea: "ENTRETENIMIENTO", sublineas: ["PANEL DE TV", "CENTRO ENTRETEN", "MESA FLOTANTE"],
-  cuenta: "Transferencia Davivienda @DAVIASCINSTSERV (ASC Instalaciones y Servicios SAS)",
+  cuenta: TEXTO_CUENTA,
   // WhatsApp al cliente desde la gestión de llamada: mensaje según la respuesta y catálogo en PDF (se sube en Maestros → Instalación de TV).
   mensajesWsp: MENSAJES_WSP_DEFAULT,
   catalogo: null,
   // Datos para que el técnico los copie y los comparta con el cliente que paga por transferencia (los edita el administrador en Configuración).
-  datosPago: { banco: "Davivienda", cuenta: "108900083289", llave: "@DAVIASCINSTSERV", titular: "ASC Instalaciones y Servicios SAS" },
+  datosPago: { ...DATOS_PAGO },
   guion: {
     apertura: "Buenos días/tardes, ¿hablo con {cliente}? Le llamo de parte de Biver, empresa encargada del armado de sus muebles Jamar. Junto con su pedido, vemos que adquirió un panel o centro de entretenimiento, y quería comentarle que contamos con un servicio adicional de instalación de televisor, que no está incluido en el armado.",
     oferta: "El valor es de {valorMenor} para TV hasta {umbral}\" o {valorMayor} para TV mayor de {umbral}\". El técnico llega el mismo día del armado, así todo queda listo en una sola visita.",
@@ -62,7 +63,7 @@ export const TV_CONFIG_DEFAULT = {
 export async function loadTvConfig() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", "tv_config").maybeSingle();
   if (error) throw new Error(error.message);
-  const v = (data && data.value) || {};
+  const v = conCuentaVigente((data && data.value) || {});
   // Objeciones nuevas (salen de leer los comentarios de «Otra»): se suman a la lista una sola vez; cuando el administrador guarda la configuración queda marcada y ya puede quitar o cambiar las que quiera.
   const base = v.objeciones && v.objeciones.length ? v.objeciones : TV_CONFIG_DEFAULT.objeciones;
   const objeciones = v.objecionesNuevasV1 ? base : [...base, ...NUEVAS_OBJECIONES.filter((n) => !base.some((b) => plain(b.objecion) === plain(n.objecion)))];
