@@ -4,8 +4,10 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import { AlertTriangle } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { periodoAnterior, mesAnterior, sumarDias, variacion } from "./lib/tablero/tableroVentas";
-import { cargarGestiones } from "./lib/gestiones/datosGestiones";
+import { cargarGestiones, cargarObjetivo } from "./lib/gestiones/datosGestiones";
 import * as R from "./lib/gestiones/reporteGestiones";
+import * as O from "./lib/gestiones/objetivo";
+import { AvanceDeHoy, ObjetivoPorDia } from "./ObjetivoGestiones";
 import * as H from "./lib/gestiones/horas";
 
 /* ============================================================================
@@ -63,6 +65,24 @@ export default function ReporteGestiones({ db, ui }) {
     return () => { vivo = false; };
   }, [f.desde, f.hasta]);
 
+  // Objetivo (de cuántos clientes había que llamar): se lee aparte para que, si falla, el resto del reporte siga saliendo. Se refresca solo por el avance de hoy.
+  const [objetivo, setObjetivo] = useState({ datos: null, error: "", cargando: true, hora: "" });
+  const [vueltaObjetivo, setVueltaObjetivo] = useState(0);
+  const desdeObjetivo = f.desde && f.desde < hoy ? f.desde : hoy;
+  useEffect(() => {
+    let vivo = true;
+    setObjetivo((x) => ({ ...x, cargando: true }));
+    cargarObjetivo({ desde: desdeObjetivo, hoy, causales: db.causales })
+      .then((datos) => { if (vivo) setObjetivo({ datos, error: "", cargando: false, hora: new Date().toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "America/Bogota" }) }); })
+      .catch((e) => { if (vivo) setObjetivo({ datos: null, error: `No se pudo calcular el objetivo de llamadas: ${e.message}`, cargando: false, hora: "" }); });
+    return () => { vivo = false; };
+  }, [desdeObjetivo, hoy, vueltaObjetivo, db.causales]);
+  useEffect(() => { const t = setInterval(() => setVueltaObjetivo((n) => n + 1), 180000); return () => clearInterval(t); }, []);
+  const temas = useMemo(() => (objetivo.datos ? O.armarTemas({ ...objetivo.datos, services: db.services, technicians: db.technicians, causales: db.causales }) : null), [objetivo.datos, db.services, db.technicians, db.causales]);
+  const objetivoHoy = useMemo(() => (temas ? O.porDia(temas, hoy, hoy, f.proceso)[0] || null : null), [temas, hoy, f.proceso]);
+  const hastaObjetivo = f.hasta > hoy ? hoy : f.hasta;
+  const objetivoDias = useMemo(() => (temas && rangoOk ? O.porDia(temas, f.desde, hastaObjetivo, f.proceso) : []), [temas, rangoOk, f.desde, hastaObjetivo, f.proceso]);
+
   const nombres = useMemo(() => Object.fromEntries((db.users || []).map((u) => [u.id, u.name])), [db.users]);
   const todas = useMemo(() => (crudo ? R.unificar({ ...crudo, nombres }) : []), [crudo, nombres]);
   // Minutos laborados por día de cada persona (Maestros → Llamadas y gestiones), por nombre, que es como se agrupan las gestiones.
@@ -108,6 +128,10 @@ export default function ReporteGestiones({ db, ui }) {
       ...usuarios.map((u) => [u.usuario, ...val(u), u.total, u.contestaron, u.tasa, u.dias, Math.round(u.promedioDia * 10) / 10, ...valTmo(u.usuario, u.total, u.dias)])], [28, 16, 24, 30, 28, 24, 10, 12, 17, 17, 16, 15, 16, 14]);
     add("Por día", [["Fecha", ...cab, "Total", "Contestaron"], ...dias.map((d) => [d.dia, ...val(d), d.total, d.contestaron])], [12, 16, 24, 30, 28, 24, 10, 12]);
     add("Por día y usuario", [["Fecha", "Usuario", ...cab, "Total", "Contestaron", ...colTmo], ...R.porDiaUsuario(lista).map((d) => [d.dia, d.usuario, ...val(d), d.total, d.contestaron, ...valTmo(d.usuario, d.total, 1)])], [12, 28, 16, 24, 30, 28, 24, 10, 12, 15, 16, 14]);
+    if (objetivoDias.length && !f.usuario) {
+      add("Objetivo por día", [["Fecha", ...visibles.flatMap((p) => [`${p.nombre}: gestionados`, `${p.nombre}: objetivo`]), "Total gestionados", "Total objetivo", "Faltaron", "% cumplimiento"],
+        ...objetivoDias.map((d) => [d.dia, ...visibles.flatMap((p) => [d.procesos[p.key].gestionados, d.procesos[p.key].objetivo]), d.gestionados, d.objetivo, d.objetivo - d.gestionados, O.avance(d) === null ? "" : O.avance(d)])], [12]);
+    }
     add("Detalle", [["Fecha", "Hora", "Proceso", "Usuario", "Servicio", "Resultado"], ...[...lista].sort((a, b) => `${a.dia}${a.hhmm}`.localeCompare(`${b.dia}${b.hhmm}`)).map((g) => [g.dia, g.hhmm, R.nombreProceso(g.proceso), g.usuario, g.servicio, g.resultado])], [12, 7, 32, 28, 12, 34]);
     XL.writeFile(libro, `llamadas_y_gestiones_${f.desde}_${f.hasta}.xlsx`);
   };
@@ -139,6 +163,8 @@ export default function ReporteGestiones({ db, ui }) {
       {!rangoOk && <div className="amg-alert warn"><AlertTriangle size={14} /> Elige un período válido (la fecha «desde» no puede ser posterior a «hasta»).</div>}
       {rangoOk && cargando && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando...</div>}
 
+      <AvanceDeHoy fila={objetivoHoy} procesos={visibles} error={objetivo.error} cargando={objetivo.cargando} hora={objetivo.hora} onActualizar={() => setVueltaObjetivo((n) => n + 1)} />
+
       {rangoOk && crudo && (<>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px,1fr))", gap: 12, marginBottom: 14 }}>
           <Tarjeta label="Llamadas y gestiones" valor={num(res.total)} accent nota={<><Delta v={variacion(res.total, resAnt.total)} /> {resAnt.total > 0 && `(antes ${num(resAnt.total)})`}</>} />
@@ -148,6 +174,8 @@ export default function ReporteGestiones({ db, ui }) {
           <Tarjeta label="Usuarios que gestionaron" valor={num(res.usuarios)} />
           {tmoTotal && <Tarjeta label="TMO" valor={<span style={{ fontSize: 20 }}>{H.escribirTmo(tmoTotal.segundosPorLlamada)}</span>} nota={`${num(tmoTotal.porHora)} llamadas por hora · ${H.escribirHoras(tmoTotal.minutos)} horas laboradas`} />}
         </div>
+
+        {temas && <ObjetivoPorDia filas={objetivoDias} procesos={visibles} usuario={f.usuario} hoy={hoy} fmtDate={ui.fmtDate} />}
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por proceso</div>
