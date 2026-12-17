@@ -1,134 +1,140 @@
-// Objetivo diario de llamadas: de cuántos clientes había que llamar un día, a cuántos se llamó. Sin acceso a la base: recibe las filas ya leídas.
-// Se reconstruye con lo que ya queda guardado (servicios, llamadas, cierres de Extreme y auditorías), así que sirve también para días pasados. Un cliente entra al objetivo de un día si:
-//  - estaba por llamar ese día (nuevo que llegó antes de HORA_CORTE, o rellamada que ya le tocaba), o
-//  - se le llamó ese día.
-// Se cuentan clientes (servicios), no llamadas: dos llamadas al mismo cliente el mismo día son un gestionado.
+// Objetivo diario de llamadas. Sin acceso a la base: recibe las filas ya leídas.
+// Cada día tiene su propio lote de clientes por gestionar, según el proceso:
+//  - Gestión de TV: los clientes con servicio de TV del día hábil siguiente (se llama la víspera). Se conoce cuando está cargada la base de asignación de ese día.
+//  - Auditorías de resultados (cliente cancela y demás causales): los cierres de Extreme de ese mismo día. Crece a medida que se cargan los resultados.
+//  - Auditoría a gestión de TV: día vencido, las instalaciones no realizadas del día anterior.
+// Cada cliente del lote se clasifica por cuándo se le hizo la primera gestión: ese día, al día hábil siguiente, después o nunca.
+// Se cuentan clientes, no llamadas. El domingo no cuenta como día hábil.
 import { esProductoTv } from "../tv/tvData";
 import { sinMontajeTv } from "../tv/tvText";
 import { agruparCancelados, causalesAuditables, llaveDe, CAUSAL_CANCELA, CAUSAL_NO_ARMADO, CAUSAL_ARMADO_NOVEDAD } from "../auditoriaCancelacion";
 import { soloBiver } from "../cierreExtreme";
-import { INICIO_COLA } from "../colaTelefonica";
 import { diasEntre, sumarDias } from "../tablero/tableroVentas";
-import { momento, PROCESOS } from "./reporteGestiones";
+import { momento } from "./reporteGestiones";
 
-export const INICIO = INICIO_COLA;
-export const HORA_CORTE = 17; // lo que llega desde las 5 p. m. ya es trabajo del día siguiente
+export const INICIO = "2026-12-07";
+// Desde cuántos servicios con esa fecha en la base de Jamar se da por cargada la base del día (unos pocos sueltos no son la base).
+export const MIN_BASE = 10;
+
+export const GRUPOS = [
+  { key: "tv", nombre: "Gestión de TV", corto: "Gestión TV", procesos: ["tv"] },
+  { key: "resultados", nombre: "Auditorías de resultados del día", corto: "Aud. resultados", procesos: ["cancela", "noArmado", "armadoNovedad", "otras"] },
+  { key: "audTv", nombre: "Auditoría a gestión de TV", corto: "Aud. gestión TV", procesos: ["audTv"] },
+];
 
 const PROCESO_DE_CAUSAL = { [CAUSAL_CANCELA]: "cancela", [CAUSAL_NO_ARMADO]: "noArmado", [CAUSAL_ARMADO_NOVEDAD]: "armadoNovedad" };
 export const procesoDeCausal = (causal) => (causal ? PROCESO_DE_CAUSAL[causal] || "otras" : "cancela");
 
-// Primer día en que algo que llegó en ese momento cuenta como trabajo pendiente.
-export function diaDeLlegada(ts) {
-  const m = momento(ts);
-  if (!m) return "";
-  return m.hora >= HORA_CORTE ? sumarDias(m.dia, 1) : m.dia;
-}
-const diaDe = (ts) => { const m = momento(ts); return m ? m.dia : ""; };
-const agrupar = (filas, clave) => {
+const esDomingo = (dia) => new Date(`${dia}T12:00:00Z`).getUTCDay() === 0;
+export const siguienteHabil = (dia) => { const d = sumarDias(dia, 1); return esDomingo(d) ? sumarDias(d, 1) : d; };
+export const anteriorHabil = (dia) => { const d = sumarDias(dia, -1); return esDomingo(d) ? sumarDias(d, -1) : d; };
+
+const diaDe = (ts) => { const m = ts ? momento(ts) : null; return m ? m.dia : ""; };
+const menor = (a, b) => (!a ? b : !b || a < b ? a : b);
+// Clave → primer día en que aparece.
+const primerDia = (filas, clave, campo) => {
   const m = new Map();
-  (filas || []).forEach((x) => { const k = clave(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+  (filas || []).forEach((x) => { const k = clave(x), d = diaDe(x[campo]); if (d) m.set(k, menor(m.get(k), d)); });
   return m;
 };
 
-// Cada tema por llamar: { proceso, llave, dias: Set(días en que hubo llamada), pendiente(dia) → ¿había que llamarlo ese día? }
-function temasTv({ services, ofertas, llamadasTv, cfg }) {
-  const porServicio = new Map();
+function deTv({ services, ofertas, llamadasTv, cfg }, items, bases) {
+  const porServicio = new Map(), enBase = new Map();
   (services || []).forEach((s) => {
-    if (!s.servicioExterno || !s.asig || s.asig.anulada) return;
+    if (!s.servicioExterno || !s.asig || s.asig.anulada || s.asig.reprogramado) return; // reprogramado: es la foto del día, el registro real sigue aparte
     const k = String(s.servicioExterno);
-    const g = porServicio.get(k) || { tv: false, fecha: "", llego: "", abierto: false, cerrado: "", cancelado: false };
+    const deLaBase = String(s.asig.fecha || "").slice(0, 10);
+    if (deLaBase && (s.asig.origen || "Base") === "Base") { if (!enBase.has(deLaBase)) enBase.set(deLaBase, new Set()); enBase.get(deLaBase).add(k); }
+    const g = porServicio.get(k) || { tv: false, fecha: "", llego: "", cancelado: false };
     if (esProductoTv(s.asig, cfg) && !sinMontajeTv(s.asig)) g.tv = true;
     if (s.asig.cancelada) g.cancelado = true;
-    if (s.date && (!g.fecha || s.date < g.fecha)) g.fecha = s.date;
-    if (s.createdAt && (!g.llego || s.createdAt < g.llego)) g.llego = s.createdAt;
-    if (!s.finalizedAt) g.abierto = true;
-    else if (diaDe(s.finalizedAt) > g.cerrado) g.cerrado = diaDe(s.finalizedAt);
+    g.fecha = menor(g.fecha, deLaBase || String(s.date || "").slice(0, 10)); // la fecha con la que llegó: reprogramarlo después no lo cambia de lote
+    g.llego = menor(g.llego, diaDe(s.createdAt));
     porServicio.set(k, g);
   });
-  const oferta = new Map((ofertas || []).map((o) => [String(o.servicio), o]));
-  const llamadas = agrupar(llamadasTv, (c) => String(c.servicio));
-  const max = Number(cfg.maxIntentos) || 3;
-  const out = [];
-  new Set([...porServicio.keys(), ...llamadas.keys()]).forEach((k) => {
-    const g = porServicio.get(k), o = oferta.get(k);
-    const lista = (llamadas.get(k) || []).map((c) => ({ ...c, dia: diaDe(c.called_at) })).sort((a, b) => String(a.called_at).localeCompare(String(b.called_at)));
-    if (!lista.length && !(g && g.tv && !g.cancelado)) return;
-    const fecha = String((o && o.fecha_prog) || (g && g.fecha) || "");
-    const llego = diaDeLlegada((g && g.llego) || (o && o.created_at));
-    const pendiente = (dia) => {
-      if (!g || (fecha && fecha < INICIO)) return false;
-      if (!g.abierto && g.cerrado < dia) return false; // el servicio ya salió de Carga
-      if (o && o.ejecucion && diaDe(o.ejecucion_at) < dia) return false;
-      const antes = lista.filter((c) => c.dia < dia);
-      if (!antes.length) return !g.cancelado && !!llego && llego <= dia && fecha >= dia; // nunca llamado: hasta el día del armado
-      const u = antes[antes.length - 1], prox = diaDe(u.proxima_llamada);
-      if (u.resultado !== "Contactado") return antes.length < max && (!prox || prox <= dia);
-      if (u.decision === "Indeciso") return !!prox && prox <= dia;
-      if (u.decision) return false; // aceptó o no aceptó
-      return !prox || prox <= dia;
-    };
-    out.push({ proceso: "tv", llave: k, dias: new Set(lista.map((c) => c.dia)), pendiente });
+  enBase.forEach((servicios, dia) => { if (servicios.size >= MIN_BASE) bases.add(dia); });
+  const primera = primerDia(llamadasTv, (c) => String(c.servicio), "called_at");
+  const poner = (k, fecha, llego) => {
+    let dia = anteriorHabil(fecha);
+    if (llego && llego > dia) dia = llego < fecha ? llego : fecha; // llegó después de la víspera: se puede llamar desde que llegó
+    items.push({ proceso: "tv", llave: k, dia, primera: primera.get(k) || "" });
+  };
+  porServicio.forEach((g, k) => {
+    if (!g.tv || !g.fecha || (g.cancelado && !primera.has(k))) return; // cancelado sin que hubiera que llamarlo
+    poner(k, g.fecha, g.llego);
   });
-  return out;
+  // Clientes a los que se llamó y cuyo servicio ya no está en la base: se ubican por la fecha de su oferta.
+  (ofertas || []).forEach((o) => {
+    const k = String(o.servicio);
+    if (porServicio.has(k) || !primera.has(k) || !o.fecha_prog || /^INSTTV/i.test(k) || o.particular) return;
+    poner(k, String(o.fecha_prog).slice(0, 10), "");
+  });
 }
 
-function temasCierres({ cierres, auditorias, causales, technicians }) {
+function deCierres({ cierres, auditorias, causales, technicians }, items, cargas) {
   const lista = causalesAuditables(causales);
   const grupos = agruparCancelados(soloBiver(cierres || [], technicians).filas, lista).filter((g) => lista.includes(g.tipo));
-  const porLlave = agrupar(auditorias, (a) => llaveDe(a.servicio, a.fecha_cierre, a.causal));
-  const info = new Map(grupos.map((g) => [g.llave, { causal: g.tipo, fecha: g.dia, llego: g.cargado ? diaDeLlegada(g.cargado) : g.dia }]));
-  porLlave.forEach((l, k) => { if (!info.has(k)) info.set(k, { causal: l[0].causal, fecha: String(l[0].fecha_cierre || "").slice(0, 10), llego: "" }); }); // auditado sin cierre a la vista: cuenta el día que se llamó
-  return [...info].map(([k, x]) => {
-    const l = porLlave.get(k) || [];
-    const resuelto = l.filter((a) => a.resultado !== "No contesta").map((a) => diaDe(a.created_at)).sort()[0] || "";
-    return {
-      proceso: procesoDeCausal(x.causal), llave: k, dias: new Set(l.map((a) => diaDe(a.created_at))),
-      pendiente: (dia) => !!x.llego && x.fecha >= INICIO && x.llego <= dia && (!resuelto || resuelto >= dia),
-    };
+  const primera = primerDia(auditorias, (a) => llaveDe(a.servicio, a.fecha_cierre, a.causal), "created_at");
+  grupos.forEach((g) => items.push({ proceso: procesoDeCausal(g.tipo), llave: g.llave, dia: g.dia, primera: primera.get(g.llave) || "" }));
+  (cierres || []).forEach((r) => {
+    const d = String(r.closed_day || "").slice(0, 10);
+    if (d && r.loaded_at && (!cargas.has(d) || Date.parse(r.loaded_at) > Date.parse(cargas.get(d)))) cargas.set(d, r.loaded_at);
   });
 }
 
-function temasAuditoriaTv({ noRealizadas, auditoriasTv, llamadasAudTv }) {
-  const porOferta = new Map((auditoriasTv || []).map((a) => [a.offer_id, a]));
-  const llamadas = agrupar(llamadasAudTv, (c) => String(c.servicio));
-  const vistos = new Set();
-  const out = (noRealizadas || []).map((o) => {
-    const k = String(o.servicio), a = porOferta.get(o.id);
-    vistos.add(k);
-    const resuelto = a && a.resultado && a.resultado !== "No contesta" ? diaDe(a.auditado_at) : "";
-    const llego = o.ejecucion_at ? diaDeLlegada(o.ejecucion_at) : String(o.fecha_prog || "");
-    return {
-      proceso: "audTv", llave: k, dias: new Set((llamadas.get(k) || []).map((c) => diaDe(c.created_at))),
-      pendiente: (dia) => !!llego && String(o.fecha_prog || llego) >= INICIO && llego <= dia && (!resuelto || resuelto >= dia),
-    };
+function deAuditoriaTv({ noRealizadas, auditoriasTv, llamadasAudTv }, items) {
+  const primera = primerDia(llamadasAudTv, (c) => String(c.servicio), "created_at");
+  const porOferta = new Map((auditoriasTv || []).map((a) => [a.offer_id, diaDe(a.auditado_at)]));
+  (noRealizadas || []).forEach((o) => {
+    if (!o.fecha_prog) return;
+    const k = String(o.servicio);
+    items.push({ proceso: "audTv", llave: k, dia: siguienteHabil(String(o.fecha_prog).slice(0, 10)), primera: menor(primera.get(k) || "", porOferta.get(o.id) || "") });
   });
-  llamadas.forEach((l, k) => { if (!vistos.has(k)) out.push({ proceso: "audTv", llave: k, dias: new Set(l.map((c) => diaDe(c.created_at))), pendiente: () => false }); });
+}
+
+export function armar(datos) {
+  const items = [], bases = new Set(), cargas = new Map();
+  deTv(datos, items, bases);
+  deCierres(datos, items, cargas);
+  deAuditoriaTv(datos, items);
+  return { items, bases, cargas };
+}
+
+export const cuentaVacia = () => ({ objetivo: 0, mismoDia: 0, siguiente: 0, despues: 0, sin: 0 });
+export function sumar(cuentas) {
+  const out = cuentaVacia();
+  cuentas.forEach((c) => Object.keys(out).forEach((k) => { out[k] += c[k]; }));
   return out;
 }
+const casillaDe = (item, hoy) => {
+  if (!item.primera || item.primera > hoy) return "sin";
+  if (item.primera <= item.dia) return "mismoDia";
+  return item.primera <= siguienteHabil(item.dia) ? "siguiente" : "despues";
+};
 
-export const armarTemas = (datos) => [...temasTv(datos), ...temasCierres(datos), ...temasAuditoriaTv(datos)];
-
-const vacio = () => ({ objetivo: 0, gestionados: 0 });
-// Un renglón por día, del más reciente al más antiguo: { dia, objetivo, gestionados, procesos: { tv: { objetivo, gestionados }, ... } }.
-// Los días anteriores a INICIO no tienen objetivo y no se devuelven.
-export function porDia(temas, desde, hasta, proceso = "") {
-  const inicio = desde > INICIO ? desde : INICIO;
-  if (inicio > hasta) return [];
-  const out = [];
-  for (let i = diasEntre(inicio, hasta) - 1; i >= 0; i--) {
+// Un renglón por día, del más reciente al más antiguo. { dia, ...total, grupos: { tv, resultados, audTv }, procesos: { cancela, ... }, baseTv, cargaCierres }
+// baseTv: si ya se conoce el objetivo de gestión de TV de ese día. Mientras no, ese proceso no suma al total.
+export function porDia(armado, desde, hasta, hoy, proceso = "") {
+  const inicio = desde > INICIO ? desde : INICIO, fin = hasta < hoy ? hasta : hoy;
+  if (!inicio || !fin || inicio > fin) return [];
+  const out = [], porFecha = new Map();
+  for (let i = diasEntre(inicio, fin) - 1; i >= 0; i--) {
     const dia = sumarDias(inicio, i);
-    const r = { dia, ...vacio(), procesos: Object.fromEntries(PROCESOS.map((p) => [p.key, vacio()])) };
-    temas.forEach((t) => {
-      if (proceso && t.proceso !== proceso) return;
-      const llamado = t.dias.has(dia);
-      if (!llamado && !t.pendiente(dia)) return;
-      const p = r.procesos[t.proceso];
-      p.objetivo++; r.objetivo++;
-      if (llamado) { p.gestionados++; r.gestionados++; }
-    });
-    out.push(r);
+    const r = { dia, baseTv: dia < hoy || armado.bases.has(siguienteHabil(dia)), cargaCierres: armado.cargas.get(dia) || "", procesos: {} };
+    GRUPOS.forEach((g) => g.procesos.forEach((p) => { r.procesos[p] = cuentaVacia(); }));
+    out.push(r); porFecha.set(dia, r);
   }
-  return out;
+  armado.items.forEach((item) => {
+    const r = porFecha.get(item.dia);
+    if (!r || (proceso && item.proceso !== proceso) || (item.proceso === "tv" && !r.baseTv)) return;
+    const c = r.procesos[item.proceso];
+    c.objetivo++; c[casillaDe(item, hoy)]++;
+  });
+  return out.map((r) => {
+    const grupos = Object.fromEntries(GRUPOS.map((g) => [g.key, sumar(g.procesos.map((p) => r.procesos[p]))]));
+    return { ...r, grupos, ...sumar(Object.values(grupos)) };
+  });
 }
 
-export const avance = (x) => (x && x.objetivo ? x.gestionados / x.objetivo : null);
+export const pctDe = (n, c) => (c && c.objetivo ? n / c.objetivo : null);
+export const cubiertos = (c) => c.mismoDia + c.siguiente + c.despues;
