@@ -4410,7 +4410,8 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
   const deptoAtiende = (s) => deptoPorRegion((s.asig && s.asig.depto) || s.departamentoExterno, regionOf(s), regionInfo.abbr);
   const coordDeRegistro = (depto, s) => zona.coordDe(s ? deptoAtiende(s) : depto);
   // Días anteriores que siguen en Carga (por ejemplo, con causales de Extreme sin auditar): se avisan, porque la tabla muestra por defecto solo hoy.
-  const diasAtrasados = Object.entries(activosDeCarga(db.services).filter((s) => s.date && s.date < todayISO()).reduce((m, s) => {
+  // Se avisa de diciembre de 2026 en adelante: lo que quedó de octubre y noviembre no sale en el aviso.
+  const diasAtrasados = Object.entries(activosDeCarga(db.services).filter((s) => s.date && s.date >= "2026-12-01" && s.date < todayISO()).reduce((m, s) => {
     const d = m[s.date] || (m[s.date] = { n: 0, sinAuditar: 0 });
     d.n += 1; if (faltaAuditar(s)) d.sinAuditar += 1;
     return m;
