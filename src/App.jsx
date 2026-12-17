@@ -171,12 +171,13 @@ const currentYearMonths = () => {
   return Array.from({ length: 12 }, (_, i) => `${y}-${pad2(i + 1)}`);
 };
 
-// Columnas con el código de Extreme del técnico. Los códigos cortos llevan dos ceros adelante (783 → 00783, 7713 → 007713), y lo que empieza en 0 va como ="007713":
-// escrito a secas, Excel lo lee como número al abrir el CSV y le quita los ceros. Las cédulas y demás usuarios largos quedan igual.
+// Columnas con el código de Extreme del técnico. Los de 3 y 4 dígitos llevan dos ceros adelante (783 → 00783, 7713 → 007713), los de 5 uno (44444 → 044444), y lo que
+// empieza en 0 va como ="007713": escrito a secas, Excel lo lee como número al abrir el CSV y le quita los ceros. Las cédulas y demás usuarios largos quedan igual.
 const COLUMNAS_CODIGO_TECNICO = new Set(["USUARIO ORIGINAL", "USUARIO", "USUARIO2"]);
 function codigoTecnicoCsv(v) {
   let t = String(v ?? "").trim();
-  if (/^[1-9]\d{1,3}$/.test(t)) t = `00${t}`;
+  if (/^[1-9]\d{2,3}$/.test(t)) t = `00${t}`;
+  else if (/^[1-9]\d{4}$/.test(t)) t = `0${t}`;
   return /^0\d+$/.test(t) ? `="${t}"` : t;
 }
 
