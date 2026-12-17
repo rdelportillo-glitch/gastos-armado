@@ -7781,7 +7781,8 @@ function ReporteAvanceAuditoria({ db }) {
       const q = Number(r.quantity) || 1;
       g.total += q;
       if (enCurso) g.totalEnCurso += q;
-      if (r.causal_auditada) g.auditados += q;
+      // Lo que se finalizó sin auditar queda en el histórico con la causal auditada PENDIENTE: sigue contando como por auditar.
+      if (r.causal_auditada && (enCurso || plain(r.causal_auditada) !== "PENDIENTE")) g.auditados += q;
       if (r.causal_extreme) g.conExtreme += q; // productos para los que Extreme ya reportó una causal
       // Pendiente = el producto tiene la causal PENDIENTE o todavía no tiene causal; el estado de la gestión no cuenta. Con cualquier otra causal (hecho, cliente cancela, dirección errada...) el producto está cerrado y cumple.
       // Medido por Auditoría: la causal auditada (si no hay, la de Extreme). Medido por Extreme: solo la que reportó Extreme (lo auditado no cuenta). Las dos medidas se calculan siempre, para compararlas.
@@ -7805,9 +7806,23 @@ function ReporteAvanceAuditoria({ db }) {
   const pct1 = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
   const txt1 = (n) => n.toLocaleString("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const porExtreme = medirPor === "extreme";
+  // El avance de lo auditado se trunca (no se redondea): no dice 100 % mientras falte un producto.
+  const pctAud = (g) => (g.total ? Math.floor((g.auditados / g.total) * 1000) / 10 : 0);
+  const celdaAud = (g, fuerte) => {
+    const faltan = g.total - g.auditados;
+    return (
+      <td className="amg-avance-auditado" data-valor={txt1(pctAud(g))}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ flex: 1, height: 8, background: "var(--panel-2)", borderRadius: 4 }}><div style={{ width: `${Math.min(100, pctAud(g))}%`, height: "100%", borderRadius: 4, background: faltan ? "var(--accent)" : "var(--green)" }} /></div>
+          <span className="amg-mono" style={{ fontSize: 12, width: 52, textAlign: "right", fontWeight: fuerte ? 700 : 400 }}>{txt1(pctAud(g))}%</span>
+        </div>
+        <div style={{ fontSize: 10.5, marginTop: 2, fontWeight: 400, color: faltan ? "var(--red)" : "var(--green)" }}>{faltan ? (faltan === 1 ? "falta 1 por auditar" : `faltan ${faltan.toLocaleString("es-CO")} por auditar`) : "todo auditado"}</div>
+      </td>
+    );
+  };
   const exportCSV = () => downloadCSV(porExtreme ? "cumplimiento_extreme.csv" : "cumplimiento.csv",
-    [...(byDay ? ["Fecha"] : []), ...(vista === "tecnico" ? ["Técnico"] : []), ...(vista !== "coord" ? ["Departamento"] : []), ...(vista !== "depto" ? ["Coordinador"] : []), "Total productos", "Cumplidos", "Pendientes", "% cumplimiento", "Auditados", "Con causal de Extreme", "Medido por"],
-    filas.map((g) => [...(byDay ? [fmtDate(g.day)] : []), ...(vista === "tecnico" ? [g.tec] : []), ...(vista !== "coord" ? [g.depto] : []), ...(vista !== "depto" ? [g.coord] : []), g.total, g.cumplidos, g.total - g.cumplidos, `${txt1(pct1(g.cumplidos, g.total))}%`, g.auditados, g.conExtreme, porExtreme ? "Extreme" : "Auditoría"]));
+    [...(byDay ? ["Fecha"] : []), ...(vista === "tecnico" ? ["Técnico"] : []), ...(vista !== "coord" ? ["Departamento"] : []), ...(vista !== "depto" ? ["Coordinador"] : []), "Total productos", "Cumplidos", "Pendientes", "% cumplimiento", "Auditados", "Por auditar", "% auditado", "Con causal de Extreme", "Medido por"],
+    filas.map((g) => [...(byDay ? [fmtDate(g.day)] : []), ...(vista === "tecnico" ? [g.tec] : []), ...(vista !== "coord" ? [g.depto] : []), ...(vista !== "depto" ? [g.coord] : []), g.total, g.cumplidos, g.total - g.cumplidos, `${txt1(pct1(g.cumplidos, g.total))}%`, g.auditados, g.total - g.auditados, `${txt1(pctAud(g))}%`, g.conExtreme, porExtreme ? "Extreme" : "Auditoría"]));
   const cols = (byDay ? 1 : 0) + (vista === "tecnico" ? 1 : 0) + (vista !== "coord" ? 1 : 0) + (vista !== "depto" ? 1 : 0);
 
   return (
@@ -7841,12 +7856,12 @@ function ReporteAvanceAuditoria({ db }) {
         <StatCard label="Cumplidos" value={total.cumplidos.toLocaleString("es-CO")} accent />
         <StatCard label="Pendientes" value={(total.total - total.cumplidos).toLocaleString("es-CO")} sub={`${total.pendCausal} con causal PENDIENTE · ${total.sinCausal} sin causal${porExtreme ? " de Extreme" : ""}${total.pendEnCurso ? ` · ${total.pendEnCurso} son de días sin finalizar (aún en Carga, no están en el Histórico)` : ""}`} />
         <StatCard label={porExtreme ? "Cumplimiento (cerrado por Extreme)" : "Cumplimiento"} value={`${txt1(pct1(total.cumplidos, total.total))}%`} sub={`Según ${porExtreme ? "Auditoría" : "Extreme"}: ${txt1(pct1(porExtreme ? total.cumplAud : total.cumplExt, total.total))}% (${(porExtreme ? total.cumplAud : total.cumplExt).toLocaleString("es-CO")} cumplidos)`} />
-        <StatCard label="Con causal auditada" value={total.auditados.toLocaleString("es-CO")} sub={`${pct(total.auditados, total.total)}% auditado`} />
+        <StatCard label="Con causal auditada" value={total.auditados.toLocaleString("es-CO")} sub={`${txt1(pctAud(total))}% auditado${total.total > total.auditados ? ` · faltan ${(total.total - total.auditados).toLocaleString("es-CO")}` : ""}`} />
         <StatCard label="Con causal de Extreme" value={total.conExtreme.toLocaleString("es-CO")} sub={`${pct(total.conExtreme, total.total)}% con resultado de Extreme`} />
       </div>
       <div style={{ overflowX: "auto" }}>
         <TablaOrdenable className="amg-table">
-          <thead><tr>{byDay && <th>Fecha</th>}{vista === "tecnico" && <th>Técnico</th>}{vista !== "coord" && <th>Departamento</th>}{vista !== "depto" && <th>Coordinador</th>}<th>Total productos</th><th>Cumplidos</th><th>Pendientes</th><th style={{ minWidth: 180 }}>% cumplimiento{porExtreme ? " (Extreme)" : ""}</th><th>Auditados</th><th title="Productos para los que Extreme ya reportó una causal">Con causal Extreme</th></tr></thead>
+          <thead><tr>{byDay && <th>Fecha</th>}{vista === "tecnico" && <th>Técnico</th>}{vista !== "coord" && <th>Departamento</th>}{vista !== "depto" && <th>Coordinador</th>}<th>Total productos</th><th>Cumplidos</th><th>Pendientes</th><th style={{ minWidth: 180 }}>% cumplimiento{porExtreme ? " (Extreme)" : ""}</th><th>Auditados</th><th style={{ minWidth: 180 }} title="Productos con causal auditada sobre el total de productos">% auditado</th><th title="Productos para los que Extreme ya reportó una causal">Con causal Extreme</th></tr></thead>
           <tbody>
             {filas.map((g) => (
               <tr key={`${g.day}|${g.tec}|${g.depto}|${g.coord}`}>
@@ -7858,19 +7873,19 @@ function ReporteAvanceAuditoria({ db }) {
                     <span className="amg-mono" style={{ fontSize: 12, width: 52, textAlign: "right" }}>{txt1(pct1(g.cumplidos, g.total))}%</span>
                   </div>
                 </td>
-                <td className="amg-mono">{g.auditados}</td><td className="amg-mono">{g.conExtreme}</td>
+                <td className="amg-mono">{g.auditados}</td>{celdaAud(g)}<td className="amg-mono">{g.conExtreme}</td>
               </tr>
             ))}
-            {filas.length === 0 && <tr><td colSpan={cols + 6} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{error || "No hay productos para esas fechas. Aquí entra lo enviado desde Asignación (día en curso) y los días ya finalizados."}</td></tr>}
+            {filas.length === 0 && <tr><td colSpan={cols + 7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>{error || "No hay productos para esas fechas. Aquí entra lo enviado desde Asignación (día en curso) y los días ya finalizados."}</td></tr>}
           </tbody>
           {filas.length > 0 && (
             <tfoot><tr><td colSpan={cols || 1} style={{ fontWeight: 700 }}>Total</td>
               <td className="amg-mono" style={{ fontWeight: 700 }}>{total.total}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.cumplidos}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.total - total.cumplidos}</td>
-              <td className="amg-mono" style={{ fontWeight: 700 }}>{txt1(pct1(total.cumplidos, total.total))}%</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.auditados}</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.conExtreme}</td></tr></tfoot>
+              <td className="amg-mono" style={{ fontWeight: 700 }}>{txt1(pct1(total.cumplidos, total.total))}%</td><td className="amg-mono" style={{ fontWeight: 700 }}>{total.auditados}</td>{celdaAud(total, true)}<td className="amg-mono" style={{ fontWeight: 700 }}>{total.conExtreme}</td></tr></tfoot>
           )}
         </TablaOrdenable>
       </div>
-      <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Cumplimiento = productos cumplidos ÷ total de productos (se cuenta por producto, no por servicio), con un decimal. {porExtreme ? <><b>Medido por Extreme:</b> cumplido = el producto tiene una causal reportada por Extreme distinta de PENDIENTE (lo auditado no cuenta); pendiente = Extreme reportó PENDIENTE o todavía no ha reportado nada de ese producto.</> : <><b>Medido por Auditoría:</b> cumplido = el producto tiene una causal (la auditada; si no hay, la de Extreme) distinta de PENDIENTE; pendiente = tiene la causal PENDIENTE o todavía no tiene causal.</>} El estado de la gestión no cuenta; lo pendiente es lo que descuenta. La tarjeta de cumplimiento muestra también el otro resultado para compararlos. Auditados = productos que ya tienen "Causal auditada". Total = todos los productos enviados desde Asignación para esa fecha. El coordinador sale del departamento del producto (Maestros → Coordinadores); si el departamento no tiene, de la ficha del técnico en Personal. La empresa sale del CSV con que se cargó el servicio (columna EMPRESA); si no la trae, se cuenta como JAMAR.</div>
+      <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>Cumplimiento = productos cumplidos ÷ total de productos (se cuenta por producto, no por servicio), con un decimal. {porExtreme ? <><b>Medido por Extreme:</b> cumplido = el producto tiene una causal reportada por Extreme distinta de PENDIENTE (lo auditado no cuenta); pendiente = Extreme reportó PENDIENTE o todavía no ha reportado nada de ese producto.</> : <><b>Medido por Auditoría:</b> cumplido = el producto tiene una causal (la auditada; si no hay, la de Extreme) distinta de PENDIENTE; pendiente = tiene la causal PENDIENTE o todavía no tiene causal.</>} El estado de la gestión no cuenta; lo pendiente es lo que descuenta. La tarjeta de cumplimiento muestra también el otro resultado para compararlos. Auditados = productos que ya tienen "Causal auditada"; % auditado = auditados ÷ total de productos (lo que se finalizó sin auditar, con causal PENDIENTE, cuenta como por auditar). Total = todos los productos enviados desde Asignación para esa fecha. El coordinador sale del departamento del producto (Maestros → Coordinadores); si el departamento no tiene, de la ficha del técnico en Personal. La empresa sale del CSV con que se cargó el servicio (columna EMPRESA); si no la trae, se cuenta como JAMAR.</div>
     </div>
   );
 }
