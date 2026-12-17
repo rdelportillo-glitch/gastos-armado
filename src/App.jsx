@@ -171,12 +171,23 @@ const currentYearMonths = () => {
   return Array.from({ length: 12 }, (_, i) => `${y}-${pad2(i + 1)}`);
 };
 
+// Columnas con el código de Extreme del técnico. Los códigos cortos llevan dos ceros adelante (783 → 00783, 7713 → 007713), y lo que empieza en 0 va como ="007713":
+// escrito a secas, Excel lo lee como número al abrir el CSV y le quita los ceros. Las cédulas y demás usuarios largos quedan igual.
+const COLUMNAS_CODIGO_TECNICO = new Set(["USUARIO ORIGINAL", "USUARIO", "USUARIO2"]);
+function codigoTecnicoCsv(v) {
+  let t = String(v ?? "").trim();
+  if (/^[1-9]\d{1,3}$/.test(t)) t = `00${t}`;
+  return /^0\d+$/.test(t) ? `="${t}"` : t;
+}
+
 function downloadCSV(filename, headers, rows) {
   const esc = (v) => {
     const s = v === undefined || v === null ? "" : String(v);
     return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const lines = [headers.map(esc).join(";"), ...rows.map((r) => r.map(esc).join(";"))];
+  const conCodigo = headers.map((h) => COLUMNAS_CODIGO_TECNICO.has(h));
+  const celda = (v, i) => esc(conCodigo[i] ? codigoTecnicoCsv(v) : v);
+  const lines = [headers.map(esc).join(";"), ...rows.map((r) => r.map(celda).join(";"))];
   const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
