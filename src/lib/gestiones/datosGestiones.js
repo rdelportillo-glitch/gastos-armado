@@ -19,16 +19,15 @@ async function leer(tabla, columnas, campo, desde, hasta) {
 
 // Lo necesario para el objetivo diario (lib/gestiones/objetivo.js) desde un día hasta hoy. Se lee más atrás porque lo pendiente de un día viene de lo que pasó antes.
 export async function cargarObjetivo({ desde, hoy, causales }) {
-  const atras = sumarDias(desde, -90);
-  const base = atras > INICIO ? atras : INICIO;
-  const previo = sumarDias(base, -60);
+  const base = desde > INICIO ? desde : INICIO;
+  const previo = sumarDias(base, -40);
   const [cfg, ofertas, llamadasTv, cierres, auditorias, llamadasAudTv] = await Promise.all([
     T.loadTvConfig(),
-    T.loadOffers({ since: `${previo}T00:00:00-05:00` }),
-    leer("tv_calls", "id,servicio,called_at,resultado,decision,proxima_llamada", "called_at", previo, hoy),
+    T.loadOffersRange({ from: sumarDias(base, -5), to: sumarDias(hoy, 7) }),
+    leer("tv_calls", "id,servicio,called_at", "called_at", previo, hoy),
     cargarAuditables({ from: base, to: hoy }, causales),
-    leer("cancel_audits", "id,servicio,fecha_cierre,causal,created_at,resultado", "created_at", base, hoy),
-    leer("tv_auditoria_llamadas", "id,servicio,created_at", "created_at", base, hoy),
+    leer("cancel_audits", "id,servicio,fecha_cierre,causal,created_at", "created_at", sumarDias(base, -2), hoy),
+    leer("tv_auditoria_llamadas", "id,servicio,created_at", "created_at", previo, hoy),
   ]);
   const noRealizadas = ofertas.filter((o) => o.ejecucion === "No realizada");
   const auditoriasTv = [...(await T.cargarAuditoriasTv(noRealizadas.map((o) => o.id))).values()];
