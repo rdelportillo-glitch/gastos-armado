@@ -21,6 +21,8 @@ export const TV_CONFIG_DEFAULT = {
   // Tarifa por estrato en cada departamento: "baja" = se les baja a los estratos 1 y 2; "tope" = hasta cuántos pasos de 10 % se les sube a los 4 a 6.
   // El departamento que no está aquí cobra la tarifa base a todos.
   tarifaDeptos: { ATLANTICO: { baja: true, tope: 3 }, ANTIOQUIA: { baja: true, tope: 1 }, BOLIVAR: { baja: false, tope: 3 } },
+  // Último mes en que el administrador revisó la sugerencia de tarifa (pestaña Tarifa del mes).
+  tarifaRevisada: "2026-12",
   minutosBase: 30, sumarIndeciso: true,
   // Adicionales que el gestor puede ofrecer; el administrador agrega más en Configuración.
   acciones: [
@@ -70,6 +72,16 @@ export async function loadTvConfig() {
 export async function saveTvConfig(cfg, userId) {
   const { error } = await supabase.from("assignment_settings").upsert({ key: "tv_config", value: cfg, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
+}
+
+// Cambia solo lo de la tarifa por departamento (reglas, historial, mes revisado) sobre lo que haya guardado en ese momento, sin tocar el resto de la configuración.
+export async function actualizarTarifa(cambiar, userId) {
+  const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", "tv_config").maybeSingle();
+  if (error) throw new Error(error.message);
+  const v = (data && data.value) || {};
+  const nueva = cambiar({ ...v, tarifaDeptos: v.tarifaDeptos || TV_CONFIG_DEFAULT.tarifaDeptos });
+  await saveTvConfig(nueva, userId);
+  return nueva;
 }
 
 /* --------------------------------- Precios --------------------------------- */
@@ -453,6 +465,44 @@ export async function registrarEjecucion({ offer, datos, session, soloTecnico = 
   if (soloTecnico) { delete patch.comprobante_ok; delete patch.efectivo_entregado; delete patch.efectivo_entregado_at; }
   await actualizarOferta(offer.id, patch);
   return { ...offer, ...patch };
+}
+
+// Para la sugerencia de tarifa: las ofertas desde una fecha y, de cada servicio, el estrato de su barrio (por la zona que tuvo en Carga o en el Histórico).
+export async function cargarDatosTarifa(desde) {
+  const ofertas = await loadOffersRange({ from: desde });
+  const servicios = [...new Set(ofertas.filter((o) => !esParticular(o.servicio)).map((o) => String(o.servicio)))];
+  const sitios = new Map(); // servicio → [{ dia, zona, departamento }]
+  const anotar = (servicio, dia, zona, departamento) => { const k = String(servicio); const l = sitios.get(k) || []; l.push({ dia: String(dia || ""), zona: zona || "", departamento: departamento || "" }); sitios.set(k, l); };
+  const leer = async (consulta, cada) => {
+    for (let start = 0; ; start += 1000) {
+      const { data, error } = await consulta().range(start, start + 999);
+      if (error) throw new Error(error.message);
+      (data || []).forEach(cada);
+      if (!data || data.length < 1000) break;
+    }
+  };
+  const partes = chunk(servicios, 100);
+  for (let i = 0; i < partes.length; i += 4) {
+    await Promise.all(partes.slice(i, i + 4).flatMap((part) => [
+      leer(() => supabase.from("services").select("id,servicio_externo,date,departamento_externo,zona:asig->>zona").in("servicio_externo", part).order("id"),
+        (r) => anotar(r.servicio_externo, r.date, r.zona ?? (r.asig && r.asig.zona), r.departamento_externo)),
+      leer(() => supabase.from("assignment_history").select("id,servicio,day,zona,departamento").in("servicio", part).eq("anulado", false).order("id"),
+        (r) => anotar(r.servicio, r.day, r.zona, r.departamento)),
+    ]));
+  }
+  const estratos = new Map();
+  for (const part of chunk([...new Set([...sitios.values()].flat().map((x) => x.zona).filter(Boolean))], 100)) {
+    const { data, error } = await supabase.from("geo_zones").select("name,estrato").in("name", part);
+    if (error) throw new Error(error.message);
+    (data || []).forEach((z) => { if (z.estrato) estratos.set(z.name, z.estrato); });
+  }
+  const lugares = new Map();
+  sitios.forEach((lista, servicio) => {
+    lista.sort((a, b) => b.dia.localeCompare(a.dia));
+    const conEstrato = lista.find((x) => estratos.has(x.zona)), conDepto = lista.find((x) => x.departamento);
+    lugares.set(servicio, { estrato: conEstrato ? estratos.get(conEstrato.zona) : null, departamento: conDepto ? conDepto.departamento : "" });
+  });
+  return { ofertas, lugares };
 }
 
 /* ------------------------------ Soporte de pago ------------------------------ */

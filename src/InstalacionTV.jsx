@@ -19,6 +19,8 @@ import DatosTransferencia from "./DatosTransferencia";
 import * as T from "./lib/tv/tvData";
 import TvLista from "./TvLista";
 import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
+import TarifaDelMes, { faltaRevisarTarifa } from "./TvTarifaMes";
+import { cambiosEntre, fechaColombia } from "./lib/tv/tvSugerencia";
 import { valorACobrar, valorBiver, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
@@ -73,11 +75,11 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
-  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "particulares", label: "Particulares" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || x.key !== "conciliacion"));
+  const TABS = [{ key: "agenda", label: "Agenda de llamadas" }, { key: "particulares", label: "Particulares" }, { key: "ejecucion", label: "Ejecución y cobro" }, { key: "auditorias", label: "Auditorías" }, { key: "conciliacion", label: "Conciliación" }, { key: "tarifa", label: "Tarifa del mes" }].filter((x) => (!esTecnico || x.key === "ejecucion") && (isAdmin || (x.key !== "conciliacion" && x.key !== "tarifa")));
   return (
     <div>
       <div style={{ display: "flex", borderBottom: "1px solid var(--border)", marginBottom: 16, flexWrap: "wrap" }}>
-        {TABS.map((t) => <div key={t.key} className={`amg-tab ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>{t.label}</div>)}
+        {TABS.map((t) => <div key={t.key} className={`amg-tab ${tab === t.key ? "active" : ""}`} onClick={() => setTab(t.key)}>{t.label}{t.key === "tarifa" && cfg && faltaRevisarTarifa(cfg) && <span className="amg-tv-tarifa-punto" title="Todavía no has revisado la tarifa de este mes" style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: "var(--red)", marginLeft: 6, verticalAlign: "middle" }} />}</div>)}
       </div>
       {msg && <div className="amg-alert" style={okBox}><Check size={15} /> {msg}</div>}
       {error && <div className="amg-alert danger"><AlertTriangle size={14} /> {error}</div>}
@@ -87,6 +89,7 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
       {cfg && tab === "particulares" && !esTecnico && <Particulares cfg={cfg} db={db} session={session} canEdit={canEdit} ui={ui} persist={persist} addAudit={addAudit} onMsg={setMsg} onChanged={recargar} />}
       {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} />}
       {cfg && tab === "conciliacion" && isAdmin && <ConciliacionTv db={db} session={session} ui={ui} />}
+      {cfg && tab === "tarifa" && isAdmin && <TarifaDelMes cfg={cfg} setCfg={setCfg} session={session} ui={ui} db={db} persist={persist} addAudit={addAudit} />}
       {cfg && tab === "auditorias" && !esTecnico && <AuditoriasTv cfg={cfg} offers={offers} technicians={db.technicians}session={session} canEdit={canEdit} ui={ui} onMsg={setMsg} />}
 
       {sel && (
@@ -2056,8 +2059,12 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
     if (!limpio.sublineas.length) return setError("Debe haber al menos una sublínea.");
     if (limpio.acciones.some((a) => !a.nombre)) return setError("Todos los adicionales deben tener nombre (o quita el que está vacío).");
     try {
+      // Un cambio hecho aquí a mano también queda en el historial de tarifas: la sugerencia del mes compara antes y después de esa fecha.
+      const actual = await T.loadTvConfig();
+      limpio.tarifaHistorial = [...(actual.tarifaHistorial || []), ...cambiosEntre(actual, limpio, fechaColombia(), (db.users.find((u) => u.id === session.id) || {}).name || "")];
+      limpio.tarifaRevisada = actual.tarifaRevisada;
       await T.saveTvConfig(limpio, session.id);
-      setCfg(limpio); setDirty(false); setMsg("Configuración guardada para todo el equipo (Maestros → Instalación de TV).");
+      setF(limpio); setCfg(limpio); setDirty(false); setMsg("Configuración guardada para todo el equipo (Maestros → Instalación de TV).");
       persist(addAudit(db, { userId: session.id, action: "Cambio de configuración (Instalación de TV)", record: "tv_config", oldValue: "-", newValue: "Actualizada" }));
     } catch (e) { setError(e.message); }
   };
