@@ -16,6 +16,18 @@ export async function subirCatalogo(file) {
   return { path, nombre: file.name, subido: new Date().toISOString() };
 }
 
+// Enlace corto para enviar al cliente: siempre abre el catálogo vigente (página AbrirCatalogo y sql/115).
+const SITIO = "https://biver-operaciones.vercel.app";
+export function enlaceCatalogo(catalogo) {
+  if (!catalogo || !catalogo.path) return "";
+  return `${/\.vercel\.app$/.test(window.location.hostname) ? SITIO : window.location.origin}/catalogo`;
+}
+export async function catalogoVigente() {
+  const { data, error } = await supabase.rpc("catalogo_actual");
+  if (error) throw new Error(error.message);
+  return urlCatalogo(data ? { path: data } : null);
+}
+
 // Enlace público para el cliente; con descargar = true, el navegador lo baja en vez de abrirlo.
 export function urlCatalogo(catalogo, descargar = false) {
   if (!catalogo || !catalogo.path) return "";

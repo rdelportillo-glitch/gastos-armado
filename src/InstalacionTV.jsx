@@ -8,7 +8,7 @@ import * as R from "./lib/tv/reporteDescuentos";
 import GuionLlamada from "./GuionLlamada";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 import { mensajeCliente } from "./lib/tv/mensajeWsp";
-import { subirCatalogo, urlCatalogo } from "./lib/tv/catalogoPdf";
+import { subirCatalogo, urlCatalogo, enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import ConciliacionTv from "./ConciliacionTv";
 import Particulares from "./InstalacionTVParticulares";
 import { referenciaValida, esNomina } from "./lib/tv/conciliacion";
@@ -579,7 +579,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
 
 // Mensaje de WhatsApp al cliente con el catálogo. WhatsApp no permite adjuntar archivos por enlace: va el enlace en el texto y un botón para descargar el PDF y adjuntarlo a mano.
 function WhatsappCliente({ respuesta, cfg, cliente, telefono, valor, fecha }) {
-  const catalogo = urlCatalogo(cfg.catalogo);
+  const catalogo = enlaceCatalogo(cfg.catalogo);
   const sugerido = mensajeCliente((cfg.mensajesWsp || {})[respuesta], { cliente, valor, fecha, catalogo });
   const [editado, setEditado] = useState(null); // lo que la persona ajustó antes de enviar
   const texto = editado === null ? sugerido : editado;
@@ -2189,7 +2189,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
           <div key={k} style={{ marginBottom: 10 }}><label className="amg-label">Mensaje si el cliente respondió «{k}»</label>
             <textarea className="amg-textarea" rows={12} disabled={!isAdmin} value={(f.mensajesWsp || {})[k] || ""} onChange={(e) => upd({ mensajesWsp: { ...(f.mensajesWsp || {}), [k]: e.target.value } })} /></div>
         ))}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code> y <code>{"{catalogo}"}</code>. Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code>, <code>{"{catalogo}"}</code> y <code>{"{web}"}</code> (biver.com.co). Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
       </div>
 
       <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>

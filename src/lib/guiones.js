@@ -5,6 +5,7 @@ import { supabase } from "./supabaseClient";
 const CLAVE = "guiones_leads";
 
 // Variables: {nombre} {asesor} {ciudad} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
+import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
 export const PASOS_GUION = [
@@ -36,18 +37,26 @@ export const OBJECIONES_INICIALES = [
   { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
 ];
 
-export const porDefecto = () => ({ web: "", catalogo: "", pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
+export const porDefecto = () => ({ web: WEB_BIVER, catalogo: "", pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
 
 export async function cargarGuiones() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {}, base = porDefecto();
-  return { web: v.web || "", catalogo: v.catalogo || "", pasos: { ...base.pasos, ...(v.pasos || {}) }, objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
+  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", pasos: { ...base.pasos, ...(v.pasos || {}) }, objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
 }
 export async function guardarGuiones(g, userId) {
   const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };
   const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
+}
+
+// Nombre y apellido de quien atiende, como está en Usuarios. "" si el usuario solo tiene el correo: al cliente no se le manda un correo como nombre.
+export function nombreAsesor(nombre) {
+  const n = String(nombre || "").replace(/\s+/g, " ").trim();
+  if (!n || n.includes("@")) return "";
+  if (n !== n.toUpperCase() && n !== n.toLowerCase()) return n; // ya viene bien escrito
+  return n.toLowerCase().split(" ").map((p, i) => (i > 0 && ["de", "del", "la", "las", "los", "y"].includes(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
 }
 
 // Pone los datos del cliente en el texto. Lo que no se sabe no deja huecos raros.
