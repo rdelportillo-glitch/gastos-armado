@@ -208,7 +208,8 @@ export function buildQueue(services, cfg, conOferta = new Set()) {
   const m = new Map();
   (services || []).forEach((s) => {
     if (!s.servicioExterno || s.finalizedAt || !s.asig || !["Pendiente", "En gestión"].includes(s.estadoGestion)) return;
-    const tv = esProductoTv(s.asig, cfg) && (!sinMontajeTv(s.asig) || conOferta.has(String(s.servicioExterno)));
+    // A un cliente particular ya se le preguntó por la instalación al cotizar (Comercial → Leads): no entra a la agenda de llamadas.
+    const tv = esProductoTv(s.asig, cfg) && (conOferta.has(String(s.servicioExterno)) || (!sinMontajeTv(s.asig) && plain(s.asig.empresa) !== "PARTICULAR"));
     const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre || "", telefonos: telefonosDe(s.asig.telefono), telefonoTxt: s.asig.telefono || "",
       direccion: s.direccion || "", ciudad: s.ciudadExterna || "", barrio: s.asig.barrio || "", zona: s.asig.zona || "", departamento: s.departamentoExterno || "", region: s.asig.region ?? null,
       fechaProg: s.date, createdAt: s.createdAt, productos: [], tipoArmado: [], registros: [], retirado: null, tecnicoId: null, tecnicoNombre: "", estadoGestion: s.estadoGestion, hayTv: false };

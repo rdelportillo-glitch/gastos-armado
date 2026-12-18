@@ -5,6 +5,11 @@ import * as G from "./lib/leads";
 import { llenar } from "./lib/guiones";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { telefonoWsp } from "./lib/whatsapp";
+import * as TV from "./lib/tv/tvData";
+import { precioDe } from "./lib/tv/particulares";
+import { locate } from "./lib/asignacion/engine.js";
+import TvLista from "./TvLista";
+import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 
 /* ============================================================================
    CONVERSACIÓN GUIADA (Comercial → Leads): saludo → ubicación → cotización → objeciones → cierre y programación → cobro.
@@ -42,18 +47,21 @@ function Guion({ titulo, texto, telefono, clave }) {
   );
 }
 
-export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarifas, geo, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
+export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso, tarifas, geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
   const [paso, setPaso] = useState(pasoInicial || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
   const [f, setF] = useState(() => ({
     fecha: lead?.fecha || G.hoyLocal(), canal: lead?.canal || "WhatsApp", nombre: lead?.nombre || "", telefono: lead?.telefono || "",
     departamento: lead?.departamento || "", ciudad: lead?.ciudad || "", barrio: lead?.barrio || "", direccion: lead?.direccion || "",
     resultado: lead?.resultado || "En seguimiento", motivo: lead?.motivo || "", nota: "",
   }));
-  const [productos, setProductos] = useState(() => (lead?.productos?.length ? lead.productos.map((p) => ({ ...p })) : [vacio()]));
+  const [productos, setProductos] = useState(() => { const m = G.muebles(lead?.productos); return m.length ? m.map((p) => ({ ...p })) : [vacio()]; });
+  // Instalación de TV y soporte dentro de la misma cotización. valorEd: el valor ya cotizado o ajustado a mano (null = el de la tarifa).
+  const tvGuardada = G.itemTv(lead?.productos);
+  const [tvCot, setTvCot] = useState(() => ({ quiere: tvGuardada?.tv.quiere || "", tvs: tvGuardada?.tv.tvs?.length ? tvGuardada.tv.tvs : TV.tvsDeOferta(null), valorEd: tvGuardada?.tv.quiere === "si" ? String(tvGuardada.valor ?? "") : null }));
   const [objeciones, setObjeciones] = useState(() => [...(lead?.objeciones || [])]);
   const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
   const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
-  const [error, setError] = useState("");
+  const [error, setError] = useState(aviso || "");
   const [busy, setBusy] = useState(false);
 
   // Cada renglón cruza el tarifario igual que en Programación.
@@ -63,7 +71,24 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
     const e = eleccion(p);
     return { linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: e.valor, ...(e.manual && e.valor !== null ? { manual: true } : {}) };
   });
-  const total = G.valorDeProductos(completos);
+  // Tarifa de la instalación según las pulgadas y el estrato del barrio, igual que en Instalación de TV.
+  const lugar = geo ? G.ubicacionEnMaestro(geo, f) : null;
+  const zona = masters && lugar?.city ? locate(masters.M, masters.idx, lugar.department, lugar.city, lugar.neighborhood).zona || "" : "";
+  const est = useEstrato(zona, null, lugar?.department || f.departamento, tvCfg);
+  const cfgTv = TV.cfgEstrato(tvCfg, est.estrato);
+  const defsTv = TV.accionesDisponibles(tvCfg, null);
+  const precioTv = precioDe(tvCfg, null, { tvs: tvCot.tvs, estrato: est.estrato });
+  const valorTv = tvCot.valorEd ?? (precioTv.total ? String(precioTv.total) : "");
+  const tvProgramada = tvGuardada?.tv.servicio || "";
+  const conTv = G.llevaTv(completos, tvCfg.sublineas);
+  const detalleTv = tvCot.tvs.map((x) => [x.pulgadas ? `${x.pulgadas}"` : "", ...defsTv.filter((a) => (x.acciones || {})[a.key]).map((a) => a.nombre)].filter(Boolean).join(" + ")).filter(Boolean).join("; ");
+  const renglonTv = tvProgramada ? tvGuardada : !tvCot.quiere ? null : {
+    linea: G.TV_LINEA, sublinea: "", tamano: "", cantidad: 1, detalle: tvCot.quiere === "si" ? detalleTv : "",
+    valor: tvCot.quiere === "si" && Number(valorTv) > 0 ? Number(valorTv) : null,
+    tv: { quiere: tvCot.quiere, ...(tvCot.quiere === "si" ? { tvs: tvCot.tvs, estrato: est.estrato ?? null } : {}) },
+  };
+  const todos = renglonTv ? [...completos, renglonTv] : completos;
+  const total = G.valorDeProductos(todos);
   const ficha = { ...(lead || {}), resultado: f.resultado, valor_cotizado: total, pagos: cobro.pagos, valor_cobrar: cobro.valor_cobrar };
   const aCobrar = G.valorCobrar(ficha);
   const repetidos = G.mismoTelefono(leads, f.telefono, lead?.id);
@@ -72,7 +97,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
 
   const datosGuion = {
     nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
-    productos: completos.map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    productos: G.cotizados(todos).map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
@@ -92,13 +117,19 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
     if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
     const malo = completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
+    if (renglonTv && !tvProgramada && tvCot.quiere === "si") {
+      if (tvCot.tvs.some((x) => !(Number(x.pulgadas) > 0))) return falta("cotizacion", "Escribe las pulgadas del TV para cotizar la instalación.");
+      if (avisoEstrato(est)) return falta("cotizacion", avisoEstrato(est));
+      if (!(Number(valorTv) > 0)) return falta("cotizacion", "Falta el valor de la instalación de TV.");
+    }
+    if (yProgramar && conTv && !renglonTv) return falta("cotizacion", "Pregúntale si requiere la instalación del TV y el soporte, y marca Sí o No.");
     if (f.resultado === "No efectiva" && !f.motivo) return falta("cierre", "Elige el motivo por el que no quiso el servicio.");
     const cambio = !lead || lead.resultado !== f.resultado || f.nota.trim();
     const gestiones = [...(lead?.gestiones || []), ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: f.resultado, nota: f.nota.trim() }] : [])];
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: completos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
@@ -188,7 +219,31 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
           <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, vacio()])}><Plus size={12} /> Otro producto</button>
           <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b></div>
         </div>
-        {completos.length > 0 && guion("cotizacion", "Enviar la cotización")}
+        {(conTv || renglonTv) ? (
+          <div className="amg-m-tv" style={{ borderTop: "1px solid var(--border)", marginTop: 12, paddingTop: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)" }}>Instalación del TV y soporte</div>
+            {tvProgramada ? <div style={{ fontSize: 12.5, marginTop: 6 }}>Ya está programada en Instalación de TV: <b>{tvProgramada}</b>. Los cambios se hacen en ese módulo.</div> : (<>
+              {guion("tv", "Ofrecer instalación de TV y soporte")}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10, fontSize: 12.5 }}>
+                ¿Requiere la instalación?
+                <button type="button" className={`amg-btn amg-tv-si ${tvCot.quiere === "si" ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 14px" }} onClick={() => setTvCot((x) => ({ ...x, quiere: "si" }))}>Sí</button>
+                <button type="button" className={`amg-btn amg-tv-no ${tvCot.quiere === "no" ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 14px" }} onClick={() => setTvCot((x) => ({ ...x, quiere: "no" }))}>No</button>
+              </div>
+              {tvCot.quiere === "si" && (<div style={{ marginTop: 10 }}>
+                <TarifaEstrato est={est} cfg={cfgTv} style={{ marginBottom: 8 }} />
+                <TvLista lista={tvCot.tvs} cfg={cfgTv} defs={defsTv} onChange={(tvs) => setTvCot((x) => ({ ...x, tvs, valorEd: null }))} />
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: 12.5 }}>
+                  Valor de la instalación <input type="number" min="0" className="amg-input amg-tv-valor" style={{ width: 130 }} value={valorTv} onChange={(e) => setTvCot((x) => ({ ...x, valorEd: e.target.value }))} />
+                  {tvCot.valorEd !== null && precioTv.total > 0 && Number(tvCot.valorEd) !== precioTv.total && <span style={{ color: "var(--accent)" }}>La tarifa es {G.cop(precioTv.total)} <button type="button" className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setTvCot((x) => ({ ...x, valorEd: null }))}>usar tarifa</button></span>}
+                </div>
+                {defsTv.some((a) => a.key === "soporte_tv" && !Number(a.valor)) && <div className="amg-tv-soporte0" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 4 }}>«Soporte de TV» no tiene precio en Instalación de TV → Configuración: si lo cobras aparte, ponlo allí o súmalo al valor.</div>}
+              </div>)}
+            </>)}
+          </div>
+        ) : (
+          <button type="button" className="amg-btn ghost amg-tv-ofrecer" style={{ fontSize: 12, padding: "2px 6px", marginTop: 6 }} onClick={() => setTvCot((x) => ({ ...x, quiere: "si" }))}><Plus size={12} /> Instalación de TV y soporte</button>
+        )}
+        {G.cotizados(todos).length > 0 && guion("cotizacion", "Enviar la cotización")}
       </>)}
 
       {paso === "objeciones" && (<>
@@ -256,6 +311,7 @@ function Cobro({ lead, session, ui, onCobro, children }) {
   return (
     <div className="amg-cobro">
       {error && <div className="amg-alert danger" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {error}</div>}
+      {Number(lead.cobrado_tv) > 0 && <div className="amg-c-tv" style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Incluye {G.cop(lead.cobrado_tv)} ya registrados en Instalación de TV ({G.itemTv(lead.productos)?.tv.servicio}). No los registres otra vez aquí.</div>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
         {dato("Valor a cobrar", G.cop(total), "amg-c-total")}{dato("Recibido", G.cop(pagado), "amg-c-pagado")}{dato("Saldo", G.cop(pendiente), "amg-c-saldo")}
         <span className="amg-c-estado"><ui.Badge text={estado} color={G.COLOR_COBRO[estado]} /></span>
