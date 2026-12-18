@@ -2,7 +2,7 @@
 import { supabase } from "./supabaseClient";
 import { fetchAll } from "./maestrosApi";
 import { codigoManual } from "./armados/armadosData";
-import { plano, sinValor } from "./tarifas";
+import { plano, sinValor, esUnico } from "./tarifas";
 
 export const CANALES = ["WhatsApp", "Instagram", "Facebook", "TikTok", "Google", "Referido", "Llamada", "Otro"];
 export const RESULTADOS = ["En seguimiento", "Efectiva", "No efectiva", "Sin cobertura", "No prestamos el servicio"];
@@ -17,7 +17,8 @@ export const numeroDe = (l) => `LD-${String(l.numero || 0).padStart(5, "0")}`;
 export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
 export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-export const nombreDe = (p) => (p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, p.tamano].filter(Boolean).join(" "));
+// «Único» no dice nada al cliente: solo se nombra el tamaño cuando distingue.
+export const nombreDe = (p) => (p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano].filter(Boolean).join(" "));
 export const resumenProductos = (productos) => (productos || []).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
 
 // ------------------------------- Control de cobro -------------------------------
@@ -137,7 +138,7 @@ export function productosParaOrden(lead, masters) {
   return (lead.productos || []).filter((p) => p.linea || p.detalle).map((p) => {
     const otra = p.linea === OTRA_LINEA;
     // En «OTRO» el detalle es el producto; en los demás es un dato adicional (color, referencia).
-    const base = otra ? p.detalle : [p.sublinea || p.linea, p.tamano].filter(Boolean).join(" ");
+    const base = nombreDe(p);
     const nombre = [base, otra ? "" : p.detalle].filter(Boolean).join(" - ").trim().toUpperCase();
     let code = codigoManual(nombre);
     for (let i = 2; usados.has(code); i++) code = `${codigoManual(nombre)}-${i}`;

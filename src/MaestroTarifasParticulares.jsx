@@ -54,7 +54,7 @@ export default function MaestroTarifasParticulares({ db, persist, addAudit, sess
 
   const aplicar = (nuevas) => { setFilas(nuevas); setMsg(""); setError(""); };
   const editar = (id, campo, v) => aplicar(filas.map((f) => (f.id === id ? { ...f, [campo]: v } : f)));
-  const otroTamano = (f) => { const i = filas.findIndex((x) => x.id === f.id); aplicar([...filas.slice(0, i + 1), T.nuevaFila(f.linea, f.sublinea), ...filas.slice(i + 1)]); };
+  const otroTamano = (f) => { const i = filas.findIndex((x) => x.id === f.id); aplicar([...filas.slice(0, i + 1), T.nuevaFila(f.linea, f.sublinea, T.tamanoLibre(filas, f.linea, f.sublinea)), ...filas.slice(i + 1)]); };
   const quitar = (f) => {
     if (!window.confirm(`¿Quitar del tarifario ${f.linea} · ${f.sublinea}${f.tamano ? ` · ${f.tamano}` : ""}${T.sinValor(f.valor) ? "" : ` (${cop(f.valor)})`}?\n\nLas órdenes ya programadas conservan su valor. Se aplica al pulsar Guardar.`)) return;
     aplicar(filas.filter((x) => x.id !== f.id));
@@ -82,7 +82,7 @@ export default function MaestroTarifasParticulares({ db, persist, addAudit, sess
       {msg && <div className="amg-alert" style={{ marginBottom: 10, ...okBox }}><Check size={15} /> {msg}</div>}
       <div style={{ fontSize: 12, color: "var(--text-faint)", marginBottom: 12, lineHeight: 1.6 }}>
         Valor por unidad que se le cobra a un cliente particular según línea, sublínea y tamaño. Al programar un servicio <b>Particular</b> se piden esos datos y se cruza el valor.
-        El tamaño es libre (por ejemplo: Sencilla, Doble, Queen, 6 puertas); déjalo vacío si la sublínea tiene un solo precio. Los cambios aquí no modifican las líneas de Jamar.
+        Usa <b>Único</b> si la sublínea tiene un solo precio; si cambia según el tamaño, agrega Pequeño, Mediano y Grande con «+ Tamaño». Los cambios aquí no modifican las líneas de Jamar.
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12, alignItems: "center" }}>
         <input className="amg-input amg-tar-buscar" style={{ width: 230 }} placeholder="Buscar línea, sublínea o tamaño..." value={q} onChange={(e) => setQ(e.target.value)} />
@@ -106,10 +106,10 @@ export default function MaestroTarifasParticulares({ db, persist, addAudit, sess
             {visibles.map((f) => (
               <tr key={f.id} data-fila={`${f.linea}|${f.sublinea}|${f.tamano}`} style={dobles.has(f.id) ? { background: "rgba(200,60,50,0.1)" } : undefined}>
                 <td>{f.linea}</td><td>{f.sublinea}</td>
-                <td><input className="amg-input amg-tar-tamano" disabled={!esAdmin} value={f.tamano} placeholder="Único" onChange={(e) => editar(f.id, "tamano", e.target.value)} /></td>
+                <td><SelectTamano className="amg-tar-tamano" disabled={!esAdmin} value={f.tamano} onChange={(v) => editar(f.id, "tamano", v)} /></td>
                 <td style={{ textAlign: "right" }}><input type="number" min="0" className="amg-input amg-tar-valor" style={{ width: 130, textAlign: "right", borderColor: malo(f.valor) ? "var(--red)" : undefined }} disabled={!esAdmin} value={f.valor ?? ""} placeholder="Sin valor" onChange={(e) => editar(f.id, "valor", e.target.value)} /></td>
                 <td style={{ whiteSpace: "nowrap" }}>{esAdmin && <>
-                  <button type="button" className="amg-btn ghost amg-tar-otro" style={{ padding: "2px 6px", fontSize: 11.5 }} title="Agregar otro tamaño de esta sublínea" onClick={() => otroTamano(f)}><Plus size={11} /> Tamaño</button>
+                  <button type="button" className="amg-btn ghost amg-tar-otro" style={{ padding: "2px 6px", fontSize: 11.5 }} title={T.tamanoLibre(filas, f.linea, f.sublinea) ? "Agregar otro tamaño de esta sublínea" : "Ya tiene los cuatro tamaños"} disabled={!T.tamanoLibre(filas, f.linea, f.sublinea)} onClick={() => otroTamano(f)}><Plus size={11} /> Tamaño</button>
                   <button type="button" className="amg-btn ghost amg-tar-editar" style={{ padding: 4 }} title="Editar" onClick={() => setModal({ tipo: "fila", fila: f })}><Pencil size={13} /></button>
                   <button type="button" className="amg-btn ghost amg-tar-quitar" style={{ padding: 4 }} title="Quitar" onClick={() => quitar(f)}><Trash2 size={13} color="var(--red)" /></button>
                 </>}</td>
@@ -129,15 +129,26 @@ export default function MaestroTarifasParticulares({ db, persist, addAudit, sess
   );
 }
 
+// Lista de tamaños. Un tamaño escrito antes de que existiera la lista sigue apareciendo hasta que se cambie.
+function SelectTamano({ value, onChange, className, disabled }) {
+  const anterior = !T.TAMANOS.includes(value);
+  return (
+    <select className={`amg-select ${className}`} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
+      {T.TAMANOS.map((x) => <option key={x} value={x}>{x}</option>)}
+      {anterior && <option value={value}>{value} (anterior)</option>}
+    </select>
+  );
+}
+
 function FilaModal({ ui, filas, fila, onClose, onOk }) {
-  const [f, setF] = useState(() => ({ linea: fila?.linea || "", sublinea: fila?.sublinea || "", tamano: fila?.tamano || "", valor: fila?.valor ?? "" }));
+  const [f, setF] = useState(() => ({ linea: fila?.linea || "", sublinea: fila?.sublinea || "", tamano: T.tamanoNormal(fila?.tamano), valor: fila?.valor ?? "" }));
   const lineas = T.lineasDe(filas), sublineas = f.linea ? T.sublineasDe(filas, f.linea) : [];
   const repetida = f.linea.trim() && f.sublinea.trim() && filas.some((x) => x.id !== fila?.id && T.clave(x) === T.clave(f));
   const ok = () => {
     // Si el nombre ya existe con otra ortografía, se usa el que está.
     const linea = lineas.find((l) => T.plano(l) === T.plano(f.linea)) || f.linea.trim();
     const sublinea = T.sublineasDe(filas, linea).find((s) => T.plano(s) === T.plano(f.sublinea)) || f.sublinea.trim();
-    onOk({ linea, sublinea, tamano: f.tamano.trim(), valor: f.valor });
+    onOk({ linea, sublinea, tamano: f.tamano, valor: f.valor });
   };
   return (
     <ui.Modal title={fila ? "Editar tarifa" : "Nueva tarifa"} onClose={onClose} width={520}
@@ -147,7 +158,7 @@ function FilaModal({ ui, filas, fila, onClose, onOk }) {
           <datalist id="amg-tar-lineas">{lineas.map((l) => <option key={l} value={l} />)}</datalist></div>
         <div><label className="amg-label">Sublínea *</label><input className="amg-input amg-tar-m-sublinea" list="amg-tar-sublineas" value={f.sublinea} onChange={(e) => setF({ ...f, sublinea: e.target.value })} placeholder="Elige una o escribe una nueva" />
           <datalist id="amg-tar-sublineas">{sublineas.map((l) => <option key={l} value={l} />)}</datalist></div>
-        <div><label className="amg-label">Tamaño</label><input className="amg-input amg-tar-m-tamano" value={f.tamano} onChange={(e) => setF({ ...f, tamano: e.target.value })} placeholder="Vacío si tiene un solo precio" /></div>
+        <div><label className="amg-label">Tamaño</label><SelectTamano className="amg-tar-m-tamano" value={f.tamano} onChange={(v) => setF({ ...f, tamano: v })} /></div>
         <div><label className="amg-label">Valor a cobrar</label><input type="number" min="0" className="amg-input amg-tar-m-valor" value={f.valor} onChange={(e) => setF({ ...f, valor: e.target.value })} /></div>
         {repetida && <div className="amg-alert danger"><AlertTriangle size={14} /> Ya existe esa línea, sublínea y tamaño.</div>}
         <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Queda aplicado cuando pulses Guardar en el tarifario.</div>
