@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, Send, Copy, Check, AlertTriangle, Share2, FileText } from "lucide-react";
 import { loadTvConfig } from "./lib/tv/tvData";
-import { urlCatalogo, NOMBRE_DESCARGA } from "./lib/tv/catalogoPdf";
+import { urlCatalogo, enlaceCatalogo, NOMBRE_DESCARGA } from "./lib/tv/catalogoPdf";
 import { telefonoWsp, urlWsp } from "./lib/whatsapp";
 
 /* ============================================================================
@@ -28,6 +28,7 @@ export default function CatalogoCliente() {
   const catalogo = cfg && cfg.catalogo;
   const url = urlCatalogo(catalogo);
   const urlDescarga = urlCatalogo(catalogo, true);
+  const corto = enlaceCatalogo(catalogo); // el que se envía
 
   // Para compartir el archivo (no solo el enlace) el navegador exige que el menú de compartir se abra justo al pulsar: por eso el PDF se baja antes.
   useEffect(() => {
@@ -41,11 +42,11 @@ export default function CatalogoCliente() {
     return () => { vivo = false; };
   }, [url]);
 
-  const texto = editado === null ? mensajePorDefecto(cliente.trim(), url) : editado;
+  const texto = editado === null ? mensajePorDefecto(cliente.trim(), corto) : editado;
   const numero = telefonoWsp(telefono);
   const telefonoMal = !!telefono.trim() && !numero;
   const copiar = async () => {
-    try { await navigator.clipboard.writeText(url); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }
+    try { await navigator.clipboard.writeText(corto); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }
     catch (e) { setAviso("No se pudo copiar. Mantenga pulsado el enlace de abajo para copiarlo."); }
   };
   const enviarArchivo = async () => {

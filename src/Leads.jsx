@@ -8,7 +8,7 @@ import * as maestrosApi from "./lib/maestrosApi";
 import { enviarUna } from "./lib/programacion/enviar";
 import { cargarGuiones, porDefecto } from "./lib/guiones";
 import LeadModal from "./LeadModal";
-import { urlCatalogo } from "./lib/tv/catalogoPdf";
+import { enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import LeadGuiones from "./LeadGuiones";
 import { telefonoWsp } from "./lib/whatsapp";
 import { OrdenModal } from "./Programacion";
@@ -287,7 +287,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
         </div>
       )}
 
-      {tab === "guiones" && <LeadGuiones catalogoSubido={urlCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
+      {tab === "guiones" && <LeadGuiones catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
       {form && <LeadModal ui={ui} session={session} leads={leads} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}

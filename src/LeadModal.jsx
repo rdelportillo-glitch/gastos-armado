@@ -3,7 +3,7 @@ import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, 
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
 import { llenar, PASOS_SIN_RESPUESTA } from "./lib/guiones";
-import { urlCatalogo } from "./lib/tv/catalogoPdf";
+import { enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { telefonoWsp } from "./lib/whatsapp";
 import * as TV from "./lib/tv/tvData";
@@ -100,7 +100,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const datosGuion = {
     nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
     productos: G.cotizados(todos).map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
-    web: guiones.web || "", catalogo: guiones.catalogo || urlCatalogo(tvCfg.catalogo),
+    web: guiones.web || "", catalogo: guiones.catalogo || enlaceCatalogo(tvCfg.catalogo),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
