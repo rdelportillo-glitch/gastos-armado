@@ -50,6 +50,14 @@ export async function guardarGuiones(g, userId) {
   if (error) throw new Error(error.message);
 }
 
+// Nombre y apellido de quien atiende, como está en Usuarios. "" si el usuario solo tiene el correo: al cliente no se le manda un correo como nombre.
+export function nombreAsesor(nombre) {
+  const n = String(nombre || "").replace(/\s+/g, " ").trim();
+  if (!n || n.includes("@")) return "";
+  if (n !== n.toUpperCase() && n !== n.toLowerCase()) return n; // ya viene bien escrito
+  return n.toLowerCase().split(" ").map((p, i) => (i > 0 && ["de", "del", "la", "las", "los", "y"].includes(p) ? p : p.charAt(0).toUpperCase() + p.slice(1))).join(" ");
+}
+
 // Pone los datos del cliente en el texto. Lo que no se sabe no deja huecos raros.
 export function llenar(texto, datos) {
   // Sin página web o sin catálogo, no queda el renglón a medias.

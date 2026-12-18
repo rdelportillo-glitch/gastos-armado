@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
-import { llenar, PASOS_SIN_RESPUESTA } from "./lib/guiones";
+import { llenar, nombreAsesor, PASOS_SIN_RESPUESTA } from "./lib/guiones";
 import { urlCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { telefonoWsp } from "./lib/whatsapp";
@@ -98,7 +98,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const barrios = geo && f.ciudad ? (() => { const u = G.ubicacionEnMaestro(geo, f); const d = geo.deptos.find((x) => x.name === u.department); return d && u.city ? geo.barrios(d.region, u.city) : []; })() : [];
 
   const datosGuion = {
-    nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
+    nombre: capital(primero(f.nombre)), asesor: nombreAsesor(session.name) || "tu asesor", ciudad: f.ciudad || "tu zona",
     productos: G.cotizados(todos).map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
     web: guiones.web || "", catalogo: guiones.catalogo || urlCatalogo(tvCfg.catalogo),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
@@ -171,6 +171,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nombre del cliente")}<input className="amg-input amg-m-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></div>
         </div>
         {repetidos.length > 0 && <div className="amg-m-repetido" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>Este teléfono ya tiene {repetidos.length} registro(s): {repetidos.slice(0, 4).map((l) => `${G.numeroDe(l)} (${ui.fmtDate(l.fecha)}, ${l.resultado})`).join(" · ")}</div>}
+        {!nombreAsesor(session.name) && <div className="amg-m-sinnombre" style={{ fontSize: 12, color: "var(--accent)", marginTop: 8 }}>Tu usuario no tiene nombre y apellido registrados. El administrador los pone en Usuarios → Editar → Nombre completo; después recarga la página.</div>}
         {guion("saludo", "Saludo")}
         {(lead?.gestiones || []).length > 0 && (
           <div className="amg-m-historial" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 10, maxHeight: 130, overflow: "auto" }}>
