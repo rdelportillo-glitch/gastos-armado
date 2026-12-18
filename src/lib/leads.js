@@ -4,6 +4,7 @@ import { fetchAll } from "./maestrosApi";
 import { codigoManual } from "./armados/armadosData";
 import { plano, sinValor, esUnico } from "./tarifas";
 import { esProductoTv } from "./tv/tvText";
+import { usuarioWsp } from "./whatsapp";
 
 // ------------------------------- Instalación de TV dentro de la cotización -------------------------------
 // Se guarda como un renglón más de productos, con `tv`: { quiere: "si" | "no", tvs, estrato, servicio (cuando ya se programó) }.
@@ -71,10 +72,17 @@ export async function actualizar(id, cambios) {
   return data;
 }
 
-// Otros registros del mismo teléfono (últimos 10 dígitos).
+// Cómo se reconoce a un cliente: por su usuario de WhatsApp o por los últimos 10 dígitos del teléfono. "" si todavía no alcanza.
+const llaveContacto = (v) => {
+  const u = usuarioWsp(v);
+  if (u) return `@${u.toLowerCase()}`;
+  const d = soloDigitos(v).slice(-10);
+  return d.length < 7 || String(v).includes("@") ? "" : d;
+};
+// Otros registros del mismo teléfono o usuario.
 export function mismoTelefono(leads, telefono, idActual) {
-  const t = soloDigitos(telefono).slice(-10);
-  return t.length < 7 ? [] : leads.filter((l) => l.id !== idActual && !l.anulado && soloDigitos(l.telefono).slice(-10) === t);
+  const t = llaveContacto(telefono);
+  return !t ? [] : leads.filter((l) => l.id !== idActual && !l.anulado && llaveContacto(l.telefono) === t);
 }
 
 // ------------------------------- Indicadores -------------------------------

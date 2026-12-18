@@ -10,7 +10,7 @@ import { cargarGuiones, porDefecto } from "./lib/guiones";
 import LeadModal from "./LeadModal";
 import { enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import LeadGuiones from "./LeadGuiones";
-import { telefonoWsp } from "./lib/whatsapp";
+import { enlaceChat, usuarioWsp } from "./lib/whatsapp";
 import { OrdenModal } from "./Programacion";
 import { FormParticular } from "./InstalacionTVParticulares";
 import * as TV from "./lib/tv/tvData";
@@ -75,7 +75,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const porCobro = { porCobrar: (l) => G.seCobra(l) && G.saldo(l) > 0, pagados: (l) => G.estadoCobro(l) === "Pagado", tecnico: (l) => G.enManosTecnico(l) > 0 }[f.cobro];
     return (leads || []).filter((l) => (f.anulados || !l.anulado) && (porCobro ? porCobro(l) : (!f.desde || l.fecha >= f.desde) && (!f.hasta || l.fecha <= f.hasta))
       && (!f.resultado || G.estadoDe(l) === f.resultado) && (!f.canal || l.canal === f.canal) && (!f.ciudad || l.ciudad === f.ciudad)
-      && (!q || T.plano(`${G.numeroDe(l)} ${l.nombre || ""} ${l.ciudad || ""} ${resumenProductos(l.productos)} ${l.orden_no || ""}`).includes(q) || (digitos.length >= 4 && G.soloDigitos(l.telefono).includes(digitos))));
+      && (!q || T.plano(`${G.numeroDe(l)} ${l.nombre || ""} ${l.ciudad || ""} ${resumenProductos(l.productos)} ${l.orden_no || ""} ${l.telefono || ""}`).includes(q) || (digitos.length >= 4 && G.soloDigitos(l.telefono).includes(digitos))));
   }, [leads, f]);
   const ind = useMemo(() => G.resumen(visibles), [visibles]);
 
@@ -137,8 +137,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const tv = G.itemTv(lead.productos);
     const sitio = order
       ? { cliente: order.customer_name, telefono: order.phone, department: order.department, city: order.city, neighborhood: order.neighborhood || "", direccion: order.address, fecha: order.scheduled_date }
-      : { cliente: lead.nombre || "", telefono: lead.telefono || "", direccion: lead.direccion || "", ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}) };
-    return { ...sitio, senas: `Cotización ${G.numeroDe(lead)}${order ? `. Junto con el armado ${order.order_no}` : ""}`, tvs: tv.tv.tvs, valor: tv.valor };
+      : { cliente: lead.nombre || "", telefono: usuarioWsp(lead.telefono) ? "" : lead.telefono || "", direccion: lead.direccion || "", ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}) };
+    return { ...sitio, senas: `Cotización ${G.numeroDe(lead)}${order ? `. Junto con el armado ${order.order_no}` : ""}${usuarioWsp(lead.telefono) ? `. WhatsApp ${lead.telefono}` : ""}`, tvs: tv.tv.tvs, valor: tv.valor };
   };
 
   const guardarTv = async (datos) => {
@@ -158,10 +158,10 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   };
 
   const inicialOrden = (lead) => ({
-    customer_name: lead.nombre || "", phone: lead.telefono || "", address: lead.direccion || "",
+    customer_name: lead.nombre || "", phone: usuarioWsp(lead.telefono) ? "" : lead.telefono || "", address: lead.direccion || "",
     ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}),
     products: G.productosParaOrden(lead, masters),
-    customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})`,
+    customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
     company: "PARTICULAR",
   });
 
@@ -248,7 +248,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
                     <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
                   <td>{G.estadoCobro(l) ? (<><ui.Badge text={G.estadoCobro(l)} color={G.COLOR_COBRO[G.estadoCobro(l)]} />{G.saldo(l) > 0 && <div className="amg-mono" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Saldo {cop(G.saldo(l))}</div>}</>) : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
-                    {telefonoWsp(l.telefono) && <a className="amg-btn ghost amg-l-wsp" style={{ padding: 4 }} title="Abrir el chat de WhatsApp" href={`https://wa.me/${telefonoWsp(l.telefono)}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /></a>}
+                    {enlaceChat(l.telefono) && <a className="amg-btn ghost amg-l-wsp" style={{ padding: 4 }} title="Abrir el chat de WhatsApp" href={enlaceChat(l.telefono)} target="_blank" rel="noreferrer"><MessageCircle size={14} /></a>}
                     {canEdit && !l.anulado && <button type="button" className="amg-btn ghost amg-l-editar" style={{ padding: 4 }} title="Seguir la conversación" onClick={() => abrir(l)}><Pencil size={14} /></button>}
                     {canEdit && G.seCobra(l) && <button type="button" className="amg-btn ghost amg-l-cobrar" style={{ padding: 4 }} title="Control de cobro" onClick={() => abrir(l, "cobro")}><Wallet size={14} /></button>}
                     {canEdit && !l.anulado && (!l.orden_no || G.tvPendiente(l)) && l.resultado !== "Sin cobertura" && l.resultado !== "No prestamos el servicio" && <button type="button" className="amg-btn ghost amg-l-programar" style={{ padding: "2px 6px", fontSize: 11.5 }} title={l.orden_no ? "Programar la instalación de TV" : "Programar el servicio particular"} disabled={!masters} onClick={() => iniciarProgramacion(l)}><CalendarPlus size={13} /> {l.orden_no ? "Programar TV" : "Programar"}</button>}

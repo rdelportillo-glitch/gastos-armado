@@ -9,6 +9,17 @@ export function telefonoWsp(valor) {
   return digitos.length >= 11 ? digitos : null;
 }
 
+// Nombre de usuario de WhatsApp, escrito con @ (quien lo usa no muestra su número). Devuelve el nombre sin la @; "" si no es un usuario.
+export function usuarioWsp(valor) {
+  const m = String(valor || "").trim().match(/^@([A-Za-z0-9._]{3,35})$/);
+  return m && /[A-Za-z]/.test(m[1]) ? m[1] : "";
+}
+// Enlace al chat de un cliente, por usuario o por número, con el mensaje escrito si viene. "" si no hay a quién escribir.
+export function enlaceChat(valor, texto) {
+  const destino = usuarioWsp(valor) || telefonoWsp(valor);
+  return destino ? `https://wa.me/${destino}${texto ? `?text=${encodeURIComponent(texto)}` : ""}` : "";
+}
+
 // Detalle del servicio con la plantilla de notificación; registros = todos los productos (registros de Carga) del mismo servicio y técnico.
 // tv (opcional): texto de la gestión de Instalación de TV del servicio (instalar, cobrar y comentario); si viene, se agrega al final.
 export function mensajeServicio(registros, tv = "") {
