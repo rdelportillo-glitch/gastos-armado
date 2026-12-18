@@ -49,34 +49,20 @@ export default function Particulares({ cfg, db, session, canEdit, ui, persist, a
     && (!q.trim() || `${r.order.service_number} ${r.order.customer_name} ${r.order.phone || ""} ${r.order.customer_document || ""} ${r.order.address} ${r.order.city}`.toLowerCase().includes(q.trim().toLowerCase())));
   const cuenta = (c) => filas.filter((r) => r.est.clave === c).length;
 
-  // Guarda los servicios (con su auditoría) y, si se eligió técnico, los deja en Carga con él.
-  const guardarServicios = async ({ order, services, tecnicoId, apoyoId, fecha, accion, detalle }) => {
-    let lista = services, extra = "";
-    if (tecnicoId) {
-      const tech = db.technicians.find((t) => t.id === tecnicoId);
-      const helper = apoyoId ? db.technicians.find((t) => t.id === apoyoId) : null;
-      const quien = (db.users || []).find((u) => u.id === session.id);
-      const r = P.asignarDirecto(lista, order, tech, helper, { fecha, usuario: (quien && quien.name) || session.name || session.id });
-      lista = r.services; extra = ` · asignada a ${tech.name}${helper ? ` con apoyo ${helper.name}` : ""}`;
-    }
-    const ok = await persist(addAudit({ ...db, services: lista }, { userId: session.id, action: accion, record: order.service_number, oldValue: "-", newValue: `${detalle}${extra}` }));
-    if (!ok) throw new Error("La instalación quedó registrada pero no se pudo enviar a Asignación. Usa \"Enviar a Asignación\" en la lista.");
-    return extra;
-  };
+  const guardarServicios = (x) => X.guardarServiciosParticular({ db, persist, addAudit, session, ...x });
 
   const guardar = async (f) => {
     const editando = !!form.order;
-    const tecnicoId = f.tecnicoId || "";
-    let r;
-    if (editando) r = await X.editarParticular({ order: form.order, offer: form.offer, f, cfg, masters, session });
-    else r = await X.crearParticular({ f, cfg, masters, session });
-    const { order, offer, filas: motor } = r;
-    let aviso = "", extra = "";
-    try {
-      const services = editando ? X.serviciosActualizados(db.services, order, motor, session, ui.uid) : P.sincronizarServicios(db.services, order, motor, session, ui.uid).services;
-      extra = await guardarServicios({ order, services, tecnicoId, apoyoId: f.apoyoId, fecha: f.fecha, accion: editando ? "Instalación de TV particular editada" : "Instalación de TV particular programada",
-        detalle: `${order.customer_name} · ${ui.fmtDate(f.fecha)} · ${T.fmtCOP(valorACobrar(offer))}` });
-    } catch (e) { aviso = ` ${e.message}`; }
+    let order, aviso = "", extra = "";
+    if (editando) {
+      const r = await X.editarParticular({ order: form.order, offer: form.offer, f, cfg, masters, session });
+      order = r.order;
+      try {
+        const services = X.serviciosActualizados(db.services, order, r.filas, session, ui.uid);
+        extra = await guardarServicios({ order, services, tecnicoId: f.tecnicoId || "", apoyoId: f.apoyoId, fecha: f.fecha, accion: "Instalación de TV particular editada",
+          detalle: `${order.customer_name} · ${ui.fmtDate(f.fecha)} · ${T.fmtCOP(valorACobrar(r.offer))}` });
+      } catch (e) { aviso = ` ${e.message}`; }
+    } else ({ order, extra, aviso } = await X.programarParticular({ f, cfg, masters, session, db, persist, addAudit, uid: ui.uid, fmtDate: ui.fmtDate }));
     setForm(null);
     onMsg(`${order.service_number} ${editando ? "actualizada" : "programada"} para el ${ui.fmtDate(f.fecha)}${extra || (aviso ? "" : " · pendiente en Asignación")}.${aviso}`);
     await recargar(); await onChanged();
@@ -177,17 +163,18 @@ export default function Particulares({ cfg, db, session, canEdit, ui, persist, a
   );
 }
 
-function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave }) {
+// inicial: datos con los que arranca una instalación nueva (Comercial → Leads).
+export function FormParticular({ ui, cfg, masters, db, order, offer, onClose, onSave, inicial }) {
   const geo = useMemo(() => P.listasGeo(masters), [masters]);
   const asignado = order ? X.tecnicoDeServicios(db.services, order) : null;
   const [f, setF] = useState(() => ({
-    cliente: order?.customer_name || "", documento: order?.customer_document || "", telefono: order?.phone || "", department: order?.department || "", city: order?.city || "", neighborhood: order?.neighborhood || "",
-    direccion: order?.address || "", senas: order?.notes || "", fecha: order ? X.fechaActual(db.services, order, offer) : ui.todayISO(),
-    tvs: T.tvsDeOferta(offer), formaPago: offer?.forma_pago || "", descuento: !!offer?.descuento_cliente,
+    cliente: order?.customer_name || inicial?.cliente || "", documento: order?.customer_document || "", telefono: order?.phone || inicial?.telefono || "", department: order?.department || inicial?.department || "", city: order?.city || inicial?.city || "", neighborhood: order?.neighborhood || inicial?.neighborhood || "",
+    direccion: order?.address || inicial?.direccion || "", senas: order?.notes || inicial?.senas || "", fecha: order ? X.fechaActual(db.services, order, offer) : inicial?.fecha || ui.todayISO(),
+    tvs: offer ? T.tvsDeOferta(offer) : inicial?.tvs || T.tvsDeOferta(null), formaPago: offer?.forma_pago || "", descuento: !!offer?.descuento_cliente,
     valor: "", tecnicoId: "", apoyoId: "",
   }));
   // Un valor acordado distinto del calculado se conserva al editar.
-  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { tvs: T.tvsDeOferta(offer), estrato: offer.estrato }).total ? String(offer.valor_total ?? "") : null));
+  const [valorEd, setValorEd] = useState(() => (offer && Number(offer.valor_total) !== X.precioDe(cfg, offer, { tvs: T.tvsDeOferta(offer), estrato: offer.estrato }).total ? String(offer.valor_total ?? "") : inicial?.valor ? String(inicial.valor) : null));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));

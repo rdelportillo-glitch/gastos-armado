@@ -3,10 +3,26 @@ import { supabase } from "./supabaseClient";
 import { fetchAll } from "./maestrosApi";
 import { codigoManual } from "./armados/armadosData";
 import { plano, sinValor, esUnico } from "./tarifas";
+import { esProductoTv } from "./tv/tvText";
+
+// ------------------------------- Instalación de TV dentro de la cotización -------------------------------
+// Se guarda como un renglón más de productos, con `tv`: { quiere: "si" | "no", tvs, estrato, servicio (cuando ya se programó) }.
+export const TV_LINEA = "INSTALACIÓN DE TV";
+export const itemTv = (productos) => (productos || []).find((p) => p.tv) || null;
+export const muebles = (productos) => (productos || []).filter((p) => !p.tv);
+export const cotizados = (productos) => (productos || []).filter((p) => !p.tv || p.tv.quiere === "si"); // sin los «no quiere instalación»
+export const tvPendiente = (l) => { const t = itemTv(l.productos); return !!t && t.tv.quiere === "si" && !t.tv.servicio; };
+// ¿Pide un panel de TV, centro de entretenimiento o mesa flotante? Entonces hay que preguntar por la instalación.
+export const llevaTv = (productos, sublineas) => muebles(productos).some((p) => p.linea && esProductoTv({ sublinea: p.sublinea, producto: p.detalle }, sublineas));
 
 export const CANALES = ["WhatsApp", "Instagram", "Facebook", "TikTok", "Google", "Referido", "Llamada", "Otro"];
 export const RESULTADOS = ["En seguimiento", "Efectiva", "No efectiva", "Sin cobertura", "No prestamos el servicio"];
-export const COLOR_RESULTADO = { "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
+// «Abandono» (dejó de responder) se guarda como No efectiva con ese motivo: se ve y se filtra como un resultado aparte.
+export const MOTIVO_ABANDONO = "Abandonó la conversación";
+export const ABANDONO = "Abandono";
+export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3)];
+export const estadoDe = (l) => (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO ? ABANDONO : l.resultado);
+export const COLOR_RESULTADO = { Abandono: "gray", "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
 export const FORMAS_PAGO = ["Efectivo", "Transferencia", "Nequi / Daviplata", "Otro"];
 export const RECIBE = ["Biver", "Técnico"];
 export const COLOR_COBRO = { Pendiente: "red", Abono: "amber", Pagado: "green", "Sin valor": "gray" };
@@ -18,13 +34,14 @@ export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
 export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 // «Único» no dice nada al cliente: solo se nombra el tamaño cuando distingue.
-export const nombreDe = (p) => (p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano].filter(Boolean).join(" "));
-export const resumenProductos = (productos) => (productos || []).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
+export const nombreDe = (p) => (p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano].filter(Boolean).join(" "));
+export const resumenProductos = (productos) => cotizados(productos).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
 
 // ------------------------------- Control de cobro -------------------------------
 export const pagosVigentes = (l) => (l.pagos || []).filter((p) => !p.anulado);
 export const valorCobrar = (l) => (sinValor(l.valor_cobrar) ? Number(l.valor_cotizado) || 0 : Number(l.valor_cobrar));
-export const cobrado = (l) => pagosVigentes(l).reduce((s, p) => s + (Number(p.valor) || 0), 0);
+// cobrado_tv: lo ya registrado en Instalación de TV → Ejecución y cobro (se consulta, no se guarda en el lead).
+export const cobrado = (l) => pagosVigentes(l).reduce((s, p) => s + (Number(p.valor) || 0), Number(l.cobrado_tv) || 0);
 export const saldo = (l) => Math.max(0, valorCobrar(l) - cobrado(l));
 export const enManosTecnico = (l) => pagosVigentes(l).filter((p) => p.recibio === "Técnico" && !p.entregado).reduce((s, p) => s + (Number(p.valor) || 0), 0);
 // Se cobra lo que resultó efectivo (o ya tiene orden o pagos). "" = todavía no hay nada que cobrar.
@@ -64,11 +81,11 @@ export function mismoTelefono(leads, telefono, idActual) {
 export function resumen(leads) {
   const l = leads.filter((x) => !x.anulado);
   const cuantos = (r) => l.filter((x) => x.resultado === r).length;
-  const efectivas = cuantos("Efectiva"), sinCobertura = cuantos("Sin cobertura"), seguimiento = cuantos("En seguimiento"), noEfectivas = cuantos("No efectiva"), noPrestamos = cuantos("No prestamos el servicio");
+  const efectivas = cuantos("Efectiva"), sinCobertura = cuantos("Sin cobertura"), seguimiento = cuantos("En seguimiento"), abandonos = l.filter((x) => estadoDe(x) === ABANDONO).length, noEfectivas = cuantos("No efectiva") - abandonos, noPrestamos = cuantos("No prestamos el servicio");
   // La efectividad se mide sobre lo que se podía vender: sin los que no tienen cobertura ni piden algo que no hacemos.
   const vendibles = l.length - sinCobertura - noPrestamos;
   return {
-    total: l.length, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
+    total: l.length, abandonos, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
     efectividad: vendibles > 0 ? efectivas / vendibles : null,
     valorCotizado: l.reduce((s, x) => s + (Number(x.valor_cotizado) || 0), 0),
     valorEfectivo: l.filter((x) => x.resultado === "Efectiva").reduce((s, x) => s + valorCobrar(x), 0),
@@ -95,7 +112,7 @@ export function porProducto(leads) {
   const m = new Map();
   leads.filter((x) => !x.anulado).forEach((x) => {
     const vistos = new Set();
-    (x.productos || []).forEach((p) => {
+    cotizados(x.productos).forEach((p) => {
       const sublinea = p.linea === OTRA_LINEA ? p.detalle || "" : p.sublinea || "";
       const k = `${plano(p.linea)}|${plano(sublinea)}`;
       const g = m.get(k) || { linea: p.linea || "Sin línea", sublinea: sublinea || "-", unidades: 0, contactos: 0, efectivas: 0, valor: 0 };
@@ -113,7 +130,7 @@ export function porProducto(leads) {
 export function porObjecion(leads) {
   const m = new Map();
   leads.filter((x) => !x.anulado).forEach((x) => {
-    new Set([...(x.objeciones || []), ...(x.resultado === "No efectiva" && x.motivo ? [x.motivo] : [])]).forEach((o) => {
+    new Set([...(x.objeciones || []), ...(x.resultado === "No efectiva" && x.motivo && x.motivo !== MOTIVO_ABANDONO ? [x.motivo] : [])]).forEach((o) => {
       const g = m.get(plano(o)) || { objecion: o, veces: 0, efectivas: 0, noEfectivas: 0 };
       g.veces++; if (x.resultado === "Efectiva") g.efectivas++; if (x.resultado === "No efectiva") g.noEfectivas++;
       m.set(plano(o), g);
@@ -135,7 +152,7 @@ export function minutosSugeridos(masters, linea, sublinea) {
 // Los productos cotizados pasan a la orden con su tarifa. No son códigos del maestro: entran como productos escritos a mano.
 export function productosParaOrden(lead, masters) {
   const usados = new Set();
-  return (lead.productos || []).filter((p) => p.linea || p.detalle).map((p) => {
+  return muebles(lead.productos).filter((p) => p.linea || p.detalle).map((p) => {
     const otra = p.linea === OTRA_LINEA;
     // En «OTRO» el detalle es el producto; en los demás es un dato adicional (color, referencia).
     const base = nombreDe(p);

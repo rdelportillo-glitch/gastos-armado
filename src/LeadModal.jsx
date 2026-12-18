@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
-import { llenar } from "./lib/guiones";
+import { llenar, PASOS_SIN_RESPUESTA } from "./lib/guiones";
+import { urlCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { telefonoWsp } from "./lib/whatsapp";
+import * as TV from "./lib/tv/tvData";
+import { precioDe } from "./lib/tv/particulares";
+import { locate } from "./lib/asignacion/engine.js";
+import TvLista from "./TvLista";
+import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 
 /* ============================================================================
    CONVERSACIÓN GUIADA (Comercial → Leads): saludo → ubicación → cotización → objeciones → cierre y programación → cobro.
@@ -12,7 +18,7 @@ import { telefonoWsp } from "./lib/whatsapp";
    WhatsApp se abre con el texto escrito; quien atiende lo envía.
 ============================================================================ */
 
-const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
+const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["sinrespuesta", "Sin respuesta"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 const vacio = () => ({ linea: "", sublinea: "", cantidad: 1, detalle: "" });
 const primero = (s) => String(s || "").trim().split(/\s+/)[0] || "";
@@ -20,12 +26,12 @@ const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "");
 const grid = { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 };
 
 // Mensaje sugerido: editable antes de copiarlo o abrirlo en WhatsApp.
-function Guion({ titulo, texto, telefono, clave }) {
+function Guion({ titulo, texto, telefono, clave, onUsar }) {
   const [propio, setPropio] = useState(null); // lo ajustado a mano para este cliente
   const [copiado, setCopiado] = useState(false);
   const valor = propio && propio.de === texto ? propio.texto : texto;
   const numero = telefonoWsp(telefono);
-  const copiar = async () => { try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
+  const copiar = async () => { if (onUsar) onUsar(); try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
   return (
     <div className="amg-guion" data-guion={clave} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--panel-2)", marginTop: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
@@ -33,7 +39,7 @@ function Guion({ titulo, texto, telefono, clave }) {
         <span style={{ display: "flex", gap: 6 }}>
           <button type="button" className="amg-btn ghost amg-guion-copiar" style={{ fontSize: 12, padding: "2px 8px" }} onClick={copiar}>{copiado ? <Check size={12} /> : <Copy size={12} />} {copiado ? "Copiado" : "Copiar"}</button>
           {numero
-            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer"><MessageCircle size={12} /> Abrir en WhatsApp</a>
+            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer" onClick={onUsar}><MessageCircle size={12} /> Abrir en WhatsApp</a>
             : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono para abrir WhatsApp</span>}
         </span>
       </div>
@@ -42,18 +48,22 @@ function Guion({ titulo, texto, telefono, clave }) {
   );
 }
 
-export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarifas, geo, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
+export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso, tarifas, geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
   const [paso, setPaso] = useState(pasoInicial || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
   const [f, setF] = useState(() => ({
     fecha: lead?.fecha || G.hoyLocal(), canal: lead?.canal || "WhatsApp", nombre: lead?.nombre || "", telefono: lead?.telefono || "",
     departamento: lead?.departamento || "", ciudad: lead?.ciudad || "", barrio: lead?.barrio || "", direccion: lead?.direccion || "",
     resultado: lead?.resultado || "En seguimiento", motivo: lead?.motivo || "", nota: "",
   }));
-  const [productos, setProductos] = useState(() => (lead?.productos?.length ? lead.productos.map((p) => ({ ...p })) : [vacio()]));
+  const [productos, setProductos] = useState(() => { const m = G.muebles(lead?.productos); return m.length ? m.map((p) => ({ ...p })) : [vacio()]; });
+  // Instalación de TV y soporte dentro de la misma cotización. valorEd: el valor ya cotizado o ajustado a mano (null = el de la tarifa).
+  const tvGuardada = G.itemTv(lead?.productos);
+  const [tvCot, setTvCot] = useState(() => ({ quiere: tvGuardada?.tv.quiere || "", tvs: tvGuardada?.tv.tvs?.length ? tvGuardada.tv.tvs : TV.tvsDeOferta(null), valorEd: tvGuardada?.tv.quiere === "si" ? String(tvGuardada.valor ?? "") : null }));
   const [objeciones, setObjeciones] = useState(() => [...(lead?.objeciones || [])]);
   const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
   const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
-  const [error, setError] = useState("");
+  const [enviados, setEnviados] = useState({}); // recordatorios copiados o abiertos en WhatsApp en esta visita
+  const [error, setError] = useState(aviso || "");
   const [busy, setBusy] = useState(false);
 
   // Cada renglón cruza el tarifario igual que en Programación.
@@ -63,7 +73,24 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
     const e = eleccion(p);
     return { linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: e.valor, ...(e.manual && e.valor !== null ? { manual: true } : {}) };
   });
-  const total = G.valorDeProductos(completos);
+  // Tarifa de la instalación según las pulgadas y el estrato del barrio, igual que en Instalación de TV.
+  const lugar = geo ? G.ubicacionEnMaestro(geo, f) : null;
+  const zona = masters && lugar?.city ? locate(masters.M, masters.idx, lugar.department, lugar.city, lugar.neighborhood).zona || "" : "";
+  const est = useEstrato(zona, null, lugar?.department || f.departamento, tvCfg);
+  const cfgTv = TV.cfgEstrato(tvCfg, est.estrato);
+  const defsTv = TV.accionesDisponibles(tvCfg, null);
+  const precioTv = precioDe(tvCfg, null, { tvs: tvCot.tvs, estrato: est.estrato });
+  const valorTv = tvCot.valorEd ?? (precioTv.total ? String(precioTv.total) : "");
+  const tvProgramada = tvGuardada?.tv.servicio || "";
+  const conTv = G.llevaTv(completos, tvCfg.sublineas);
+  const detalleTv = tvCot.tvs.map((x) => [x.pulgadas ? `${x.pulgadas}"` : "", ...defsTv.filter((a) => (x.acciones || {})[a.key]).map((a) => a.nombre)].filter(Boolean).join(" + ")).filter(Boolean).join("; ");
+  const renglonTv = tvProgramada ? tvGuardada : !tvCot.quiere ? null : {
+    linea: G.TV_LINEA, sublinea: "", tamano: "", cantidad: 1, detalle: tvCot.quiere === "si" ? detalleTv : "",
+    valor: tvCot.quiere === "si" && Number(valorTv) > 0 ? Number(valorTv) : null,
+    tv: { quiere: tvCot.quiere, ...(tvCot.quiere === "si" ? { tvs: tvCot.tvs, estrato: est.estrato ?? null } : {}) },
+  };
+  const todos = renglonTv ? [...completos, renglonTv] : completos;
+  const total = G.valorDeProductos(todos);
   const ficha = { ...(lead || {}), resultado: f.resultado, valor_cotizado: total, pagos: cobro.pagos, valor_cobrar: cobro.valor_cobrar };
   const aCobrar = G.valorCobrar(ficha);
   const repetidos = G.mismoTelefono(leads, f.telefono, lead?.id);
@@ -72,7 +99,8 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
 
   const datosGuion = {
     nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
-    productos: completos.map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    productos: G.cotizados(todos).map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    web: guiones.web || "", catalogo: guiones.catalogo || urlCatalogo(tvCfg.catalogo),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
@@ -82,7 +110,14 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
   const activas = guiones.objeciones.filter((o) => o.activo !== false);
   const marcar = (titulo) => { setObjeciones((l) => (l.includes(titulo) ? l : [...l, titulo])); setAbierta(titulo); };
   const quitar = (titulo) => { setObjeciones((l) => l.filter((x) => x !== titulo)); setAbierta(""); };
-  const cambiarResultado = (r) => setF((x) => ({ ...x, resultado: r, motivo: r === "No efectiva" ? x.motivo || objeciones.slice(-1)[0] || "" : x.motivo }));
+  // «Abandono» es No efectiva con ese motivo.
+  const cambiarResultado = (r) => setF((x) => {
+    if (r === G.ABANDONO) return { ...x, resultado: "No efectiva", motivo: G.MOTIVO_ABANDONO };
+    const antes = x.motivo === G.MOTIVO_ABANDONO ? "" : x.motivo;
+    return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
+  });
+  const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
+  const abandono = G.estadoDe(f) === G.ABANDONO;
 
   const guardar = async (yProgramar) => {
     setError("");
@@ -92,13 +127,20 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
     if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
     const malo = completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
+    if (renglonTv && !tvProgramada && tvCot.quiere === "si") {
+      if (tvCot.tvs.some((x) => !(Number(x.pulgadas) > 0))) return falta("cotizacion", "Escribe las pulgadas del TV para cotizar la instalación.");
+      if (avisoEstrato(est)) return falta("cotizacion", avisoEstrato(est));
+      if (!(Number(valorTv) > 0)) return falta("cotizacion", "Falta el valor de la instalación de TV.");
+    }
+    if (yProgramar && conTv && !renglonTv) return falta("cotizacion", "Pregúntale si requiere la instalación del TV y el soporte, y marca Sí o No.");
     if (f.resultado === "No efectiva" && !f.motivo) return falta("cierre", "Elige el motivo por el que no quiso el servicio.");
-    const cambio = !lead || lead.resultado !== f.resultado || f.nota.trim();
-    const gestiones = [...(lead?.gestiones || []), ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: f.resultado, nota: f.nota.trim() }] : [])];
+    const cambio = !lead || G.estadoDe(lead) !== G.estadoDe(f) || f.nota.trim();
+    const recordatorios = PASOS_SIN_RESPUESTA.filter(([k]) => enviados[k]).map(([k, t]) => ({ fecha: enviados[k], usuario: session.name || "", resultado: G.estadoDe(f), nota: `${t} enviado`, paso: k }));
+    const gestiones = [...(lead?.gestiones || []), ...recordatorios, ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), nota: f.nota.trim() }] : [])];
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: completos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
@@ -188,7 +230,31 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
           <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, vacio()])}><Plus size={12} /> Otro producto</button>
           <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b></div>
         </div>
-        {completos.length > 0 && guion("cotizacion", "Enviar la cotización")}
+        {(conTv || renglonTv) ? (
+          <div className="amg-m-tv" style={{ borderTop: "1px solid var(--border)", marginTop: 12, paddingTop: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)" }}>Instalación del TV y soporte</div>
+            {tvProgramada ? <div style={{ fontSize: 12.5, marginTop: 6 }}>Ya está programada en Instalación de TV: <b>{tvProgramada}</b>. Los cambios se hacen en ese módulo.</div> : (<>
+              {guion("tv", "Ofrecer instalación de TV y soporte")}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10, fontSize: 12.5 }}>
+                ¿Requiere la instalación?
+                <button type="button" className={`amg-btn amg-tv-si ${tvCot.quiere === "si" ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 14px" }} onClick={() => setTvCot((x) => ({ ...x, quiere: "si" }))}>Sí</button>
+                <button type="button" className={`amg-btn amg-tv-no ${tvCot.quiere === "no" ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 14px" }} onClick={() => setTvCot((x) => ({ ...x, quiere: "no" }))}>No</button>
+              </div>
+              {tvCot.quiere === "si" && (<div style={{ marginTop: 10 }}>
+                <TarifaEstrato est={est} cfg={cfgTv} style={{ marginBottom: 8 }} />
+                <TvLista lista={tvCot.tvs} cfg={cfgTv} defs={defsTv} onChange={(tvs) => setTvCot((x) => ({ ...x, tvs, valorEd: null }))} />
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: 12.5 }}>
+                  Valor de la instalación <input type="number" min="0" className="amg-input amg-tv-valor" style={{ width: 130 }} value={valorTv} onChange={(e) => setTvCot((x) => ({ ...x, valorEd: e.target.value }))} />
+                  {tvCot.valorEd !== null && precioTv.total > 0 && Number(tvCot.valorEd) !== precioTv.total && <span style={{ color: "var(--accent)" }}>La tarifa es {G.cop(precioTv.total)} <button type="button" className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setTvCot((x) => ({ ...x, valorEd: null }))}>usar tarifa</button></span>}
+                </div>
+                {defsTv.some((a) => a.key === "soporte_tv" && !Number(a.valor)) && <div className="amg-tv-soporte0" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 4 }}>«Soporte de TV» no tiene precio en Instalación de TV → Configuración: si lo cobras aparte, ponlo allí o súmalo al valor.</div>}
+              </div>)}
+            </>)}
+          </div>
+        ) : (
+          <button type="button" className="amg-btn ghost amg-tv-ofrecer" style={{ fontSize: 12, padding: "2px 6px", marginTop: 6 }} onClick={() => setTvCot((x) => ({ ...x, quiere: "si" }))}><Plus size={12} /> Instalación de TV y soporte</button>
+        )}
+        {G.cotizados(todos).length > 0 && guion("cotizacion", "Enviar la cotización")}
       </>)}
 
       {paso === "objeciones" && (<>
@@ -200,13 +266,28 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarif
         {abierta && guiones.objeciones.filter((o) => o.titulo === abierta).map((o) => <Guion key={o.id} clave={`obj-${o.id}`} titulo={o.titulo} telefono={f.telefono} texto={llenar(o.texto, datosGuion)} />)}
       </>)}
 
+      {paso === "sinrespuesta" && (<>
+        <div style={{ fontSize: 12.5, color: "var(--text-dim)" }}>El cliente dejó de responder: envía los mensajes en orden. Si no contesta, despídelo y ciérralo como <b>Abandono</b>.</div>
+        {PASOS_SIN_RESPUESTA.map(([k, t, cuando]) => (
+          <div key={k} className="amg-sr" data-sr={k}>
+            <Guion clave={k} titulo={`${t} (${cuando.toLowerCase()})`} telefono={f.telefono} texto={llenar(guiones.pasos[k], datosGuion)} onUsar={() => setEnviados((x) => ({ ...x, [k]: new Date().toISOString() }))} />
+            {enviados[k] ? <div className="amg-sr-estado" style={{ fontSize: 11.5, color: "var(--green)", marginTop: 3 }}><Check size={11} /> Enviado. Queda registrado al pulsar Guardar.</div>
+              : enviadoAntes(k) ? <div className="amg-sr-estado" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 3 }}>Ya se envió el {ui.fmtDate(String(enviadoAntes(k).fecha).slice(0, 10))}{enviadoAntes(k).usuario ? ` · ${enviadoAntes(k).usuario}` : ""}.</div> : null}
+          </div>
+        ))}
+        {abandono
+          ? <div className="amg-sr-cerrado" style={{ fontSize: 12.5, marginTop: 10 }}>Queda como <b>Abandono</b>. Pulsa <b>Guardar</b>. Si vuelve a escribir, cambia el resultado en Cierre.</div>
+          : !lead?.orden_no && <button type="button" className="amg-btn amg-l-abandono" style={{ marginTop: 10 }} onClick={() => cambiarResultado(G.ABANDONO)}><Ban size={13} /> Cerrar como Abandono</button>}
+      </>)}
+
       {paso === "cierre" && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={f.resultado} onChange={(e) => cambiarResultado(e.target.value)}>{G.RESULTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
-          {f.resultado === "No efectiva" ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
+          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={G.estadoDe(f)} onChange={(e) => cambiarResultado(e.target.value)}>{G.ESTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
+          {f.resultado === "No efectiva" && !abandono ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué se habló, cuándo volver a escribir..." /></div>
         </div>
         {lead?.orden_no ? guion("programado", "Confirmar la programación")
+          : abandono ? guion("inactividad", "Despedida por inactividad")
           : f.resultado === "No efectiva" ? guion("despedida", "Despedida")
             : f.resultado === "Sin cobertura" ? guion("sinCobertura", "Sin cobertura")
               : (<>{guion("cierre", "Cierre")}{f.resultado === "En seguimiento" && lead && guion("seguimiento", "Seguimiento")}</>)}
@@ -256,6 +337,7 @@ function Cobro({ lead, session, ui, onCobro, children }) {
   return (
     <div className="amg-cobro">
       {error && <div className="amg-alert danger" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {error}</div>}
+      {Number(lead.cobrado_tv) > 0 && <div className="amg-c-tv" style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Incluye {G.cop(lead.cobrado_tv)} ya registrados en Instalación de TV ({G.itemTv(lead.productos)?.tv.servicio}). No los registres otra vez aquí.</div>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
         {dato("Valor a cobrar", G.cop(total), "amg-c-total")}{dato("Recibido", G.cop(pagado), "amg-c-pagado")}{dato("Saldo", G.cop(pendiente), "amg-c-saldo")}
         <span className="amg-c-estado"><ui.Badge text={estado} color={G.COLOR_COBRO[estado]} /></span>

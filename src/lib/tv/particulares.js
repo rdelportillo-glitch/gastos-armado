@@ -5,6 +5,7 @@ import { supabase } from "../supabaseClient";
 import * as P from "../programacion/progData";
 import { rowsToServiceRecords } from "../asignacion/data";
 import * as T from "./tvData";
+import { valorACobrar } from "./tvCobro";
 import { esParticular, unir } from "./tvText";
 
 export const EMPRESA = "PARTICULAR";
@@ -89,6 +90,33 @@ export async function crearParticular({ f, cfg, masters, session }) {
     throw new Error(error.message);
   }
   return { order, offer, filas };
+}
+
+// Guarda los servicios (con su auditoría) y, si se eligió técnico, los deja en Carga con él.
+export async function guardarServiciosParticular({ db, persist, addAudit, session, order, services, tecnicoId, apoyoId, fecha, accion, detalle }) {
+  let lista = services, extra = "";
+  if (tecnicoId) {
+    const tech = db.technicians.find((t) => t.id === tecnicoId);
+    const helper = apoyoId ? db.technicians.find((t) => t.id === apoyoId) : null;
+    const quien = (db.users || []).find((u) => u.id === session.id);
+    const r = P.asignarDirecto(lista, order, tech, helper, { fecha, usuario: (quien && quien.name) || session.name || session.id });
+    lista = r.services; extra = ` · asignada a ${tech.name}${helper ? ` con apoyo ${helper.name}` : ""}`;
+  }
+  const ok = await persist(addAudit({ ...db, services: lista }, { userId: session.id, action: accion, record: order.service_number, oldValue: "-", newValue: `${detalle}${extra}` }));
+  if (!ok) throw new Error("La instalación quedó registrada pero no se pudo enviar a Asignación. Usa \"Enviar a Asignación\" en la lista.");
+  return extra;
+}
+
+// Instalación nueva completa: orden + oferta + servicio en Asignación. La usan Instalación de TV y Comercial → Leads.
+export async function programarParticular({ f, cfg, masters, session, db, persist, addAudit, uid, fmtDate }) {
+  const { order, offer, filas } = await crearParticular({ f, cfg, masters, session });
+  let aviso = "", extra = "";
+  try {
+    const services = P.sincronizarServicios(db.services, order, filas, session, uid).services;
+    extra = await guardarServiciosParticular({ db, persist, addAudit, session, order, services, tecnicoId: f.tecnicoId || "", apoyoId: f.apoyoId, fecha: f.fecha, accion: "Instalación de TV particular programada",
+      detalle: `${order.customer_name} · ${fmtDate(f.fecha)} · ${T.fmtCOP(valorACobrar(offer))}` });
+  } catch (e) { aviso = ` ${e.message}`; }
+  return { order, offer, extra, aviso };
 }
 
 const fechaCorta = (iso) => String(iso || "").split("-").reverse().join("/");
