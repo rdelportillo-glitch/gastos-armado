@@ -7,19 +7,27 @@ const CLAVE = "tarifas_particulares";
 export const plano = (s) => String(s || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/\s+/g, " ").trim().toUpperCase();
 const limpio = (s) => String(s || "").replace(/\s+/g, " ").trim();
 export const sinValor = (v) => v === "" || v === null || v === undefined || !Number.isFinite(Number(v));
-export const clave = (f) => `${plano(f.linea)}|${plano(f.sublinea)}|${plano(f.tamano)}`;
+// Tamaños de la lista. Vacío es «Único»; un tamaño escrito antes de la lista se conserva tal cual hasta que se cambie.
+export const TAMANOS = ["Único", "Pequeño", "Mediano", "Grande"];
+export const tamanoNormal = (s) => (!limpio(s) ? TAMANOS[0] : TAMANOS.find((x) => plano(x) === plano(s)) || limpio(s));
+export const esUnico = (s) => tamanoNormal(s) === TAMANOS[0];
+const puesto = (s) => { const i = TAMANOS.indexOf(tamanoNormal(s)); return i < 0 ? TAMANOS.length : i; };
+const porTamano = (a, b) => puesto(a) - puesto(b) || a.localeCompare(b, "es", { numeric: true });
+export const clave = (f) => `${plano(f.linea)}|${plano(f.sublinea)}|${plano(tamanoNormal(f.tamano))}`;
+// El siguiente tamaño que le falta a una sublínea (para «+ Tamaño»), o undefined si ya tiene los cuatro.
+export const tamanoLibre = (filas, linea, sublinea) => { const usados = new Set(filas.filter((f) => plano(f.linea) === plano(linea) && plano(f.sublinea) === plano(sublinea)).map((f) => tamanoNormal(f.tamano))); return [...TAMANOS.slice(1), TAMANOS[0]].find((x) => !usados.has(x)); };
 let consecutivo = 0;
-export const nuevaFila = (linea, sublinea, tamano = "", valor = "") => ({ id: `t${Date.now().toString(36)}${(consecutivo++).toString(36)}`, linea: limpio(linea), sublinea: limpio(sublinea), tamano: limpio(tamano), valor });
-export const ordenar = (filas) => [...filas].sort((a, b) => a.linea.localeCompare(b.linea, "es") || a.sublinea.localeCompare(b.sublinea, "es") || a.tamano.localeCompare(b.tamano, "es", { numeric: true }));
+export const nuevaFila = (linea, sublinea, tamano = "", valor = "") => ({ id: `t${Date.now().toString(36)}${(consecutivo++).toString(36)}`, linea: limpio(linea), sublinea: limpio(sublinea), tamano: tamanoNormal(tamano), valor });
+export const ordenar = (filas) => [...filas].sort((a, b) => a.linea.localeCompare(b.linea, "es") || a.sublinea.localeCompare(b.sublinea, "es") || porTamano(a.tamano || "", b.tamano || ""));
 
 export async function cargarTarifas() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const filas = data && data.value && data.value.filas;
-  return { guardado: !!filas, filas: ordenar((filas || []).map((f) => ({ ...f, tamano: f.tamano || "", valor: f.valor ?? "" }))) };
+  return { guardado: !!filas, filas: ordenar((filas || []).map((f) => ({ ...f, tamano: tamanoNormal(f.tamano), valor: f.valor ?? "" }))) };
 }
 export async function guardarTarifas(filas, userId) {
-  const value = { filas: ordenar(filas).map((f) => ({ id: f.id, linea: limpio(f.linea), sublinea: limpio(f.sublinea), tamano: limpio(f.tamano), valor: sinValor(f.valor) ? null : Number(f.valor) })).filter((f) => f.linea && f.sublinea) };
+  const value = { filas: ordenar(filas).map((f) => ({ id: f.id, linea: limpio(f.linea), sublinea: limpio(f.sublinea), tamano: tamanoNormal(f.tamano), valor: sinValor(f.valor) ? null : Number(f.valor) })).filter((f) => f.linea && f.sublinea) };
   const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
 }
@@ -48,7 +56,7 @@ const unicos = (lista) => { const m = new Map(); lista.forEach((x) => { if (!m.h
 export const lineasDe = (filas) => unicos(filas.map((f) => f.linea));
 export const sublineasDe = (filas, linea) => unicos(filas.filter((f) => plano(f.linea) === plano(linea)).map((f) => f.sublinea));
 const delPar = (filas, linea, sublinea) => filas.filter((f) => plano(f.linea) === plano(linea) && plano(f.sublinea) === plano(sublinea));
-export const tamanosDe = (filas, linea, sublinea) => unicos(delPar(filas, linea, sublinea).map((f) => f.tamano));
+export const tamanosDe = (filas, linea, sublinea) => [...new Set(delPar(filas, linea, sublinea).map((f) => tamanoNormal(f.tamano)))].sort(porTamano);
 
 // Lo elegido para un producto: lo guardado en la orden o, si no, la línea y sublínea del producto cuando están en el tarifario.
 export function eleccionDe(filas, p) {
@@ -60,8 +68,8 @@ export function eleccionDe(filas, p) {
   }
   const tamanos = e.sublinea ? tamanosDe(filas, e.linea, e.sublinea) : [];
   // Con un solo tamaño (o ninguno) no hay nada que preguntar.
-  const tamano = e.tamano !== undefined ? e.tamano : tamanos.length === 1 ? tamanos[0] : undefined;
-  const fila = tamano === undefined ? null : delPar(filas, e.linea, e.sublinea).find((f) => plano(f.tamano) === plano(tamano)) || null;
+  const tamano = e.tamano !== undefined ? (tamanos.length ? tamanoNormal(e.tamano) : e.tamano) : tamanos.length === 1 ? tamanos[0] : undefined;
+  const fila = tamano === undefined ? null : delPar(filas, e.linea, e.sublinea).find((f) => plano(tamanoNormal(f.tamano)) === plano(tamanoNormal(tamano))) || null;
   const deTarifa = fila && !sinValor(fila.valor) ? Number(fila.valor) : null;
   // El valor guardado en la orden manda sobre el del tarifario; manual = escrito porque no había tarifa.
   const guardado = !sinValor(e.valor) ? Number(e.valor) : null;
