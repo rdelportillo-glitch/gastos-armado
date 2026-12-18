@@ -113,13 +113,17 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const marcar = (titulo) => { setObjeciones((l) => (l.includes(titulo) ? l : [...l, titulo])); setAbierta(titulo); };
   const quitar = (titulo) => { setObjeciones((l) => l.filter((x) => x !== titulo)); setAbierta(""); };
   // «Abandono» es No efectiva con ese motivo.
+  // «Vacante» es No prestamos el servicio con su motivo.
   const cambiarResultado = (r) => setF((x) => {
     if (r === G.ABANDONO) return { ...x, resultado: "No efectiva", motivo: G.MOTIVO_ABANDONO };
-    const antes = x.motivo === G.MOTIVO_ABANDONO ? "" : x.motivo;
+    if (r === G.VACANTE) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_VACANTE };
+    const antes = x.motivo === G.MOTIVO_ABANDONO || x.motivo === G.MOTIVO_VACANTE ? "" : x.motivo;
     return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
   });
   const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
   const abandono = G.estadoDe(f) === G.ABANDONO;
+  const vacante = G.estadoDe(f) === G.VACANTE; // pregunta por trabajo: sin ubicación, cotización ni cobro
+  const puedeSerVacante = !lead?.orden_no && !cobro.pagos.length;
 
   const guardar = async (yProgramar) => {
     setError("");
@@ -129,9 +133,9 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
     if (conArroba && !usuarioWsp(f.telefono)) return falta("saludo", "Revisa el usuario de WhatsApp: @ seguido de letras, números, punto o guion bajo, sin espacios.");
     if (!conArroba && G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente. Si solo tienes su usuario de WhatsApp, escríbelo con @ al inicio.");
     if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
-    const malo = completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
+    const malo = !vacante && completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
-    if (renglonTv && !tvProgramada && tvCot.quiere === "si") {
+    if (!vacante && renglonTv && !tvProgramada && tvCot.quiere === "si") {
       if (tvCot.tvs.some((x) => !(Number(x.pulgadas) > 0))) return falta("cotizacion", "Escribe las pulgadas del TV para cotizar la instalación.");
       if (avisoEstrato(est)) return falta("cotizacion", avisoEstrato(est));
       if (!(Number(valorTv) > 0)) return falta("cotizacion", "Falta el valor de la instalación de TV.");
@@ -144,7 +148,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || vacante ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
@@ -156,18 +160,25 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   return (
     <ui.Modal title={lead ? `Conversación ${G.numeroDe(lead)}` : "Nueva conversación"} onClose={onClose} width={900}
       footer={<>
-        <button className="amg-btn amg-l-anterior" style={{ marginRight: "auto" }} disabled={indice === 0} onClick={() => setPaso(PASOS[indice - 1][0])}><ChevronLeft size={14} /> Anterior</button>
-        <button className="amg-btn amg-l-siguiente" disabled={indice === PASOS.length - 1} onClick={() => setPaso(PASOS[indice + 1][0])}>Siguiente <ChevronRight size={14} /></button>
+        {!vacante && <><button className="amg-btn amg-l-anterior" style={{ marginRight: "auto" }} disabled={indice === 0} onClick={() => setPaso(PASOS[indice - 1][0])}><ChevronLeft size={14} /> Anterior</button>
+        <button className="amg-btn amg-l-siguiente" disabled={indice === PASOS.length - 1} onClick={() => setPaso(PASOS[indice + 1][0])}>Siguiente <ChevronRight size={14} /></button></>}
         <button className="amg-btn" onClick={onClose}>Cerrar</button>
         {puedeProgramar && <button className="amg-btn amg-l-guardar-programar" disabled={busy || !geo} onClick={() => guardar(true)}><CalendarPlus size={14} /> Guardar y programar</button>}
         <button className="amg-btn primary amg-l-guardar" disabled={busy} onClick={() => guardar(false)}>{busy ? "Guardando..." : "Guardar"}</button></>}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+      {puedeSerVacante && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12, alignItems: "center", fontSize: 12.5 }}>
+          <span style={{ color: "var(--text-dim)", marginRight: 4 }}>¿Por qué escribe?</span>
+          <button type="button" className={`amg-btn amg-l-motivo-servicio ${vacante ? "" : "primary"}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { if (vacante) { setError(""); cambiarResultado("En seguimiento"); setPaso("saludo"); } }}>Quiere un servicio</button>
+          <button type="button" className={`amg-btn amg-l-motivo-vacante ${vacante ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.VACANTE); setPaso("saludo"); }}>Pregunta por vacantes</button>
+        </div>
+      )}
+      <div style={{ display: vacante ? "none" : "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
         {PASOS.map(([k, t], i) => <button type="button" key={k} data-paso={k} className={`amg-btn amg-paso ${paso === k ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => setPaso(k)}>{i + 1}. {t}</button>)}
       </div>
       {lead?.orden_no && <div className="amg-alert" style={{ marginBottom: 10, ...okBox }}><Check size={14} /> Servicio programado: {lead.orden_no}{orden ? ` para el ${ui.fmtDate(orden.scheduled_date)}` : ""}{estadoServicio ? ` · ${estadoServicio}` : ""}.</div>}
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
 
-      {paso === "saludo" && (<>
+      {(vacante || paso === "saludo") && (<>
         <div style={grid}>
           <div>{lbl("Fecha", true)}<input type="date" className="amg-input amg-m-fecha" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></div>
           <div>{lbl("Canal", true)}<select className="amg-select amg-m-canal" value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value })}>{G.CANALES.map((c) => <option key={c}>{c}</option>)}</select></div>
@@ -177,7 +188,11 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         </div>
         {repetidos.length > 0 && <div className="amg-m-repetido" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>Este {usuarioWsp(f.telefono) ? "usuario" : "teléfono"} ya tiene {repetidos.length} registro(s): {repetidos.slice(0, 4).map((l) => `${G.numeroDe(l)} (${ui.fmtDate(l.fecha)}, ${l.resultado})`).join(" · ")}</div>}
         {!nombreAsesor(session.name) && <div className="amg-m-sinnombre" style={{ fontSize: 12, color: "var(--accent)", marginTop: 8 }}>Tu usuario no tiene nombre y apellido registrados. El administrador los pone en Usuarios → Editar → Nombre completo; después recarga la página.</div>}
-        {guion("saludo", "Saludo")}
+        {vacante ? (<>
+          {guion("vacantes", "Trabaja con nosotros")}
+          <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Cargo que busca, ciudad..." /></div>
+          <div className="amg-m-vacante" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>Vacante</b>: no cuenta en las cifras de ventas.</div>
+        </>) : guion("saludo", "Saludo")}
         {(lead?.gestiones || []).length > 0 && (
           <div className="amg-m-historial" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 10, maxHeight: 130, overflow: "auto" }}>
             <b>Historial</b>
@@ -186,7 +201,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         )}
       </>)}
 
-      {paso === "ubicacion" && (<>
+      {!vacante && paso === "ubicacion" && (<>
         <div style={grid}>
           <div>{lbl("Departamento")}<select className="amg-select amg-m-depto" value={f.departamento} onChange={(e) => setF({ ...f, departamento: e.target.value, ciudad: "", barrio: "" })}><option value="">Seleccionar...</option>{DEPARTAMENTOS_CO.map((d) => <option key={d}>{d}</option>)}</select></div>
           <div>{lbl("Ciudad o municipio", f.resultado === "Sin cobertura")}<input className="amg-input amg-m-ciudad" list="amg-lead-ciudades" value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })} />
@@ -204,7 +219,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         </>)}
       </>)}
 
-      {paso === "cotizacion" && (<>
+      {!vacante && paso === "cotizacion" && (<>
         {guion("productos", "Preguntar qué necesita")}
         <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)", margin: "12px 0 6px" }}>Productos que pide</div>
         {productos.map((p, i) => {
@@ -263,7 +278,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         {G.cotizados(todos).length > 0 && guion("cotizacion", "Enviar la cotización")}
       </>)}
 
-      {paso === "objeciones" && (<>
+      {!vacante && paso === "objeciones" && (<>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 8 }}>¿Qué objetó? Marca lo que dijo: sale la respuesta sugerida y queda anotado.</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {activas.map((o) => <button type="button" key={o.id} className={`amg-btn amg-objecion ${objeciones.includes(o.titulo) ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => marcar(o.titulo)}>{o.titulo}</button>)}
@@ -272,7 +287,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         {abierta && guiones.objeciones.filter((o) => o.titulo === abierta).map((o) => <Guion key={o.id} clave={`obj-${o.id}`} titulo={o.titulo} telefono={f.telefono} texto={llenar(o.texto, datosGuion)} />)}
       </>)}
 
-      {paso === "sinrespuesta" && (<>
+      {!vacante && paso === "sinrespuesta" && (<>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)" }}>El cliente dejó de responder: envía los mensajes en orden. Si no contesta, despídelo y ciérralo como <b>Abandono</b>.</div>
         {PASOS_SIN_RESPUESTA.map(([k, t, cuando]) => (
           <div key={k} className="amg-sr" data-sr={k}>
@@ -286,7 +301,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
           : !lead?.orden_no && <button type="button" className="amg-btn amg-l-abandono" style={{ marginTop: 10 }} onClick={() => cambiarResultado(G.ABANDONO)}><Ban size={13} /> Cerrar como Abandono</button>}
       </>)}
 
-      {paso === "cierre" && (<>
+      {!vacante && paso === "cierre" && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={G.estadoDe(f)} onChange={(e) => cambiarResultado(e.target.value)}>{G.ESTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
           {f.resultado === "No efectiva" && !abandono ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
@@ -300,7 +315,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         {puedeProgramar && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Cuando acepte, pulsa <b>Guardar y programar</b>: se abre el servicio particular con estos datos.</div>}
       </>)}
 
-      {paso === "cobro" && (
+      {!vacante && paso === "cobro" && (
         lead && G.seCobra({ ...ficha, resultado: lead.resultado })
           ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 && guion("cobro", "Cobro")}</Cobro>
           : <div className="amg-m-sincobro" style={{ fontSize: 12.5, color: "var(--text-faint)" }}>El cobro se habilita cuando la conversación queda guardada como <b>Efectiva</b> o con el servicio programado.</div>

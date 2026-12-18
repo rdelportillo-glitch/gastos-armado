@@ -174,10 +174,10 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       [11, 11, 11, 24, 13, 16, 18, 16, 40, 14, 20, 24, 11, 18, 14, 12, 12, 11, 30, 50]);
     add("Pagos", [["Registro", "Orden", "Cliente", "Fecha del pago", "Valor", "Forma", "Recibe", "Entregado a Biver", "Referencia", "Anulado"],
       ...visibles.flatMap((l) => (l.pagos || []).map((p) => [G.numeroDe(l), l.orden_no || "", l.nombre || l.telefono, p.fecha, Number(p.valor) || 0, p.forma, p.recibio, p.recibio === "Técnico" ? (p.entregado ? "SI" : "NO") : "", p.referencia || "", p.anulado ? p.anulado_motivo : ""]))], [11, 11, 26, 13, 12, 18, 10, 16, 20, 24]);
-    add("Objeciones", [["Objeción", "Veces", "Terminaron efectivas", "No efectivas"], ...G.porObjecion(visibles).map((x) => [x.objecion, x.veces, x.efectivas, x.noEfectivas])], [30, 8, 20, 13]);
-    add("Dónde escriben", [["Ciudad", "Contactos", "Efectivas", "Sin cobertura", "Valor efectivo"], ...G.agrupar(visibles, (l) => [l.ciudad, l.departamento].filter(Boolean).join(", ")).map((x) => [x.nombre, x.total, x.efectivas, x.sinCobertura, x.valor])], [32, 11, 11, 14, 16]);
-    add("Qué piden", [["Línea", "Sublínea", "Unidades", "Contactos", "Efectivas", "Valor efectivo"], ...G.porProducto(visibles).map((x) => [x.linea, x.sublinea, x.unidades, x.contactos, x.efectivas, x.valor])], [22, 28, 11, 11, 11, 16]);
-    add("Por canal", [["Canal", "Contactos", "Efectivas", "Sin cobertura", "Valor efectivo"], ...G.agrupar(visibles, (l) => l.canal).map((x) => [x.nombre, x.total, x.efectivas, x.sinCobertura, x.valor])], [18, 11, 11, 14, 16]);
+    add("Objeciones", [["Objeción", "Veces", "Terminaron efectivas", "No efectivas"], ...G.porObjecion(G.comerciales(visibles)).map((x) => [x.objecion, x.veces, x.efectivas, x.noEfectivas])], [30, 8, 20, 13]);
+    add("Dónde escriben", [["Ciudad", "Contactos", "Efectivas", "Sin cobertura", "Valor efectivo"], ...G.agrupar(G.comerciales(visibles), (l) => [l.ciudad, l.departamento].filter(Boolean).join(", ")).map((x) => [x.nombre, x.total, x.efectivas, x.sinCobertura, x.valor])], [32, 11, 11, 14, 16]);
+    add("Qué piden", [["Línea", "Sublínea", "Unidades", "Contactos", "Efectivas", "Valor efectivo"], ...G.porProducto(G.comerciales(visibles)).map((x) => [x.linea, x.sublinea, x.unidades, x.contactos, x.efectivas, x.valor])], [22, 28, 11, 11, 11, 16]);
+    add("Por canal", [["Canal", "Contactos", "Efectivas", "Sin cobertura", "Valor efectivo"], ...G.agrupar(G.comerciales(visibles), (l) => l.canal).map((x) => [x.nombre, x.total, x.efectivas, x.sinCobertura, x.valor])], [18, 11, 11, 14, 16]);
     XL.writeFile(libro, `leads_${f.desde || "inicio"}_${f.hasta || "hoy"}.xlsx`);
   };
 
@@ -191,7 +191,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       </table>
     </div>
   );
-  const productosPedidos = G.porProducto(visibles);
+  const productosPedidos = G.porProducto(G.comerciales(visibles));
   const motivos = G.agrupar(visibles.filter((l) => l.resultado === "No efectiva"), (l) => l.motivo);
 
   return (
@@ -214,7 +214,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 12 }}>
-        <ui.StatCard label="Contactos" value={ind.total} sub={`${ind.seguimiento} en seguimiento`} />
+        <ui.StatCard label="Contactos" value={ind.total} sub={`${ind.seguimiento} en seguimiento${ind.vacantes ? ` · ${ind.vacantes} por vacantes, aparte` : ""}`} />
         <ui.StatCard label="Cotizaciones efectivas" value={ind.efectivas} sub={`${pct(ind.efectividad)} de efectividad`} />
         <ui.StatCard label="Abandonos" value={ind.abandonos} sub="Dejaron de responder" />
         <ui.StatCard label="Sin cobertura" value={ind.sinCobertura} sub={ind.noPrestamos ? `${ind.noPrestamos} piden algo que no prestamos` : "No se pudieron atender"} />
@@ -245,7 +245,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
                   <td><ui.HoverText text={resumenProductos(l.productos) || "-"} maxChars={36} /></td>
                   <td className="amg-mono" style={{ textAlign: "right" }}>{Number(l.valor_cotizado) ? cop(l.valor_cotizado) : "-"}</td>
                   <td>{l.anulado ? <ui.Badge text="Anulado" color="gray" /> : <ui.Badge text={G.estadoDe(l)} color={G.COLOR_RESULTADO[G.estadoDe(l)]} />}
-                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : G.estadoDe(l) === G.VACANTE ? "Preguntó por trabajo" : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
                   <td>{G.estadoCobro(l) ? (<><ui.Badge text={G.estadoCobro(l)} color={G.COLOR_COBRO[G.estadoCobro(l)]} />{G.saldo(l) > 0 && <div className="amg-mono" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Saldo {cop(G.saldo(l))}</div>}</>) : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {enlaceChat(l.telefono) && <a className="amg-btn ghost amg-l-wsp" style={{ padding: 4 }} title="Abrir el chat de WhatsApp" href={enlaceChat(l.telefono)} target="_blank" rel="noreferrer"><MessageCircle size={14} /></a>}
@@ -265,8 +265,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       {tab === "indicadores" && (
         <div style={{ display: "grid", gap: 12 }}>
           {tablaGrupos("Por resultado", G.agrupar(visibles, G.estadoDe), "Resultado", "amg-g-resultado")}
-          {tablaGrupos("Dónde nos escriben", G.agrupar(visibles, (l) => [l.ciudad, l.departamento].filter(Boolean).join(", ")), "Ciudad", "amg-g-ciudad")}
-          {tablaGrupos("Por canal", G.agrupar(visibles, (l) => l.canal), "Canal", "amg-g-canal")}
+          {tablaGrupos("Dónde nos escriben", G.agrupar(G.comerciales(visibles), (l) => [l.ciudad, l.departamento].filter(Boolean).join(", ")), "Ciudad", "amg-g-ciudad")}
+          {tablaGrupos("Por canal", G.agrupar(G.comerciales(visibles), (l) => l.canal), "Canal", "amg-g-canal")}
           <div className="amg-card amg-g-producto" style={{ overflowX: "auto" }}>
             <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Qué productos piden</div>
             <table className="amg-table compact">
@@ -280,8 +280,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
             <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Objeciones que aparecen</div>
             <table className="amg-table compact">
               <thead><tr><th>Objeción</th><th style={{ textAlign: "right" }}>Veces</th><th style={{ textAlign: "right" }}>Terminaron efectivas</th><th style={{ textAlign: "right" }}>No efectivas</th></tr></thead>
-              <tbody>{G.porObjecion(visibles).map((x) => <tr key={x.objecion}><td>{x.objecion}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.veces}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.efectivas}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.noEfectivas}</td></tr>)}
-                {!G.porObjecion(visibles).length && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>Sin datos.</td></tr>}</tbody>
+              <tbody>{G.porObjecion(G.comerciales(visibles)).map((x) => <tr key={x.objecion}><td>{x.objecion}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.veces}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.efectivas}</td><td className="amg-mono" style={{ textAlign: "right" }}>{x.noEfectivas}</td></tr>)}
+                {!G.porObjecion(G.comerciales(visibles)).length && <tr><td colSpan={4} style={{ textAlign: "center", color: "var(--text-faint)", padding: 14 }}>Sin datos.</td></tr>}</tbody>
             </table>
           </div>
         </div>
