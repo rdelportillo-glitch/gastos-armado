@@ -5,7 +5,7 @@ import * as G from "./lib/leads";
 import { llenar, nombreAsesor, PASOS_SIN_RESPUESTA } from "./lib/guiones";
 import { enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
-import { telefonoWsp } from "./lib/whatsapp";
+import { enlaceChat, usuarioWsp } from "./lib/whatsapp";
 import * as TV from "./lib/tv/tvData";
 import { precioDe } from "./lib/tv/particulares";
 import { locate } from "./lib/asignacion/engine.js";
@@ -30,7 +30,8 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
   const [propio, setPropio] = useState(null); // lo ajustado a mano para este cliente
   const [copiado, setCopiado] = useState(false);
   const valor = propio && propio.de === texto ? propio.texto : texto;
-  const numero = telefonoWsp(telefono);
+  const usuario = usuarioWsp(telefono);
+  const enlace = enlaceChat(telefono, valor);
   const copiar = async () => { if (onUsar) onUsar(); try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
   return (
     <div className="amg-guion" data-guion={clave} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--panel-2)", marginTop: 10 }}>
@@ -38,12 +39,13 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
         <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-dim)" }}>Mensaje sugerido · {titulo}</span>
         <span style={{ display: "flex", gap: 6 }}>
           <button type="button" className="amg-btn ghost amg-guion-copiar" style={{ fontSize: 12, padding: "2px 8px" }} onClick={copiar}>{copiado ? <Check size={12} /> : <Copy size={12} />} {copiado ? "Copiado" : "Copiar"}</button>
-          {numero
-            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer" onClick={onUsar}><MessageCircle size={12} /> Abrir en WhatsApp</a>
-            : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono para abrir WhatsApp</span>}
+          {enlace
+            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={enlace} target="_blank" rel="noreferrer" onClick={usuario ? copiar : onUsar}><MessageCircle size={12} /> Abrir en WhatsApp</a>
+            : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono o @usuario para abrir WhatsApp</span>}
         </span>
       </div>
       <textarea className="amg-textarea amg-guion-texto" rows={Math.min(7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
+      {usuario && <div className="amg-guion-usuario" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Si el enlace no abre el chat, busca @{usuario} en WhatsApp y pega el mensaje: al abrir queda copiado.</div>}
     </div>
   );
 }
@@ -123,7 +125,9 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
     setError("");
     const falta = (p, texto) => { setPaso(p); setError(texto); };
     if (!f.fecha) return falta("saludo", "Falta la fecha.");
-    if (G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente.");
+    const conArroba = f.telefono.includes("@");
+    if (conArroba && !usuarioWsp(f.telefono)) return falta("saludo", "Revisa el usuario de WhatsApp: @ seguido de letras, números, punto o guion bajo, sin espacios.");
+    if (!conArroba && G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente. Si solo tienes su usuario de WhatsApp, escríbelo con @ al inicio.");
     if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
     const malo = completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
@@ -167,10 +171,11 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         <div style={grid}>
           <div>{lbl("Fecha", true)}<input type="date" className="amg-input amg-m-fecha" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></div>
           <div>{lbl("Canal", true)}<select className="amg-select amg-m-canal" value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value })}>{G.CANALES.map((c) => <option key={c}>{c}</option>)}</select></div>
-          <div>{lbl("Teléfono", true)}<input className="amg-input amg-mono amg-m-telefono" value={f.telefono} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></div>
+          <div>{lbl("Teléfono o usuario WhatsApp", true)}<input className="amg-input amg-mono amg-m-telefono" placeholder="3001234567 o @usuario" value={f.telefono} onChange={(e) => { setError(""); setF({ ...f, telefono: e.target.value }); }} />
+            {usuarioWsp(f.telefono) && <div className="amg-m-usuario" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Para programar la visita se pide además un celular.</div>}</div>
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nombre del cliente")}<input className="amg-input amg-m-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></div>
         </div>
-        {repetidos.length > 0 && <div className="amg-m-repetido" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>Este teléfono ya tiene {repetidos.length} registro(s): {repetidos.slice(0, 4).map((l) => `${G.numeroDe(l)} (${ui.fmtDate(l.fecha)}, ${l.resultado})`).join(" · ")}</div>}
+        {repetidos.length > 0 && <div className="amg-m-repetido" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>Este {usuarioWsp(f.telefono) ? "usuario" : "teléfono"} ya tiene {repetidos.length} registro(s): {repetidos.slice(0, 4).map((l) => `${G.numeroDe(l)} (${ui.fmtDate(l.fecha)}, ${l.resultado})`).join(" · ")}</div>}
         {!nombreAsesor(session.name) && <div className="amg-m-sinnombre" style={{ fontSize: 12, color: "var(--accent)", marginTop: 8 }}>Tu usuario no tiene nombre y apellido registrados. El administrador los pone en Usuarios → Editar → Nombre completo; después recarga la página.</div>}
         {guion("saludo", "Saludo")}
         {(lead?.gestiones || []).length > 0 && (
