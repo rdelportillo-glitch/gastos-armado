@@ -1,9 +1,11 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, Fragment } from "react";
 import { Check, AlertTriangle, Plus, Paperclip, Download, Eye, Pencil, Ban, Send, X, RotateCcw, UserPlus, Upload } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import * as P from "./lib/programacion/progData";
+import * as Envio from "./lib/programacion/enviar";
 import { esParticular } from "./lib/tv/tvText";
 import * as maestrosApi from "./lib/maestrosApi";
+import * as T from "./lib/tarifas";
 import ProductoManual from "./ProductoManual";
 import CargaMasivaModal from "./CargaMasivaModal";
 import { ordenParaProgramacion } from "./lib/cargaMasiva";
@@ -19,6 +21,7 @@ import { CSV_HEADERS, ddmmyyyy, numOrText } from "./lib/asignacion/outputs";
 
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 const fmt = (n) => Math.round(n || 0).toLocaleString("es-CO");
+const pesos = (n) => `$${fmt(n)}`;
 
 export default function ProgramacionModule({ db, session, persist, addAudit, ui }) {
   const canEdit = session.role === "admin" || session.role === "operador";
@@ -74,45 +77,10 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
   const estados = ["Pendiente de asignar", "En gestión", "Realizada", "Sin enviar a Asignación", "Cancelada"];
   const stat = (t) => orders.filter((o) => P.estadoOrden(o, db.services).texto === t).length;
 
-  // Pasa los productos de la orden a Asignación (crea o actualiza los servicios Pendientes) y guarda con la auditoría.
-  // Varias órdenes en un solo guardado. Devuelve cuántas se enviaron y los errores por orden (las que fallan no frenan a las demás).
-  // Crea o actualiza los servicios Pendientes de una orden sobre la lista `services` (sin guardar). Devuelve { order, services, nuevos, ... }.
-  const prepararServicios = async (o0, services) => {
-    let order = o0;
-    // Orden creada por un cliente: los tiempos se toman del maestro de productos (una sola vez).
-    const creador = (db.users || []).find((u) => u.id === order.created_by);
-    if (creador && creador.role === "cliente" && (order.products || []).some((p) => !p.verificado)) {
-      const v = P.verificarTiempos(order, masters);
-      order = await P.updateOrder(order.id, { products: v.products, total_minutes: v.total_minutes, updated_by: session.id, updated_at: new Date().toISOString() });
-    }
-    const filas = P.ordenAFilas(order, masters);
-    if (P.filasSinZona(filas).length) throw new Error(`No se pudo ubicar la zona de ${order.city}${order.neighborhood ? ` · ${order.neighborhood}` : ""}. Edita la orden y elige otro barrio.`);
-    if (filas.some((r) => !r.tiempo)) throw new Error("Hay productos sin tiempo de armado. Corrígelos en la orden.");
-    return { order, ...P.sincronizarServicios(services, order, filas, session, ui.uid) };
-  };
-  const enviarOrdenes = async (lista, accion) => {
-    let services = db.services, next = { ...db };
-    let enviadas = 0; const fallos = [];
-    for (const o0 of lista) {
-      try {
-        const r = await prepararServicios(o0, services);
-        const order = r.order;
-        services = r.services;
-        next = addAudit({ ...next, services }, { userId: session.id, action: accion, record: order.order_no, oldValue: "-", newValue: `${r.nuevos} nuevos, ${r.actualizados} actualizados${r.cancelados ? `, ${r.cancelados} cancelados` : ""}${r.omitidos ? `, ${r.omitidos} ya en gestión` : ""}` });
-        enviadas++;
-      } catch (e) { fallos.push(`${o0.order_no}: ${e.message}`); }
-    }
-    if (enviadas) {
-      const ok = await persist(next);
-      if (!ok) throw new Error("Las órdenes quedaron guardadas pero no se pudieron enviar a Asignación. Pulsa \"Enviar a Asignación\" en la lista.");
-    }
-    return { enviadas, fallos };
-  };
-  const enviarAAsignacion = async (o, accion) => {
-    const r = await enviarOrdenes([o], accion);
-    if (r.fallos.length) throw new Error(r.fallos[0].replace(`${o.order_no}: `, ""));
-    return r;
-  };
+  // Pasa las órdenes a Asignación (lib/programacion/enviar.js, el mismo camino que usa Comercial → Leads).
+  const contextoEnvio = () => ({ db, session, persist, addAudit, masters, uid: ui.uid });
+  const enviarOrdenes = (lista, accion) => Envio.enviarOrdenes(lista, accion, contextoEnvio());
+  const enviarAAsignacion = (o, accion) => Envio.enviarUna(o, accion, contextoEnvio());
 
   // Carga masiva: cada servicio de la plantilla se crea como una orden (PS-...) y todas se envían juntas a Asignación, igual que al programar una por una.
   const cargarMasivo = async (listos) => {
@@ -282,7 +250,7 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
                   <td><ui.HoverText text={`${o.city}${o.neighborhood ? ` · ${o.neighborhood}` : ""} — ${o.address}`} maxChars={34} /><div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.department}</div></td>
                   <td><ui.HoverText text={(o.products || []).map((p) => `${p.quantity > 1 ? `${p.quantity}x ` : ""}${p.name}`).join(" · ")} maxChars={34} /></td>
                   {!esCliente && <td className="amg-mono">{fmt(o.total_minutes)}</td>}
-                  {!esCliente && <td><ui.Badge text={o.request_type} color={o.request_type === "Ruta Critica" ? "red" : o.request_type === "Instalación de Tv" ? "blue" : "gray"} /></td>}
+                  {!esCliente && <td><ui.Badge text={o.request_type} color={o.request_type === "Ruta Critica" ? "red" : o.request_type === "Instalación de Tv" ? "blue" : "gray"} />{T.totalOrden(o.products).total > 0 && <div className="amg-mono amg-lista-cobro" style={{ fontSize: 11.5, marginTop: 3 }} title="Valor a cobrar al cliente">{pesos(T.totalOrden(o.products).total)}</div>}</td>}
                   <td><ui.Badge text={est.texto} color={est.color} />{sg && sg.detalle && <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 3, maxWidth: 260, lineHeight: 1.3 }}>{sg.detalle}</div>}</td>
                   {!esCliente && <td style={{ fontSize: 12 }}>{tecnicosDe(o).join(", ") || "-"}</td>}
                   <td style={{ whiteSpace: "nowrap" }}>
@@ -354,18 +322,59 @@ export function ProductoPicker({ onPick, esCliente }) {
 
 /* ----------------------------------- Formulario ----------------------------------- */
 
-function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios, onClose, enviar, reload, setMsg }) {
+// Línea, sublínea y tamaño de un producto particular, con el valor que les corresponde en el tarifario.
+function FilaTarifa({ tarifas, p, columnas, onElegir }) {
+  const e = T.eleccionDe(tarifas, p);
+  const sel = { fontSize: 12, padding: "3px 6px" };
+  const sinTarifa = e.tamano !== undefined && !!e.sublinea && e.deTarifa === null;
+  // Lo ya guardado en la orden se sigue viendo aunque el tarifario haya cambiado de nombre o se haya quitado.
+  const con = (lista, v) => (v && !lista.includes(v) ? [...lista, v] : lista);
+  const lineas = con(T.lineasDe(tarifas), e.linea), sublineas = con(e.linea ? T.sublineasDe(tarifas, e.linea) : [], e.sublinea);
+  const tamanos = e.tamano ? con(e.tamanos, e.tamano) : e.tamanos;
+  return (
+    <tr className="amg-fila-tarifa" data-codigo={p.code}>
+      <td></td>
+      <td colSpan={columnas - 1}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <select className="amg-select amg-t-linea" style={{ ...sel, width: 180 }} value={e.linea} onChange={(ev) => onElegir({ linea: ev.target.value, sublinea: "" })}>
+            <option value="">Línea *</option>{lineas.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <select className="amg-select amg-t-sublinea" style={{ ...sel, width: 190 }} value={e.sublinea} disabled={!e.linea} onChange={(ev) => onElegir({ linea: e.linea, sublinea: ev.target.value })}>
+            <option value="">Sublínea *</option>{sublineas.map((l) => <option key={l} value={l}>{l}</option>)}
+          </select>
+          {tamanos.length > 1 && <select className="amg-select amg-t-tamano" style={{ ...sel, width: 150 }} value={e.tamano === undefined ? "__" : e.tamano} onChange={(ev) => onElegir(ev.target.value === "__" ? { linea: e.linea, sublinea: e.sublinea } : { linea: e.linea, sublinea: e.sublinea, tamano: ev.target.value })}>
+            <option value="__">Tamaño *</option>{tamanos.map((x) => <option key={x} value={x}>{x || "Sin tamaño"}</option>)}
+          </select>}
+          {tamanos.length === 1 && tamanos[0] && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>{tamanos[0]}</span>}
+          {e.sublinea && e.tamano !== undefined && (sinTarifa
+            ? <span style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}><span style={{ color: "var(--red)" }}>Sin tarifa</span>
+                <input type="number" min="0" className="amg-input amg-t-manual" style={{ width: 120 }} placeholder="Valor c/u" value={e.valor ?? ""} onChange={(ev) => onElegir({ linea: e.linea, sublinea: e.sublinea, tamano: e.tamano, valor: ev.target.value === "" ? null : Math.max(0, Number(ev.target.value)), manual: true })} /></span>
+            : <span className="amg-mono amg-t-valor" style={{ fontSize: 12.5, fontWeight: 700 }}>{pesos(e.valor)} c/u</span>)}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+// inicial: datos con los que arranca una orden nueva; soloParticular fija el tipo; onGuardada(o) avisa la orden creada (Comercial → Leads).
+export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios, onClose, enviar, reload, setMsg, inicial, soloParticular, onGuardada }) {
   const geo = useMemo(() => P.listasGeo(masters), [masters]);
   const editando = !!order;
   const [f, setF] = useState(() => ({
-    customer_name: order?.customer_name || "", phone: order?.phone || "", department: order?.department || "", city: order?.city || "", neighborhood: order?.neighborhood || "",
-    address: order?.address || "", notes: order?.notes || "", customer_report: order?.customer_report || "", service_number: order?.service_number || "",
+    customer_name: order?.customer_name || inicial?.customer_name || "", phone: order?.phone || inicial?.phone || "", department: order?.department || inicial?.department || "", city: order?.city || inicial?.city || "", neighborhood: order?.neighborhood || inicial?.neighborhood || "",
+    address: order?.address || inicial?.address || "", notes: order?.notes || "", customer_report: order?.customer_report || inicial?.customer_report || "", service_number: order?.service_number || "",
     scheduled_date: order?.scheduled_date || ui.todayISO(), request_type: esCliente ? "Ruta Critica" : order?.request_type || "Particular",
   }));
-  const [products, setProducts] = useState(() => (order?.products || []).map((p) => ({ ...p })));
+  const [products, setProducts] = useState(() => (order?.products || inicial?.products || []).map((p) => ({ ...p })));
   const [nuevas, setNuevas] = useState([]); // fotos por subir
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // Tarifario de particulares (Maestros): en un servicio Particular cada producto pide línea, sublínea y tamaño, y cruza el valor a cobrar.
+  const [tarifas, setTarifas] = useState(null);
+  useEffect(() => { if (!esCliente) T.cargarTarifas().then((x) => setTarifas(x.filas)).catch((e) => setError(`No se pudo leer el tarifario de particulares: ${e.message}`)); }, []);
+  const particular = !esCliente && f.request_type === "Particular";
+  const conTarifa = particular && !!tarifas && tarifas.length > 0;
+  const cobro = conTarifa ? T.totalOrden(products.map((p) => T.productoConTarifa(tarifas, p))) : null;
 
   const region = (geo.deptos.find((d) => d.name === f.department) || {}).region;
   const ciudades = region != null ? geo.ciudades(region) : [];
@@ -373,8 +382,9 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
   const total = products.reduce((s, p) => s + (Number(p.minutes) || 0) * (Number(p.quantity) || 1), 0);
   const bloqueada = editando && servicios.some((s) => s.estadoGestion !== "Pendiente");
 
-  const addProduct = (p) => setProducts((l) => (l.some((x) => x.code === p.code) ? l.map((x) => (x.code === p.code ? { ...x, quantity: (x.quantity || 1) + 1 } : x)) : [...l, { code: p.code, name: p.name, minutes: p.minutes || 0, quantity: 1, persons: p.persons || 1, line: p.line || "", subline: p.subline || "" }]));
+  const addProduct = (p) => setProducts((l) => (l.some((x) => x.code === p.code) ? l.map((x) => (x.code === p.code ? { ...x, quantity: (Number(x.quantity) || 1) + 1 } : x)) : [...l, { code: p.code, name: p.name, minutes: p.minutes || 0, quantity: 1, persons: p.persons || 1, line: p.line || "", subline: p.subline || "" }]));
   const setProd = (code, patch) => setProducts((l) => l.map((x) => (x.code === code ? { ...x, ...patch } : x)));
+  const elegir = (code, tarifa) => setProd(code, { tarifa }); // al cambiar la elección, el valor vuelve a salir del tarifario
 
   const guardar = async () => {
     setError("");
@@ -387,10 +397,17 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
     if (barrios.length > 0 && !f.neighborhood) { setError("Elige el barrio (la ciudad tiene barrios en el maestro)."); return; }
     if (products.length === 0) { setError("Agrega al menos un producto."); return; }
     if (!esCliente && products.some((p) => !(Number(p.minutes) > 0))) { setError("Todos los productos deben tener tiempo de armado (minutos)."); return; }
+    if (particular && !tarifas) { setError("Todavía no se ha leído el tarifario de particulares. Espera un momento y vuelve a intentar."); return; }
+    if (conTarifa) {
+      const sinElegir = products.find((p) => T.faltaEn(tarifas, p));
+      if (sinElegir) { setError(`Falta ${T.faltaEn(tarifas, sinElegir)} del producto «${sinElegir.name}» para cruzar la tarifa.`); return; }
+    }
+    // Solo los servicios particulares llevan tarifa; si la orden cambia de tipo, se le quita.
+    const conValor = (p) => (conTarifa ? T.productoConTarifa(tarifas, p) : particular ? p : T.productoSinTarifa(p));
     setBusy(true);
     try {
       const base = { ...f, service_number: f.service_number.trim() || null, request_type: esCliente ? "Ruta Critica" : f.request_type, customer_name: f.customer_name.trim(), phone: f.phone.trim(), address: f.address.trim(), neighborhood: f.neighborhood || null, notes: f.notes.trim() || null, customer_report: f.customer_report.trim() || null,
-        products: products.map((p) => ({ ...p, minutes: Number(p.minutes) || 0, quantity: Math.max(1, Number(p.quantity) || 1) })), total_minutes: Math.round(total) };
+        products: products.map(conValor).map((p) => ({ ...p, minutes: Number(p.minutes) || 0, quantity: Math.max(1, Number(p.quantity) || 1) })), total_minutes: Math.round(total) };
       // El equipo valida que la dirección se ubique en una zona antes de crear el número de orden (el cliente no tiene los maestros de zonas).
       if (!esCliente) {
         const previa = P.ordenAFilas({ ...base, order_no: order?.order_no || "PREVIA" }, masters);
@@ -403,9 +420,10 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
       const photos = [...(order?.photos || []), ...subidas];
       let o;
       if (editando) o = await P.updateOrder(order.id, { ...base, photos, updated_by: session.id, updated_at: new Date().toISOString() });
-      else o = await P.createOrder({ ...base, photos, requester_email: session.email || null, created_by: session.id });
+      else o = await P.createOrder({ ...base, photos, requester_email: session.email || null, created_by: session.id, ...(inicial?.company ? { company: inicial.company } : {}) });
       let aviso = "";
-      if (!esCliente) { try { await enviar(o, editando ? "Programación de servicio editada" : "Programación de servicio creada"); } catch (e) { aviso = e.message; } }
+      if (!editando && onGuardada) { try { await onGuardada(o); } catch (e) { aviso = `La orden quedó creada, pero no se pudo marcar el lead: ${e.message}`; } }
+      if (!esCliente) { try { await enviar(o, editando ? "Programación de servicio editada" : "Programación de servicio creada"); } catch (e) { aviso = `${aviso} ${e.message}`.trim(); } }
       await reload();
       setMsg(`${esCliente ? "Solicitud registrada" : editando ? "Orden actualizada" : "Servicio programado"}: ${o.order_no}.${fallos.length ? ` Algunas fotos no se subieron: ${fallos.join(" ")}` : ""}${aviso ? ` ${aviso}` : ""}`);
       onClose();
@@ -436,7 +454,7 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
             <option value="">{!f.city ? "Elige primero la ciudad" : barrios.length ? "Seleccionar..." : "(Esta ciudad no tiene barrios en el maestro)"}</option>{barrios.map((b) => <option key={b} value={b}>{b}</option>)}
           </select></div>
         <div>{lbl("Tipo de solicitud", true)}
-          <select className="amg-select" value={esCliente ? "Ruta Critica" : f.request_type} disabled={esCliente} onChange={(e) => setF({ ...f, request_type: e.target.value })}>{(esCliente ? ["Ruta Critica"] : P.TIPOS_SOLICITUD).map((t) => <option key={t}>{t}</option>)}</select></div>
+          <select className="amg-select" value={esCliente ? "Ruta Critica" : f.request_type} disabled={esCliente || soloParticular} onChange={(e) => setF({ ...f, request_type: e.target.value })}>{(esCliente ? ["Ruta Critica"] : P.TIPOS_SOLICITUD).map((t) => <option key={t}>{t}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}>{lbl("Dirección", true)}<input className="amg-input" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>
         <div style={{ gridColumn: "1 / -1" }}>{lbl("Señas")}<input className="amg-input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Conjunto, torre, referencia..." /></div>
       </div>
@@ -448,16 +466,21 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
         <table className="amg-table compact" style={{ marginTop: 8 }}>
           <thead><tr><th>Código</th><th>Producto</th><th>Cant.</th>{!esCliente && <th>Min c/u</th>}<th></th></tr></thead>
           <tbody>{products.map((p) => (
-            <tr key={p.code}>
+            <Fragment key={p.code}>
+            <tr>
               <td className="amg-mono">{p.code}</td><td>{p.name}{!esCliente && p.persons === 2 && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text-faint)" }}>· 2 personas</span>}</td>
               <td><input type="number" min="1" className="amg-input" style={{ width: 64 }} value={p.quantity} onChange={(e) => setProd(p.code, { quantity: e.target.value })} /></td>
               {!esCliente && <td><input type="number" min="1" className="amg-input" style={{ width: 80 }} value={p.minutes} onChange={(e) => setProd(p.code, { minutes: e.target.value })} /></td>}
               <td><button className="amg-btn ghost" style={{ padding: 4 }} title="Quitar" onClick={() => setProducts((l) => l.filter((x) => x.code !== p.code))}><X size={13} /></button></td>
             </tr>
+            {conTarifa && <FilaTarifa tarifas={tarifas} p={p} columnas={5} onElegir={(t) => elegir(p.code, t)} />}
+            </Fragment>
           ))}</tbody>
         </table>
       )}
       {!esCliente && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>Tiempo total de armado: <b>{fmt(total)} min</b>. El tiempo sale del maestro de productos; puedes ajustarlo si esta orden lo requiere.</div>}
+      {particular && tarifas && !tarifas.length && <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>El tarifario de particulares está vacío: configúralo en Maestros → Tarifas particulares para que aquí salga el valor a cobrar.</div>}
+      {cobro && products.length > 0 && <div className="amg-cobro-total" style={{ fontSize: 14, marginTop: 8 }}>Valor a cobrar al cliente: <b>{pesos(cobro.total)}</b>{cobro.pendientes > 0 && <span style={{ fontSize: 12, color: "var(--red)", marginLeft: 8 }}>Falta el valor de {cobro.pendientes} producto(s): no está en el tarifario.</span>}</div>}
 
       <div style={{ marginTop: 14 }}>{lbl("Cliente reporta")}<textarea className="amg-textarea" rows={2} value={f.customer_report} onChange={(e) => setF({ ...f, customer_report: e.target.value })} placeholder="Ej. Armado del producto, desarme y empaque, jornada AM..." /></div>
 
@@ -496,9 +519,10 @@ function DetalleModal({ ui, esCliente, seguimiento, order: o, servicios, tecnico
       <div style={{ marginBottom: 12 }}>{fila("Señas", o.notes)}</div>
       <div style={{ marginBottom: 12 }}>{fila("Cliente reporta", o.customer_report)}</div>
       <table className="amg-table compact">
-        <thead><tr><th>Código</th><th>Producto</th><th>Cant.</th>{!esCliente && <th>Min c/u</th>}</tr></thead>
-        <tbody>{(o.products || []).map((p) => <tr key={p.code}><td className="amg-mono">{p.code}</td><td>{p.name}</td><td className="amg-mono">{p.quantity}</td>{!esCliente && <td className="amg-mono">{p.minutes}</td>}</tr>)}</tbody>
+        <thead><tr><th>Código</th><th>Producto</th><th>Cant.</th>{!esCliente && <th>Min c/u</th>}{!esCliente && T.totalOrden(o.products).con > 0 && <><th>Tarifa (línea · sublínea · tamaño)</th><th style={{ textAlign: "right" }}>Valor c/u</th></>}</tr></thead>
+        <tbody>{(o.products || []).map((p) => <tr key={p.code}><td className="amg-mono">{p.code}</td><td>{p.name}</td><td className="amg-mono">{p.quantity}</td>{!esCliente && <td className="amg-mono">{p.minutes}</td>}{!esCliente && T.totalOrden(o.products).con > 0 && <><td>{p.tarifa ? [p.tarifa.linea, p.tarifa.sublinea, p.tarifa.tamano].filter(Boolean).join(" · ") : "-"}</td><td className="amg-mono" style={{ textAlign: "right" }}>{p.tarifa && !T.sinValor(p.tarifa.valor) ? pesos(p.tarifa.valor) : "-"}{p.tarifa && p.tarifa.manual ? " (manual)" : ""}</td></>}</tr>)}</tbody>
       </table>
+      {!esCliente && T.totalOrden(o.products).con > 0 && <div className="amg-det-cobro" style={{ fontSize: 13, margin: "6px 0" }}>Valor a cobrar al cliente: <b>{pesos(T.totalOrden(o.products).total)}</b>{T.totalOrden(o.products).pendientes > 0 ? ` (falta el valor de ${T.totalOrden(o.products).pendientes} producto(s))` : ""}</div>}
       {!esCliente && <div style={{ fontSize: 12.5, margin: "6px 0 12px" }}>Tiempo total: <b>{fmt(o.total_minutes)} min</b></div>}
       {(o.photos || []).length > 0 && <div style={{ marginBottom: 12 }}><div className="amg-label">Fotos / PDF adjuntos</div>
         {o.photos.map((ph) => <button key={ph.path} className="amg-btn ghost" style={{ marginRight: 6, fontSize: 12 }} onClick={() => abrir(ph)}><Paperclip size={12} /> {ph.name}</button>)}</div>}

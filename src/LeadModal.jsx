@@ -1,0 +1,296 @@
+import { useState } from "react";
+import { AlertTriangle, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import * as T from "./lib/tarifas";
+import * as G from "./lib/leads";
+import { llenar } from "./lib/guiones";
+import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
+import { telefonoWsp } from "./lib/whatsapp";
+
+/* ============================================================================
+   CONVERSACIÓN GUIADA (Comercial → Leads): saludo → ubicación → cotización → objeciones → cierre y programación → cobro.
+   Cada paso trae el mensaje sugerido (se puede ajustar antes de enviarlo) y los datos que hay que anotar.
+   WhatsApp se abre con el texto escrito; quien atiende lo envía.
+============================================================================ */
+
+const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
+const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
+const vacio = () => ({ linea: "", sublinea: "", cantidad: 1, detalle: "" });
+const primero = (s) => String(s || "").trim().split(/\s+/)[0] || "";
+const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "");
+const grid = { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 };
+
+// Mensaje sugerido: editable antes de copiarlo o abrirlo en WhatsApp.
+function Guion({ titulo, texto, telefono, clave }) {
+  const [propio, setPropio] = useState(null); // lo ajustado a mano para este cliente
+  const [copiado, setCopiado] = useState(false);
+  const valor = propio && propio.de === texto ? propio.texto : texto;
+  const numero = telefonoWsp(telefono);
+  const copiar = async () => { try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
+  return (
+    <div className="amg-guion" data-guion={clave} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--panel-2)", marginTop: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-dim)" }}>Mensaje sugerido · {titulo}</span>
+        <span style={{ display: "flex", gap: 6 }}>
+          <button type="button" className="amg-btn ghost amg-guion-copiar" style={{ fontSize: 12, padding: "2px 8px" }} onClick={copiar}>{copiado ? <Check size={12} /> : <Copy size={12} />} {copiado ? "Copiado" : "Copiar"}</button>
+          {numero
+            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer"><MessageCircle size={12} /> Abrir en WhatsApp</a>
+            : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono para abrir WhatsApp</span>}
+        </span>
+      </div>
+      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
+    </div>
+  );
+}
+
+export default function LeadModal({ ui, session, leads, lead, pasoInicial, tarifas, geo, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
+  const [paso, setPaso] = useState(pasoInicial || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
+  const [f, setF] = useState(() => ({
+    fecha: lead?.fecha || G.hoyLocal(), canal: lead?.canal || "WhatsApp", nombre: lead?.nombre || "", telefono: lead?.telefono || "",
+    departamento: lead?.departamento || "", ciudad: lead?.ciudad || "", barrio: lead?.barrio || "", direccion: lead?.direccion || "",
+    resultado: lead?.resultado || "En seguimiento", motivo: lead?.motivo || "", nota: "",
+  }));
+  const [productos, setProductos] = useState(() => (lead?.productos?.length ? lead.productos.map((p) => ({ ...p })) : [vacio()]));
+  const [objeciones, setObjeciones] = useState(() => [...(lead?.objeciones || [])]);
+  const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
+  const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Cada renglón cruza el tarifario igual que en Programación.
+  const eleccion = (p) => T.eleccionDe(tarifas, { tarifa: { linea: p.linea, sublinea: p.sublinea, ...(p.tamano !== undefined ? { tamano: p.tamano } : {}), ...(p.valor !== undefined ? { valor: p.valor } : {}), manual: p.manual } });
+  const completos = productos.filter((p) => p.linea).map((p) => {
+    if (p.linea === G.OTRA_LINEA) return { linea: p.linea, sublinea: "", tamano: "", cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: T.sinValor(p.valor) ? null : Number(p.valor), ...(T.sinValor(p.valor) ? {} : { manual: true }) };
+    const e = eleccion(p);
+    return { linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: e.valor, ...(e.manual && e.valor !== null ? { manual: true } : {}) };
+  });
+  const total = G.valorDeProductos(completos);
+  const ficha = { ...(lead || {}), resultado: f.resultado, valor_cotizado: total, pagos: cobro.pagos, valor_cobrar: cobro.valor_cobrar };
+  const aCobrar = G.valorCobrar(ficha);
+  const repetidos = G.mismoTelefono(leads, f.telefono, lead?.id);
+  const fueraDeZona = geo && f.ciudad && f.departamento && !G.ubicacionEnMaestro(geo, f).city;
+  const barrios = geo && f.ciudad ? (() => { const u = G.ubicacionEnMaestro(geo, f); const d = geo.deptos.find((x) => x.name === u.department); return d && u.city ? geo.barrios(d.region, u.city) : []; })() : [];
+
+  const datosGuion = {
+    nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
+    productos: completos.map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
+  };
+  const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
+
+  const cambiar = (i, cambios) => setProductos((l) => l.map((p, k) => (k === i ? { ...p, ...cambios } : p)));
+  const elegir = (i, sel) => setProductos((l) => l.map((p, k) => (k === i ? { cantidad: p.cantidad, detalle: p.detalle, ...sel } : p))); // al cambiar la elección, el valor vuelve a salir del tarifario
+  const activas = guiones.objeciones.filter((o) => o.activo !== false);
+  const marcar = (titulo) => { setObjeciones((l) => (l.includes(titulo) ? l : [...l, titulo])); setAbierta(titulo); };
+  const quitar = (titulo) => { setObjeciones((l) => l.filter((x) => x !== titulo)); setAbierta(""); };
+  const cambiarResultado = (r) => setF((x) => ({ ...x, resultado: r, motivo: r === "No efectiva" ? x.motivo || objeciones.slice(-1)[0] || "" : x.motivo }));
+
+  const guardar = async (yProgramar) => {
+    setError("");
+    const falta = (p, texto) => { setPaso(p); setError(texto); };
+    if (!f.fecha) return falta("saludo", "Falta la fecha.");
+    if (G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente.");
+    if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
+    const malo = completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
+    if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
+    if (f.resultado === "No efectiva" && !f.motivo) return falta("cierre", "Elige el motivo por el que no quiso el servicio.");
+    const cambio = !lead || lead.resultado !== f.resultado || f.nota.trim();
+    const gestiones = [...(lead?.gestiones || []), ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: f.resultado, nota: f.nota.trim() }] : [])];
+    const { nota, ...datos } = f;
+    setBusy(true);
+    try {
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" ? f.motivo : null, productos: completos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
+    } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
+    return undefined;
+  };
+
+  const lbl = (t, req) => <label className="amg-label">{t}{req ? " *" : ""}</label>;
+  const puedeProgramar = !lead?.orden_no && !["Sin cobertura", "No prestamos el servicio", "No efectiva"].includes(f.resultado);
+  const sel = { fontSize: 12, padding: "3px 6px" };
+  const indice = PASOS.findIndex(([k]) => k === paso);
+  return (
+    <ui.Modal title={lead ? `Conversación ${G.numeroDe(lead)}` : "Nueva conversación"} onClose={onClose} width={900}
+      footer={<>
+        <button className="amg-btn amg-l-anterior" style={{ marginRight: "auto" }} disabled={indice === 0} onClick={() => setPaso(PASOS[indice - 1][0])}><ChevronLeft size={14} /> Anterior</button>
+        <button className="amg-btn amg-l-siguiente" disabled={indice === PASOS.length - 1} onClick={() => setPaso(PASOS[indice + 1][0])}>Siguiente <ChevronRight size={14} /></button>
+        <button className="amg-btn" onClick={onClose}>Cerrar</button>
+        {puedeProgramar && <button className="amg-btn amg-l-guardar-programar" disabled={busy || !geo} onClick={() => guardar(true)}><CalendarPlus size={14} /> Guardar y programar</button>}
+        <button className="amg-btn primary amg-l-guardar" disabled={busy} onClick={() => guardar(false)}>{busy ? "Guardando..." : "Guardar"}</button></>}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+        {PASOS.map(([k, t], i) => <button type="button" key={k} data-paso={k} className={`amg-btn amg-paso ${paso === k ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => setPaso(k)}>{i + 1}. {t}</button>)}
+      </div>
+      {lead?.orden_no && <div className="amg-alert" style={{ marginBottom: 10, ...okBox }}><Check size={14} /> Servicio programado: {lead.orden_no}{orden ? ` para el ${ui.fmtDate(orden.scheduled_date)}` : ""}{estadoServicio ? ` · ${estadoServicio}` : ""}.</div>}
+      {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
+
+      {paso === "saludo" && (<>
+        <div style={grid}>
+          <div>{lbl("Fecha", true)}<input type="date" className="amg-input amg-m-fecha" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} /></div>
+          <div>{lbl("Canal", true)}<select className="amg-select amg-m-canal" value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value })}>{G.CANALES.map((c) => <option key={c}>{c}</option>)}</select></div>
+          <div>{lbl("Teléfono", true)}<input className="amg-input amg-mono amg-m-telefono" value={f.telefono} onChange={(e) => setF({ ...f, telefono: e.target.value })} /></div>
+          <div style={{ gridColumn: "1 / -1" }}>{lbl("Nombre del cliente")}<input className="amg-input amg-m-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></div>
+        </div>
+        {repetidos.length > 0 && <div className="amg-m-repetido" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>Este teléfono ya tiene {repetidos.length} registro(s): {repetidos.slice(0, 4).map((l) => `${G.numeroDe(l)} (${ui.fmtDate(l.fecha)}, ${l.resultado})`).join(" · ")}</div>}
+        {guion("saludo", "Saludo")}
+        {(lead?.gestiones || []).length > 0 && (
+          <div className="amg-m-historial" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 10, maxHeight: 130, overflow: "auto" }}>
+            <b>Historial</b>
+            {[...lead.gestiones].reverse().map((g, i) => <div key={i} style={{ padding: "3px 0", borderTop: "1px solid var(--border)" }}><b>{String(g.fecha).slice(0, 10)}</b> · {g.usuario || "-"} · {g.resultado}{g.nota ? ` — ${g.nota}` : ""}</div>)}
+          </div>
+        )}
+      </>)}
+
+      {paso === "ubicacion" && (<>
+        <div style={grid}>
+          <div>{lbl("Departamento")}<select className="amg-select amg-m-depto" value={f.departamento} onChange={(e) => setF({ ...f, departamento: e.target.value, ciudad: "", barrio: "" })}><option value="">Seleccionar...</option>{DEPARTAMENTOS_CO.map((d) => <option key={d}>{d}</option>)}</select></div>
+          <div>{lbl("Ciudad o municipio", f.resultado === "Sin cobertura")}<input className="amg-input amg-m-ciudad" list="amg-lead-ciudades" value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })} />
+            <datalist id="amg-lead-ciudades">{(CITIES_BY_DEPARTMENT[f.departamento] || []).map((c) => <option key={c} value={c} />)}</datalist></div>
+          <div>{lbl("Barrio")}<input className="amg-input amg-m-barrio" list="amg-lead-barrios" value={f.barrio} onChange={(e) => setF({ ...f, barrio: e.target.value })} />
+            <datalist id="amg-lead-barrios">{barrios.map((b) => <option key={b} value={b} />)}</datalist></div>
+          <div style={{ gridColumn: "1 / -1" }}>{lbl("Dirección")}<input className="amg-input amg-m-direccion" value={f.direccion} onChange={(e) => setF({ ...f, direccion: e.target.value })} placeholder="Si ya la dio" /></div>
+        </div>
+        {fueraDeZona && <div className="amg-m-zona" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>{f.ciudad} no está en el maestro de zonas: puede que no haya cobertura.</div>}
+        {guion("ubicacion", "Pedir la ubicación")}
+        {(fueraDeZona || f.resultado === "Sin cobertura") && (<>
+          {guion("sinCobertura", "Sin cobertura")}
+          {f.resultado !== "Sin cobertura" && <button type="button" className="amg-btn amg-l-sincobertura" style={{ marginTop: 8 }} onClick={() => cambiarResultado("Sin cobertura")}>Marcar «Sin cobertura»</button>}
+          {f.resultado === "Sin cobertura" && <div style={{ fontSize: 12, marginTop: 6 }}>Marcado como <b>Sin cobertura</b>. Pulsa Guardar.</div>}
+        </>)}
+      </>)}
+
+      {paso === "cotizacion" && (<>
+        {guion("productos", "Preguntar qué necesita")}
+        <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)", margin: "12px 0 6px" }}>Productos que pide</div>
+        {productos.map((p, i) => {
+          const otra = p.linea === G.OTRA_LINEA;
+          const e = otra || !p.linea ? null : eleccion(p);
+          const sinTarifa = e && e.sublinea && e.tamano !== undefined && e.deTarifa === null;
+          const con = (lista, v) => (v && !lista.includes(v) ? [...lista, v] : lista);
+          return (
+            <div key={i} className="amg-m-producto" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6 }}>
+              <select className="amg-select amg-p-linea" style={{ ...sel, width: 160 }} value={p.linea} onChange={(ev) => elegir(i, { linea: ev.target.value, sublinea: "" })}>
+                <option value="">Línea</option>{con(T.lineasDe(tarifas), otra ? "" : p.linea).map((l) => <option key={l} value={l}>{l}</option>)}<option value={G.OTRA_LINEA}>OTRO (no está en la lista)</option>
+              </select>
+              {!otra && <select className="amg-select amg-p-sublinea" style={{ ...sel, width: 170 }} value={p.sublinea} disabled={!p.linea} onChange={(ev) => elegir(i, { linea: p.linea, sublinea: ev.target.value })}>
+                <option value="">Sublínea</option>{con(p.linea ? T.sublineasDe(tarifas, p.linea) : [], p.sublinea).map((l) => <option key={l} value={l}>{l}</option>)}
+              </select>}
+              {e && e.tamanos.length > 1 && <select className="amg-select amg-p-tamano" style={{ ...sel, width: 130 }} value={e.tamano === undefined ? "__" : e.tamano} onChange={(ev) => elegir(i, ev.target.value === "__" ? { linea: p.linea, sublinea: p.sublinea } : { linea: p.linea, sublinea: p.sublinea, tamano: ev.target.value })}>
+                <option value="__">Tamaño</option>{con(e.tamanos, e.tamano).map((x) => <option key={x} value={x}>{x || "Sin tamaño"}</option>)}
+              </select>}
+              <input className="amg-input amg-p-detalle" style={{ ...sel, flex: "1 1 120px", minWidth: 0 }} placeholder={otra ? "¿Qué piden? *" : "Detalle (color, referencia...)"} value={p.detalle || ""} onChange={(ev) => cambiar(i, { detalle: ev.target.value })} />
+              <input type="number" min="1" className="amg-input amg-p-cantidad" style={{ ...sel, width: 62 }} title="Cantidad" value={p.cantidad} onChange={(ev) => cambiar(i, { cantidad: ev.target.value })} />
+              {(otra || sinTarifa)
+                ? <input type="number" min="0" className="amg-input amg-p-manual" style={{ ...sel, width: 104 }} placeholder="Valor c/u" title="No está en el tarifario: escribe el valor cotizado" value={p.valor ?? ""} onChange={(ev) => cambiar(i, { valor: ev.target.value === "" ? undefined : Math.max(0, Number(ev.target.value)), manual: true })} />
+                : <span className="amg-mono amg-p-valor" style={{ fontSize: 12.5, fontWeight: 700, width: 104, textAlign: "right" }}>{e && e.valor !== null && e.tamano !== undefined ? `${G.cop(e.valor)} c/u` : ""}</span>}
+              <button type="button" className="amg-btn ghost" style={{ padding: 3 }} title="Quitar" onClick={() => setProductos((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [vacio()]))}><X size={13} /></button>
+            </div>
+          );
+        })}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, vacio()])}><Plus size={12} /> Otro producto</button>
+          <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b></div>
+        </div>
+        {completos.length > 0 && guion("cotizacion", "Enviar la cotización")}
+      </>)}
+
+      {paso === "objeciones" && (<>
+        <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 8 }}>¿Qué objetó? Marca lo que dijo: sale la respuesta sugerida y queda anotado.</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {activas.map((o) => <button type="button" key={o.id} className={`amg-btn amg-objecion ${objeciones.includes(o.titulo) ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => marcar(o.titulo)}>{o.titulo}</button>)}
+        </div>
+        {objeciones.length > 0 && <div className="amg-m-objeciones" style={{ fontSize: 12, marginTop: 8 }}>Anotadas: {objeciones.map((o) => <span key={o} style={{ marginRight: 8, whiteSpace: "nowrap" }}>{o} <button type="button" className="amg-btn ghost amg-objecion-quitar" style={{ padding: 1 }} title="Quitar" onClick={() => quitar(o)}><X size={11} /></button></span>)}</div>}
+        {abierta && guiones.objeciones.filter((o) => o.titulo === abierta).map((o) => <Guion key={o.id} clave={`obj-${o.id}`} titulo={o.titulo} telefono={f.telefono} texto={llenar(o.texto, datosGuion)} />)}
+      </>)}
+
+      {paso === "cierre" && (<>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={f.resultado} onChange={(e) => cambiarResultado(e.target.value)}>{G.RESULTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
+          {f.resultado === "No efectiva" ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
+          <div style={{ gridColumn: "1 / -1" }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué se habló, cuándo volver a escribir..." /></div>
+        </div>
+        {lead?.orden_no ? guion("programado", "Confirmar la programación")
+          : f.resultado === "No efectiva" ? guion("despedida", "Despedida")
+            : f.resultado === "Sin cobertura" ? guion("sinCobertura", "Sin cobertura")
+              : (<>{guion("cierre", "Cierre")}{f.resultado === "En seguimiento" && lead && guion("seguimiento", "Seguimiento")}</>)}
+        {puedeProgramar && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Cuando acepte, pulsa <b>Guardar y programar</b>: se abre el servicio particular con estos datos.</div>}
+      </>)}
+
+      {paso === "cobro" && (
+        lead && G.seCobra({ ...ficha, resultado: lead.resultado })
+          ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 && guion("cobro", "Cobro")}</Cobro>
+          : <div className="amg-m-sincobro" style={{ fontSize: 12.5, color: "var(--text-faint)" }}>El cobro se habilita cuando la conversación queda guardada como <b>Efectiva</b> o con el servicio programado.</div>
+      )}
+    </ui.Modal>
+  );
+}
+
+/* ----------------------------------- Control de cobro ----------------------------------- */
+// Cada pago se guarda al momento. No se borra: el administrador puede anularlo y queda el rastro.
+function Cobro({ lead, session, ui, onCobro, children }) {
+  const esAdmin = session.role === "admin";
+  const [p, setP] = useState(() => ({ fecha: G.hoyLocal(), valor: "", forma: "Efectivo", recibio: "Biver", referencia: "" }));
+  const [acordado, setAcordado] = useState(null); // valor que se está editando
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const total = G.valorCobrar(lead), pagado = G.cobrado(lead), pendiente = G.saldo(lead), estado = G.estadoCobro(lead);
+
+  const hacer = async (cambios, detalle) => {
+    setBusy(true); setError("");
+    try { await onCobro(cambios, detalle); } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); return false; }
+    setBusy(false); return true;
+  };
+  const registrar = async () => {
+    const valor = Number(p.valor);
+    if (!(valor > 0)) { setError("Escribe el valor recibido."); return; }
+    if (total > 0 && valor > pendiente && !window.confirm(`El pago (${G.cop(valor)}) es mayor que el saldo (${G.cop(pendiente)}). ¿Registrarlo así?`)) return;
+    const pago = { id: `p${Date.now().toString(36)}`, fecha: p.fecha, valor, forma: p.forma, recibio: p.recibio, referencia: p.referencia.trim(), usuario: session.name || "" };
+    if (await hacer((a) => ({ pagos: [...(a.pagos || []), pago] }), `Pago de ${G.cop(valor)} (${p.forma}, recibe ${p.recibio})`)) setP({ ...p, valor: "", referencia: "" });
+  };
+  const marcar = (id, cambios, detalle) => hacer((a) => ({ pagos: (a.pagos || []).map((x) => (x.id === id ? { ...x, ...cambios } : x)) }), detalle);
+  const anular = (x) => {
+    const motivo = window.prompt(`Anular el pago de ${G.cop(x.valor)} del ${ui.fmtDate(x.fecha)}. Queda registrado como anulado.\n\nMotivo:`);
+    if (motivo === null) return;
+    if (!motivo.trim()) { setError("Para anular escribe el motivo."); return; }
+    marcar(x.id, { anulado: true, anulado_motivo: motivo.trim() }, `Pago anulado: ${G.cop(x.valor)}. ${motivo.trim()}`);
+  };
+
+  const dato = (t, v, clase) => <div className="amg-card" style={{ padding: "8px 12px", minWidth: 140 }}><div style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{t}</div><div className={`amg-mono ${clase}`} style={{ fontSize: 16, fontWeight: 700 }}>{v}</div></div>;
+  return (
+    <div className="amg-cobro">
+      {error && <div className="amg-alert danger" style={{ marginBottom: 8 }}><AlertTriangle size={14} /> {error}</div>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 }}>
+        {dato("Valor a cobrar", G.cop(total), "amg-c-total")}{dato("Recibido", G.cop(pagado), "amg-c-pagado")}{dato("Saldo", G.cop(pendiente), "amg-c-saldo")}
+        <span className="amg-c-estado"><ui.Badge text={estado} color={G.COLOR_COBRO[estado]} /></span>
+        {acordado === null
+          ? <button type="button" className="amg-btn ghost amg-c-ajustar" style={{ fontSize: 12 }} onClick={() => setAcordado(String(total))}>Ajustar valor acordado</button>
+          : <span style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="number" min="0" className="amg-input amg-c-acordado" style={{ width: 120 }} value={acordado} onChange={(e) => setAcordado(e.target.value)} />
+              <button type="button" className="amg-btn primary amg-c-acordar" disabled={busy || !(Number(acordado) >= 0) || acordado === ""} onClick={async () => { if (await hacer(() => ({ valor_cobrar: Number(acordado) }), `Valor acordado: ${G.cop(acordado)} (antes ${G.cop(total)})`)) setAcordado(null); }}>Aplicar</button></span>}
+      </div>
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "flex-end" }}>
+        <div><label className="amg-label">Fecha</label><input type="date" className="amg-input amg-c-fecha" style={{ width: 140 }} value={p.fecha} onChange={(e) => setP({ ...p, fecha: e.target.value })} /></div>
+        <div><label className="amg-label">Valor recibido</label><input type="number" min="0" className="amg-input amg-c-valor" style={{ width: 120 }} value={p.valor} placeholder={String(pendiente)} onChange={(e) => setP({ ...p, valor: e.target.value })} /></div>
+        <div><label className="amg-label">Forma de pago</label><select className="amg-select amg-c-forma" style={{ width: 150 }} value={p.forma} onChange={(e) => setP({ ...p, forma: e.target.value })}>{G.FORMAS_PAGO.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label className="amg-label">Recibe</label><select className="amg-select amg-c-recibe" style={{ width: 110 }} value={p.recibio} onChange={(e) => setP({ ...p, recibio: e.target.value })}>{G.RECIBE.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div style={{ flex: "1 1 130px" }}><label className="amg-label">Comprobante o referencia</label><input className="amg-input amg-c-referencia" value={p.referencia} onChange={(e) => setP({ ...p, referencia: e.target.value })} /></div>
+        <button type="button" className="amg-btn primary amg-c-registrar" disabled={busy} onClick={registrar}><Plus size={13} /> Registrar pago</button>
+      </div>
+
+      {(lead.pagos || []).length > 0 && (
+        <table className="amg-table compact amg-c-pagos" style={{ marginTop: 10 }}>
+          <thead><tr><th>Fecha</th><th style={{ textAlign: "right" }}>Valor</th><th>Forma</th><th>Recibe</th><th>Referencia</th><th></th></tr></thead>
+          <tbody>{lead.pagos.map((x) => (
+            <tr key={x.id} style={x.anulado ? { opacity: 0.5, textDecoration: "line-through" } : undefined} title={x.anulado ? `Anulado: ${x.anulado_motivo}` : undefined}>
+              <td>{ui.fmtDate(x.fecha)}</td><td className="amg-mono" style={{ textAlign: "right" }}>{G.cop(x.valor)}</td><td>{x.forma}</td>
+              <td>{x.recibio}{x.recibio === "Técnico" && !x.anulado && (x.entregado ? <span style={{ fontSize: 11, color: "var(--green)" }}> · entregado a Biver</span> : <span style={{ fontSize: 11, color: "var(--red)" }}> · por entregar</span>)}</td>
+              <td>{x.referencia || "-"}</td>
+              <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                {!x.anulado && x.recibio === "Técnico" && !x.entregado && <button type="button" className="amg-btn ghost amg-c-entregado" style={{ fontSize: 11.5, padding: "1px 6px" }} disabled={busy} onClick={() => marcar(x.id, { entregado: true, entregado_fecha: G.hoyLocal() }, `El técnico entregó ${G.cop(x.valor)} a Biver`)}><Check size={11} /> Ya lo entregó</button>}
+                {!x.anulado && esAdmin && <button type="button" className="amg-btn ghost amg-c-anular" style={{ fontSize: 11.5, padding: "1px 6px" }} disabled={busy} onClick={() => anular(x)}>Anular</button>}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      {children}
+    </div>
+  );
+}

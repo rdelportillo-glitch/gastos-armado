@@ -1,0 +1,51 @@
+// Comercial → Leads: guiones de la conversación por WhatsApp (saludo a cierre) y respuestas a objeciones.
+// Las objeciones son también los motivos por los que una cotización no resulta. Se editan en la pestaña Guiones (solo administrador).
+import { supabase } from "./supabaseClient";
+
+const CLAVE = "guiones_leads";
+
+// Variables: {nombre} {asesor} {ciudad} {productos} {valor} {orden} {fecha} {saldo}
+export const PASOS_GUION = [
+  { key: "saludo", titulo: "Saludo", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Con gusto te ayudamos con el armado e instalación de tus muebles. ¿Qué necesitas armar?" },
+  { key: "ubicacion", titulo: "Pedir la ubicación", texto: "Para confirmar que llegamos hasta donde estás, ¿me indicas la ciudad o municipio, el barrio y la dirección, por favor?" },
+  { key: "productos", titulo: "Preguntar qué necesita", texto: "Cuéntame qué muebles son y cuántos. Si puedes, envíame una foto o la referencia y el tamaño, así te doy el valor exacto." },
+  { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
+  { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres." },
+  { key: "programado", titulo: "Confirmar la programación", texto: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" },
+  { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!" },
+  { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." },
+  { key: "seguimiento", titulo: "Seguimiento", texto: "Hola {nombre}, soy {asesor} de Biver. ¿Pudiste revisar la cotización de {valor}? Quedo atento para programarte el servicio cuando quieras." },
+  { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" },
+];
+
+export const OBJECIONES_INICIALES = [
+  { id: "costoso", titulo: "Le pareció costoso", texto: "Te entiendo, {nombre}. El valor de {valor} es por el armado completo de tu mueble por un técnico, en tu casa. Un mueble mal armado puede dañarse o quedar inseguro, y con nosotros te evitas ese riesgo. ¿Quieres que te deje el día apartado?" },
+  { id: "pensar", titulo: "Lo va a pensar", texto: "Claro que sí, {nombre}. ¿Hay algo que te haya quedado con duda: el valor, la fecha o el servicio? Si quieres te escribo mañana y, mientras tanto, te miro la disponibilidad." },
+  { id: "propio", titulo: "Lo hará por su cuenta", texto: "¡Está bien! Ten presente que un armado sin experiencia puede tomar varias horas y dejar piezas flojas. Si a mitad de camino necesitas ayuda, escríbenos y te programamos un técnico." },
+  { id: "competencia", titulo: "Consiguió a otra persona", texto: "Gracias por contarme, {nombre}. Si me dices qué te ofrecieron, reviso qué podemos hacer. Nosotros trabajamos con técnicos de nuestro equipo y la visita queda registrada con una orden de servicio." },
+  { id: "fecha", titulo: "La fecha no le sirve", texto: "No hay problema, {nombre}. Dime qué día y en qué horario te queda mejor y reviso la disponibilidad." },
+  { id: "confianza", titulo: "Desconfianza o seguridad", texto: "Es normal preguntar. Antes del servicio te confirmamos la orden y el nombre del técnico que va a tu casa. Somos Biver y estamos para responderte por este mismo chat." },
+  { id: "averiguando", titulo: "Solo estaba averiguando", texto: "¡Perfecto, {nombre}! Te dejo la cotización de {valor} por si la necesitas. Cuando quieras programar, me escribes y lo dejamos listo." },
+  { id: "norespondio", titulo: "No respondió", texto: "Hola {nombre}, quedé pendiente de tu respuesta. ¿Sigues interesado en el armado? Con gusto te ayudo." },
+  { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
+];
+
+export const porDefecto = () => ({ pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
+
+export async function cargarGuiones() {
+  const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
+  if (error) throw new Error(error.message);
+  const v = (data && data.value) || {}, base = porDefecto();
+  return { pasos: { ...base.pasos, ...(v.pasos || {}) }, objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
+}
+export async function guardarGuiones(g, userId) {
+  const value = { pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };
+  const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(error.message);
+}
+
+// Pone los datos del cliente en el texto. Lo que no se sabe no deja huecos raros.
+export function llenar(texto, datos) {
+  return String(texto || "").replace(/\{(\w+)\}/g, (m, k) => (k in datos ? String(datos[k] ?? "") : m))
+    .replace(/[ \t]+([,.!?])/g, "$1").replace(/¡Hola ,/g, "¡Hola,").replace(/ {2,}/g, " ").replace(/^[ ,]+/gm, "").trim();
+}

@@ -27,6 +27,8 @@ import BajasTecnico from "./BajasTecnico";
 import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
 import MaestroGananciaVentas from "./MaestroGananciaVentas";
+import MaestroTarifasParticulares from "./MaestroTarifasParticulares";
+import Leads from "./Leads";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
 import ArmadosModule from "./Armados";
@@ -1021,6 +1023,8 @@ const NAV_ITEMS = [
   { key: "asignacion", label: "Asignación de servicios", icon: MapPin, roles: ["admin", "operador", "consulta"] },
   { key: "preventiva", label: "Gestión preventiva", icon: Phone, roles: ["admin", "operador", "consulta"] },
   { key: "historico", label: "Histórico de asignación", icon: History, roles: ["admin", "operador", "consulta"] },
+  // Comercial: clientes particulares que preguntan por WhatsApp o redes; desde aquí se cotiza y se programa.
+  { key: "leads", label: "Leads y cotizaciones", icon: MessageCircle, roles: ["admin", "operador", "consulta"] },
   { key: "instalaciontv", label: "Instalación de TV", icon: Tv, roles: ["admin", "operador", "consulta", "tecnico"] },
   { key: "ventas", label: "Ventas", icon: ShoppingCart, roles: ["admin", "operador", "consulta", "tecnico"] },
   // Catálogo en PDF (el que sube el administrador en Maestros → Instalación de TV) para ver, descargar y mandar al cliente por WhatsApp.
@@ -1055,7 +1059,7 @@ const NAV_GROUPS = [
   { label: "Monitoreos", keys: ["monitoreodigital", "monitoreopresencial", "monitoreocronograma", "auditoriacancel"] },
   { label: "Gastos", keys: ["registrar", "historial", "proveedores", "pagos"] },
   { label: "Asignación", keys: ["programacion", "asignacion", "preventiva", "historico"] },
-  { label: "Comercial", keys: ["instalaciontv", "ventas", "catalogocliente", "hojaruta"] },
+  { label: "Comercial", keys: ["leads", "instalaciontv", "ventas", "catalogocliente", "hojaruta"] },
   { label: "Operación", keys: ["gestiontelefonica", "miruta", "midesempeno", "armados", "productosarmado", "tecnicos", "carga", "clientes", "disciplinarios"] },
   { label: "Inventario", keys: ["inventario", "productos"] },
   { label: "Administración", keys: ["categorias", "maestros", "usuarios", "configuracion"] },
@@ -1413,6 +1417,7 @@ export default function App() {
           {view === "usuarios" && <UsuariosView db={db} persist={persist} addAudit={addAudit} reloadAll={reloadAll} session={session} />}
           {view === "maestros" && <Maestros db={db} persist={persist} addAudit={addAudit} session={session} permisos={permisos} setPermisos={setPermisos} />}
           {view === "programacion" && <ProgramacionModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
+          {view === "leads" && <Leads db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "armados" && <ArmadosModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
           {view === "armadosinforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
           {view === "asignacion" && <AsignacionModule db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
@@ -2732,6 +2737,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
     { key: "informejamar", label: "Informe de cierre" },
     { key: "gestiones", label: "Llamadas y gestiones" },
     { key: "ganancia", label: "Ganancia de ventas" },
+    { key: "tarifas", label: "Tarifas particulares" },
     { key: "permisos", label: "Permisos por rol" },
   ];
   return (
@@ -2741,6 +2747,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
       </div>
       {tabla === "gestiones" && <MaestroHorasGestion db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "ganancia" && <MaestroGananciaVentas db={db} persist={persist} addAudit={addAudit} session={session} />}
+      {tabla === "tarifas" && <MaestroTarifasParticulares db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
       {tabla === "coordinadores" && <MaestroCoordinadores db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "almacenes" && <MaestroAlmacenes db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "tv" && <TVConfiguracion db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
