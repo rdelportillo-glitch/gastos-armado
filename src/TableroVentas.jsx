@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo } from "react";
 import TablaOrdenable from "./TablaOrdenable";
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
-import { AlertTriangle, Check, Save, Download } from "lucide-react";
+import { AlertTriangle, Download } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { cargarVentas, fmtCOP, plano } from "./lib/ventas";
 import { cargarTodasAuditoriasTv } from "./lib/tv/tvData";
-import { cargarOfertasRealizadas, cargarCostos, guardarCostos } from "./lib/tablero/datosTablero";
+import { cargarOfertasRealizadas, cargarCostos } from "./lib/tablero/datosTablero";
 import * as X from "./lib/tablero/tableroVentas";
 
 /* ============================================================================
@@ -39,17 +39,13 @@ function Tarjeta({ label, valor, delta, nota, accent }) {
   );
 }
 
-export default function TableroVentas({ db, session, ui }) {
-  const esAdmin = session && session.role === "admin";
+export default function TableroVentas({ db, ui }) {
   const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: X.mesVigente(h).desde, hasta: h, incluir: X.INCLUIR_TODOS }; });
   const [datos, setDatos] = useState({ ventas: [], ofertas: [] });
   const [auditorias, setAuditorias] = useState([]);
-  const [costos, setCostos] = useState({ porDefecto: "", productos: {} });
-  const [editCostos, setEditCostos] = useState(null); // copia editable de los costos (solo administrador)
+  const [costos, setCostos] = useState({ porDefecto: "", productos: {}, comisionAparte: {} }); // Maestros → Ganancia de ventas
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
-  const [guardando, setGuardando] = useState(false);
   const rangoOk = !!f.desde && !!f.hasta && f.desde <= f.hasta;
   const previo = rangoOk ? X.periodoComparable(f.desde, f.hasta) : null;
 
@@ -57,7 +53,7 @@ export default function TableroVentas({ db, session, ui }) {
   useEffect(() => {
     let vivo = true;
     cargarTodasAuditoriasTv().then((l) => { if (vivo) setAuditorias(l); }).catch((e) => { if (vivo) setError(`No se pudieron leer los descuentos por auditoría: ${e.message}`); });
-    cargarCostos().then((c) => { if (vivo) { setCostos(c); setEditCostos(c); } }).catch(() => { if (vivo) setEditCostos((c) => c || { porDefecto: "", productos: {} }); }); // sin costos guardados: se usa el valor por defecto
+    cargarCostos().then((c) => { if (vivo) setCostos(c); }).catch(() => {}); // sin configuración guardada: valen los valores por defecto
     return () => { vivo = false; };
   }, []);
   // Ventas e instalaciones de TV: el período elegido y el anterior (para la tendencia).
@@ -71,32 +67,22 @@ export default function TableroVentas({ db, session, ui }) {
     return () => { vivo = false; };
   }, [f.desde, f.hasta]);
 
-  const costosVigentes = editCostos || costos; // lo que se edita se ve al instante en los números
-  const base = { ventas: datos.ventas, ofertas: datos.ofertas, auditorias, costos: costosVigentes, incluir: f.incluir };
-  const act = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: f.desde, hasta: f.hasta }) : null), [datos, auditorias, costosVigentes, f]);
-  const ant = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: previo.desde, hasta: previo.hasta }) : null), [datos, auditorias, costosVigentes, f]);
-  const serie = useMemo(() => (rangoOk ? X.serieTiempo({ ...base, desde: f.desde, hasta: f.hasta }) : []), [datos, auditorias, costosVigentes, f]);
+  const base = { ventas: datos.ventas, ofertas: datos.ofertas, auditorias, costos, incluir: f.incluir };
+  const act = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: f.desde, hasta: f.hasta }) : null), [datos, auditorias, costos, f]);
+  const ant = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: previo.desde, hasta: previo.hasta }) : null), [datos, auditorias, costos, f]);
+  const serie = useMemo(() => (rangoOk ? X.serieTiempo({ ...base, desde: f.desde, hasta: f.hasta }) : []), [datos, auditorias, costos, f]);
   const nombreTec = useMemo(() => Object.fromEntries((db.technicians || []).map((t) => [t.id, t.name])), [db.technicians]);
-  const tecnicos = useMemo(() => (rangoOk ? X.porTecnico({ ...base, desde: f.desde, hasta: f.hasta, nombreDe: (id) => nombreTec[id] || "Sin técnico" }) : []), [datos, auditorias, costosVigentes, f, nombreTec]);
+  const tecnicos = useMemo(() => (rangoOk ? X.porTecnico({ ...base, desde: f.desde, hasta: f.hasta, nombreDe: (id) => nombreTec[id] || "Sin técnico" }) : []), [datos, auditorias, costos, f, nombreTec]);
   const productosAnt = useMemo(() => new Map(((ant && ant.productos) || []).map((p) => [p.productId, p])), [ant]);
 
-  // Proyección del Full Fresh con el precio y el costo reales (o los de la presentación si todavía no hay ventas de Full Fresh).
-  const ff = act && act.productos.find((p) => /FULL ?FRESH/.test(plano(p.nombre)));
+  // Proyección del Full Fresh diluido con el precio y el costo reales (o los de la presentación si todavía no hay ventas).
+  const ff = act && act.productos.find((p) => /FULL ?FRESH/.test(plano(p.nombre)) && !X.esPuro(p.nombre));
   const precioFF = ff && ff.unidades > 0 ? ff.venta / ff.unidades : X.PRECIO_FULLFRESH;
-  const costoFF = ff ? ff.costoUnidad : X.costoDe(costosVigentes, null);
+  const costoFF = ff && ff.unidades > 0 ? (ff.costo + ff.comisionRestada) / ff.unidades : X.costoDe(costos, null);
   const proy = X.proyeccion({ precio: precioFF, costo: costoFF, unidadesReales: ff ? ff.unidades : 0 });
   const unidadesFF = ff ? ff.unidades : 0;
 
   const presets = () => { const h = hoyLocal(); return [["Este mes", { desde: X.mesVigente(h).desde, hasta: h }], ["Mes anterior", X.mesAnterior(h)], ["Últimos 30 días", { desde: X.sumarDias(h, -29), hasta: h }], ["Este año", { desde: X.anioVigente(h).desde, hasta: h }]]; };
-  const costoCambiado = editCostos && JSON.stringify(editCostos) !== JSON.stringify(costos);
-  const setCostoProducto = (id, v) => setEditCostos((c) => ({ ...c, productos: { ...c.productos, [id]: v } }));
-  const guardar = async () => {
-    setGuardando(true); setError(""); setAviso("");
-    try { await guardarCostos(editCostos, session.id); setCostos(editCostos); setAviso("Costos de producción guardados."); }
-    catch (e) { setError(`No se pudieron guardar los costos: ${e.message}`); }
-    setGuardando(false);
-  };
-
   const periodo = rangoOk ? `${ui.fmtDate(f.desde)} al ${ui.fmtDate(f.hasta)}` : "";
   const archivo = `tablero_ventas_${f.desde}_${f.hasta}`;
   const exportarExcel = async () => {
@@ -106,8 +92,8 @@ export default function TableroVentas({ db, session, ui }) {
     add("Resumen", [["Período", periodo], ["Descuentos por auditoría", f.incluir === X.INCLUIR_TODOS ? "Validados y por validar" : "Solo validados"], [],
       ["Fuente", "Unidades", "Venta", "Ganancia Biver", "Margen"],
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
-    add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos (incluida en el costo)", "Ganancia", "Margen"],
-      ...act.productos.map((p) => [p.nombre, p.unidades, p.venta, p.costoUnidad, p.costo, p.comision, p.ganancia, p.venta > 0 ? p.ganancia / p.venta : ""])], [36, 10, 14, 14, 14, 22, 14, 10]);
+    add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
+      ...act.productos.map((p) => [p.nombre, p.unidades, p.venta, p.costoUnidad, p.costo, p.comision, p.comisionRestada, p.ganancia, p.venta > 0 ? p.ganancia / p.venta : ""])], [36, 10, 14, 14, 14, 18, 22, 14, 10]);
     add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Descuentos", "Venta total", "Ganancia Biver"],
       ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.descuentos, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 14, 16, 16]);
     add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Descuentos", "Venta total", "Ganancia Biver"],
@@ -119,7 +105,6 @@ export default function TableroVentas({ db, session, ui }) {
   return (
     <div className="amg-tablero">
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
-      {aviso && <div className="amg-alert" style={{ marginBottom: 10, background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}><Check size={15} /> {aviso}</div>}
 
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label style={{ fontSize: 12.5 }}>Desde <input type="date" className="amg-input amg-tab-desde" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
@@ -161,7 +146,7 @@ export default function TableroVentas({ db, session, ui }) {
             </tbody>
           </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
-            <b>Productos:</b> ganancia = venta − unidades × costo de producción (el costo incluye la comisión del técnico). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> el valor completo es venta y ganancia (no tienen costo).
+            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> el valor completo es venta y ganancia (no tienen costo).
           </div>
         </div>
 
@@ -183,11 +168,7 @@ export default function TableroVentas({ db, session, ui }) {
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
             <b>Productos vendidos</b>
-            <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Costo de producción por unidad: incluye producto, envase, etiqueta, transporte, administración y la comisión del técnico.</span>
-            {esAdmin && editCostos && <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}>
-              Costo por defecto <input type="number" min="0" className="amg-input amg-costo-defecto" style={{ width: 100 }} value={editCostos.porDefecto === null ? "" : editCostos.porDefecto} placeholder={String(X.COSTO_DEFECTO)} onChange={(e) => setEditCostos({ ...editCostos, porDefecto: e.target.value })} />
-              <button type="button" className="amg-btn primary amg-guardar-costos" disabled={!costoCambiado || guardando} onClick={guardar}><Save size={13} /> {guardando ? "Guardando..." : "Guardar costos"}</button>
-            </span>}
+            <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>El costo por unidad y el tratamiento de la comisión se configuran en Maestros → Ganancia de ventas.</span>
           </div>
           <TablaOrdenable className="amg-table amg-tab-productos" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Producto</th><th style={th}>Unidades</th><th style={th}>Venta</th><th style={th}>Precio promedio</th><th style={th}>Costo por unidad</th><th style={th}>Costo total</th><th style={th}>Comisión técnicos</th><th style={th}>Ganancia</th><th style={th}>Margen</th><th>Unidades vs anterior</th></tr></thead>
@@ -196,10 +177,8 @@ export default function TableroVentas({ db, session, ui }) {
                 <tr key={p.productId}>
                   <td>{p.nombre}</td><td className="amg-mono" style={th}>{p.unidades.toLocaleString("es-CO")}</td><td className="amg-mono" style={th}>{fmtCOP(p.venta)}</td>
                   <td className="amg-mono" style={th}>{p.unidades > 0 ? fmtCOP(p.venta / p.unidades) : "-"}</td>
-                  <td className="amg-mono" style={th}>{esAdmin && editCostos
-                    ? <input type="number" min="0" className="amg-input amg-costo-input" data-producto={p.productId} style={{ width: 90, textAlign: "right" }} value={editCostos.productos[p.productId] ?? ""} placeholder={String(X.costoDe(editCostos, null))} onChange={(e) => setCostoProducto(p.productId, e.target.value)} />
-                    : fmtCOP(p.costoUnidad)}</td>
-                  <td className="amg-mono" style={th}>{fmtCOP(p.costo)}</td><td className="amg-mono" style={th}>{fmtCOP(p.comision)}</td>
+                  <td className="amg-mono" style={th}>{fmtCOP(p.costoUnidad)}</td>
+                  <td className="amg-mono" style={th}>{fmtCOP(p.costo)}</td><td className="amg-mono" style={th}>{fmtCOP(p.comision)}{p.comisionAparte && <div className="amg-comision-aparte" style={{ fontSize: 10.5, color: "var(--text-faint)", fontFamily: "inherit" }}>se resta aparte</div>}</td>
                   <td className="amg-mono" style={{ ...th, color: p.ganancia < 0 ? "var(--red)" : "inherit" }}>{fmtCOP(p.ganancia)}</td><td className="amg-mono" style={th}>{p.venta > 0 ? pct(p.ganancia / p.venta) : "-"}</td>
                   <td style={{ fontSize: 12 }}><Delta v={X.variacion(p.unidades, (productosAnt.get(p.productId) || {}).unidades)} sufijo="" /></td>
                 </tr>
@@ -224,10 +203,10 @@ export default function TableroVentas({ db, session, ui }) {
         </div>
 
         <div className="amg-card amg-tab-proyeccion" style={{ padding: 14 }}>
-          <div style={{ fontWeight: 600 }}>Proyección comercial · Full Fresh 1 L</div>
+          <div style={{ fontWeight: 600 }}>Proyección comercial · Full Fresh 1 L diluido</div>
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", margin: "2px 0 10px", lineHeight: 1.6 }}>
             Con precio de {fmtCOP(precioFF)} y costo de {fmtCOP(costoFF)} por unidad: ganancia de {fmtCOP(precioFF - costoFF)} por litro ({pct((precioFF - costoFF) / precioFF)}).
-            {ff ? "" : " Todavía no hay ventas de Full Fresh en el período: se usa el precio de la proyección."} En la presentación comercial: $13.000 de venta y $6.364 de costo (ganancia $6.636, 51%).
+            {ff ? "" : " Todavía no hay ventas de Full Fresh diluido en el período: se usa el precio de la proyección."} En la presentación comercial: $13.000 de venta y $6.364 de costo (ganancia $6.636, 51%).
           </div>
           <TablaOrdenable className="amg-table" style={{ fontSize: 12.5, marginBottom: 10 }}>
             <thead><tr><th>Escenario</th><th style={th}>Facturación</th><th style={th}>Ganancia Biver</th><th>Avance con las ventas del período ({unidadesFF.toLocaleString("es-CO")} uds de Full Fresh)</th></tr></thead>
@@ -245,7 +224,7 @@ export default function TableroVentas({ db, session, ui }) {
               ))}
             </tbody>
           </TablaOrdenable>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Valores estimados: los costos reales se validan durante el piloto. Ajusta el costo por unidad en la tabla de productos.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Valores estimados: los costos reales se validan durante el piloto. El costo por unidad se ajusta en Maestros → Ganancia de ventas.</div>
         </div>
       </>)}
     </div>

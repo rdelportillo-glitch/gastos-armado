@@ -2,11 +2,13 @@
 //
 //  Tres fuentes suman a la venta y a la ganancia:
 //   1) Productos vendidos en Comercial → Ventas (Full Fresh, etc.): venta = lo cobrado; ganancia = venta − unidades × costo de producción.
-//      El costo por unidad incluye todo (producto, envase, etiqueta, transporte, comisión del técnico, administración).
+//      El costo por unidad incluye producto, envase, etiqueta, transporte y administración. La comisión del técnico va incluida en ese costo
+//      o se resta aparte, según cada producto (Maestros → Ganancia de ventas).
 //   2) Instalaciones de TV realizadas: venta = lo cobrado al cliente; ganancia = lo que se envía a Biver (valor facturado).
 //   3) Descuentos por auditoría de TV (los que no se tumbaron con «No aplica»): venta y ganancia = el valor del descuento (no tiene costo).
 
-export const COSTO_DEFECTO = 6500; // costo de producción aproximado de un Full Fresh de 1 L
+export const COSTO_DEFECTO = 6500; // costo de producción aproximado de un Full Fresh de 1 L (diluido), comisión incluida
+export const COSTO_PURO = 16000; // Full Fresh puro: su comisión NO va en el costo, se resta aparte
 export const PRECIO_FULLFRESH = 13000; // precio de venta por litro, según la proyección
 export const ESCENARIOS = [200, 500, 1000, 2000]; // unidades de la proyección comercial
 export const ESCENARIO_CLAVE = 1000;
@@ -60,12 +62,28 @@ export function periodoComparable(desde, hasta) {
 export const variacion = (actual, previo) => (num(previo) > 0 ? (num(actual) - num(previo)) / num(previo) : null);
 
 // ------------------------------- Costos -------------------------------
-// costos: { porDefecto, productos: { [productId]: costo por unidad } }
-export function costoDe(costos, productId) {
+// costos: { porDefecto, productos: { [productId]: costo por unidad }, comisionAparte: { [productId]: true | false } }
+export const esPuro = (nombre) => /FULL ?FRESH.*\bPURO\b|\bPURO\b.*FULL ?FRESH/.test(String(nombre || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase());
+const hayValor = (v) => v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v)) && Number(v) >= 0;
+
+// Costo por unidad: el propio del producto; si no tiene, 16.000 para el Full Fresh puro y el costo por defecto para los demás.
+export function costoDe(costos, productId, nombre) {
   const c = costos && costos.productos ? costos.productos[productId] : undefined;
-  if (c !== undefined && c !== null && c !== "" && Number.isFinite(Number(c)) && Number(c) >= 0) return Number(c);
+  if (hayValor(c)) return Number(c);
+  if (esPuro(nombre)) return COSTO_PURO;
   const d = costos && costos.porDefecto;
-  return d !== undefined && d !== null && d !== "" && Number.isFinite(Number(d)) && Number(d) >= 0 ? Number(d) : COSTO_DEFECTO;
+  return hayValor(d) ? Number(d) : COSTO_DEFECTO;
+}
+
+// ¿La comisión del técnico se resta además del costo? Lo configurado; sin configurar, solo en el Full Fresh puro.
+export function comisionAparteDe(costos, productId, nombre) {
+  const v = costos && costos.comisionAparte ? costos.comisionAparte[productId] : undefined;
+  return v === true || v === false ? v : esPuro(nombre);
+}
+
+// Ganancia de un renglón vendido: venta − unidades × costo − la comisión pagada en esa venta, si el producto la resta aparte.
+export function gananciaItem(costos, i) {
+  return num(i.total) - num(i.cantidad) * costoDe(costos, i.productId, i.nombre) - (comisionAparteDe(costos, i.productId, i.nombre) ? num(i.comisionTotal) : 0);
 }
 
 // ------------------------------- Fuentes -------------------------------
@@ -75,10 +93,12 @@ export function productosVendidos(ventas, { desde, hasta, costos }) {
   const m = new Map();
   (ventas || []).filter((v) => v.estado === "Activa" && enRango(v.fecha, desde, hasta)).forEach((v) => {
     (v.items || []).forEach((i) => {
-      const costoU = costoDe(costos, i.productId);
-      const p = m.get(i.productId) || { productId: i.productId, nombre: i.nombre, unidades: 0, venta: 0, comision: 0, costoUnidad: costoU, costo: 0, ganancia: 0 };
+      const costoU = costoDe(costos, i.productId, i.nombre);
+      const aparte = comisionAparteDe(costos, i.productId, i.nombre);
+      const p = m.get(i.productId) || { productId: i.productId, nombre: i.nombre, unidades: 0, venta: 0, comision: 0, comisionAparte: aparte, comisionRestada: 0, costoUnidad: costoU, costo: 0, ganancia: 0 };
       p.unidades += num(i.cantidad); p.venta += num(i.total); p.comision += num(i.comisionTotal);
-      p.costo += num(i.cantidad) * costoU; p.ganancia = p.venta - p.costo; m.set(i.productId, p);
+      p.costo += num(i.cantidad) * costoU; if (aparte) p.comisionRestada += num(i.comisionTotal);
+      p.ganancia = p.venta - p.costo - p.comisionRestada; m.set(i.productId, p);
     });
   });
   return [...m.values()].sort((a, b) => b.venta - a.venta);
@@ -130,7 +150,7 @@ export function serieTiempo({ ventas, ofertas, auditorias, costos, desde, hasta,
   const punto = (f) => { const k = clave(f); if (!puntos.has(k)) puntos.set(k, nuevo(k)); return puntos.get(k); };
   (ventas || []).filter((v) => v.estado === "Activa" && enRango(v.fecha, desde, hasta)).forEach((v) => {
     const pt = punto(v.fecha);
-    (v.items || []).forEach((i) => { pt.ventaProductos += num(i.total); pt.gananciaProductos += num(i.total) - num(i.cantidad) * costoDe(costos, i.productId); pt.unidades += num(i.cantidad); });
+    (v.items || []).forEach((i) => { pt.ventaProductos += num(i.total); pt.gananciaProductos += gananciaItem(costos, i); pt.unidades += num(i.cantidad); });
   });
   ofertasTv(ofertas, { desde, hasta }).forEach((o) => { const pt = punto(o.fecha_prog); pt.ventaTv += num(o.valor_cobrado); pt.gananciaTv += num(o.valor_facturado); });
   descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { punto(a.auditado_at).descuentos += num(a.valor); });
@@ -144,7 +164,7 @@ export function porTecnico({ ventas, ofertas, auditorias, costos, desde, hasta, 
   const g = (k, nombre) => { if (!m.has(k)) m.set(k, { clave: k, nombre: nombre || k, unidades: 0, ventaProductos: 0, gananciaProductos: 0, tvs: 0, ventaTv: 0, gananciaTv: 0, descuentos: 0 }); return m.get(k); };
   (ventas || []).filter((v) => v.estado === "Activa" && enRango(v.fecha, desde, hasta)).forEach((v) => {
     const t = g(v.technicianId, nombreDe(v.technicianId));
-    (v.items || []).forEach((i) => { t.unidades += num(i.cantidad); t.ventaProductos += num(i.total); t.gananciaProductos += num(i.total) - num(i.cantidad) * costoDe(costos, i.productId); });
+    (v.items || []).forEach((i) => { t.unidades += num(i.cantidad); t.ventaProductos += num(i.total); t.gananciaProductos += gananciaItem(costos, i); });
   });
   ofertasTv(ofertas, { desde, hasta }).forEach((o) => { if (!o.tecnico_id) return; const t = g(o.tecnico_id, nombreDe(o.tecnico_id)); t.tvs += televisoresEn(o); t.ventaTv += num(o.valor_cobrado); t.gananciaTv += num(o.valor_facturado); });
   descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const t = a.tecnico_id ? g(a.tecnico_id, nombreDe(a.tecnico_id)) : g(`n:${a.tecnico_nombre || "Sin técnico"}`, a.tecnico_nombre || "Sin técnico"); t.descuentos += num(a.valor); });
