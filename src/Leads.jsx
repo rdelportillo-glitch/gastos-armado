@@ -8,6 +8,7 @@ import * as maestrosApi from "./lib/maestrosApi";
 import { enviarUna } from "./lib/programacion/enviar";
 import { cargarGuiones, porDefecto } from "./lib/guiones";
 import LeadModal from "./LeadModal";
+import { urlCatalogo } from "./lib/tv/catalogoPdf";
 import LeadGuiones from "./LeadGuiones";
 import { telefonoWsp } from "./lib/whatsapp";
 import { OrdenModal } from "./Programacion";
@@ -73,7 +74,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const q = T.plano(f.q), digitos = G.soloDigitos(f.q);
     const porCobro = { porCobrar: (l) => G.seCobra(l) && G.saldo(l) > 0, pagados: (l) => G.estadoCobro(l) === "Pagado", tecnico: (l) => G.enManosTecnico(l) > 0 }[f.cobro];
     return (leads || []).filter((l) => (f.anulados || !l.anulado) && (porCobro ? porCobro(l) : (!f.desde || l.fecha >= f.desde) && (!f.hasta || l.fecha <= f.hasta))
-      && (!f.resultado || l.resultado === f.resultado) && (!f.canal || l.canal === f.canal) && (!f.ciudad || l.ciudad === f.ciudad)
+      && (!f.resultado || G.estadoDe(l) === f.resultado) && (!f.canal || l.canal === f.canal) && (!f.ciudad || l.ciudad === f.ciudad)
       && (!q || T.plano(`${G.numeroDe(l)} ${l.nombre || ""} ${l.ciudad || ""} ${resumenProductos(l.productos)} ${l.orden_no || ""}`).includes(q) || (digitos.length >= 4 && G.soloDigitos(l.telefono).includes(digitos))));
   }, [leads, f]);
   const ind = useMemo(() => G.resumen(visibles), [visibles]);
@@ -169,7 +170,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const libro = XL.utils.book_new();
     const add = (nombre, filas, anchos) => { const h = XL.utils.aoa_to_sheet(filas); h["!cols"] = anchos.map((wch) => ({ wch })); XL.utils.book_append_sheet(libro, h, nombre); };
     add("Gestiones", [["Registro", "Fecha", "Canal", "Cliente", "Teléfono", "Departamento", "Ciudad", "Barrio", "Productos", "Valor cotizado", "Resultado", "Motivo", "Orden", "Estado del servicio", "Valor a cobrar", "Recibido", "Saldo", "Cobro", "Objeciones", "Notas"],
-      ...visibles.map((l) => [G.numeroDe(l), l.fecha, l.canal, l.nombre || "", l.telefono, l.departamento || "", l.ciudad || "", l.barrio || "", resumenProductos(l.productos), Number(l.valor_cotizado) || 0, l.anulado ? "Anulado" : l.resultado, l.motivo || "", l.orden_no || "", estadoServicio(l), G.seCobra(l) ? G.valorCobrar(l) : "", G.cobrado(l), G.seCobra(l) ? G.saldo(l) : "", G.estadoCobro(l), (l.objeciones || []).join(", "), (l.gestiones || []).map((g) => g.nota).filter(Boolean).join(" | ")])],
+      ...visibles.map((l) => [G.numeroDe(l), l.fecha, l.canal, l.nombre || "", l.telefono, l.departamento || "", l.ciudad || "", l.barrio || "", resumenProductos(l.productos), Number(l.valor_cotizado) || 0, l.anulado ? "Anulado" : G.estadoDe(l), l.motivo || "", l.orden_no || "", estadoServicio(l), G.seCobra(l) ? G.valorCobrar(l) : "", G.cobrado(l), G.seCobra(l) ? G.saldo(l) : "", G.estadoCobro(l), (l.objeciones || []).join(", "), (l.gestiones || []).map((g) => g.nota).filter(Boolean).join(" | ")])],
       [11, 11, 11, 24, 13, 16, 18, 16, 40, 14, 20, 24, 11, 18, 14, 12, 12, 11, 30, 50]);
     add("Pagos", [["Registro", "Orden", "Cliente", "Fecha del pago", "Valor", "Forma", "Recibe", "Entregado a Biver", "Referencia", "Anulado"],
       ...visibles.flatMap((l) => (l.pagos || []).map((p) => [G.numeroDe(l), l.orden_no || "", l.nombre || l.telefono, p.fecha, Number(p.valor) || 0, p.forma, p.recibio, p.recibio === "Técnico" ? (p.entregado ? "SI" : "NO") : "", p.referencia || "", p.anulado ? p.anulado_motivo : ""]))], [11, 11, 26, 13, 12, 18, 10, 16, 20, 24]);
@@ -201,7 +202,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12, alignItems: "center" }}>
         <label style={{ fontSize: 12.5 }}>Desde <input type="date" className="amg-input amg-l-desde" style={{ width: 140 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>Hasta <input type="date" className="amg-input amg-l-hasta" style={{ width: 140 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
-        <select className="amg-select amg-l-resultado" style={{ width: 190 }} value={f.resultado} onChange={(e) => setF({ ...f, resultado: e.target.value })}><option value="">Todos los resultados</option>{G.RESULTADOS.map((r) => <option key={r}>{r}</option>)}</select>
+        <select className="amg-select amg-l-resultado" style={{ width: 190 }} value={f.resultado} onChange={(e) => setF({ ...f, resultado: e.target.value })}><option value="">Todos los resultados</option>{G.ESTADOS.map((r) => <option key={r}>{r}</option>)}</select>
         <select className="amg-select amg-l-canal" style={{ width: 150 }} value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value })}><option value="">Todos los canales</option>{G.CANALES.map((r) => <option key={r}>{r}</option>)}</select>
         <select className="amg-select amg-l-ciudad" style={{ width: 180 }} value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })}><option value="">Todas las ciudades</option>{ciudades.map((r) => <option key={r}>{r}</option>)}</select>
         <select className="amg-select amg-l-cobro" style={{ width: 215 }} title="Los filtros de cobro miran todas las fechas" value={f.cobro} onChange={(e) => setF({ ...f, cobro: e.target.value })}><option value="">Todos los cobros</option><option value="porCobrar">Por cobrar (todas las fechas)</option><option value="pagados">Pagados (todas las fechas)</option><option value="tecnico">Plata en manos del técnico</option></select>
@@ -212,9 +213,10 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
         </span>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 12 }}>
         <ui.StatCard label="Contactos" value={ind.total} sub={`${ind.seguimiento} en seguimiento`} />
         <ui.StatCard label="Cotizaciones efectivas" value={ind.efectivas} sub={`${pct(ind.efectividad)} de efectividad`} />
+        <ui.StatCard label="Abandonos" value={ind.abandonos} sub="Dejaron de responder" />
         <ui.StatCard label="Sin cobertura" value={ind.sinCobertura} sub={ind.noPrestamos ? `${ind.noPrestamos} piden algo que no prestamos` : "No se pudieron atender"} />
         <ui.StatCard label="Valor cotizado" value={cop(ind.valorCotizado)} sub="En los registros filtrados" />
         <ui.StatCard label="Valor efectivo" value={cop(ind.valorEfectivo)} sub="De las cotizaciones efectivas" />
@@ -242,8 +244,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
                   <td>{l.ciudad || "-"}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{[l.barrio, l.departamento].filter(Boolean).join(" · ")}</div></td>
                   <td><ui.HoverText text={resumenProductos(l.productos) || "-"} maxChars={36} /></td>
                   <td className="amg-mono" style={{ textAlign: "right" }}>{Number(l.valor_cotizado) ? cop(l.valor_cotizado) : "-"}</td>
-                  <td>{l.anulado ? <ui.Badge text="Anulado" color="gray" /> : <ui.Badge text={l.resultado} color={G.COLOR_RESULTADO[l.resultado]} />}
-                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : l.motivo || ""}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
+                  <td>{l.anulado ? <ui.Badge text="Anulado" color="gray" /> : <ui.Badge text={G.estadoDe(l)} color={G.COLOR_RESULTADO[G.estadoDe(l)]} />}
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
                   <td>{G.estadoCobro(l) ? (<><ui.Badge text={G.estadoCobro(l)} color={G.COLOR_COBRO[G.estadoCobro(l)]} />{G.saldo(l) > 0 && <div className="amg-mono" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Saldo {cop(G.saldo(l))}</div>}</>) : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {telefonoWsp(l.telefono) && <a className="amg-btn ghost amg-l-wsp" style={{ padding: 4 }} title="Abrir el chat de WhatsApp" href={`https://wa.me/${telefonoWsp(l.telefono)}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /></a>}
@@ -262,7 +264,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {tab === "indicadores" && (
         <div style={{ display: "grid", gap: 12 }}>
-          {tablaGrupos("Por resultado", G.agrupar(visibles, (l) => l.resultado), "Resultado", "amg-g-resultado")}
+          {tablaGrupos("Por resultado", G.agrupar(visibles, G.estadoDe), "Resultado", "amg-g-resultado")}
           {tablaGrupos("Dónde nos escriben", G.agrupar(visibles, (l) => [l.ciudad, l.departamento].filter(Boolean).join(", ")), "Ciudad", "amg-g-ciudad")}
           {tablaGrupos("Por canal", G.agrupar(visibles, (l) => l.canal), "Canal", "amg-g-canal")}
           <div className="amg-card amg-g-producto" style={{ overflowX: "auto" }}>
@@ -285,7 +287,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
         </div>
       )}
 
-      {tab === "guiones" && <LeadGuiones guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
+      {tab === "guiones" && <LeadGuiones catalogoSubido={urlCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
       {form && <LeadModal ui={ui} session={session} leads={leads} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}

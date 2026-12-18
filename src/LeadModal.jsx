@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
-import { llenar } from "./lib/guiones";
+import { llenar, PASOS_SIN_RESPUESTA } from "./lib/guiones";
+import { urlCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { telefonoWsp } from "./lib/whatsapp";
 import * as TV from "./lib/tv/tvData";
@@ -17,7 +18,7 @@ import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
    WhatsApp se abre con el texto escrito; quien atiende lo envía.
 ============================================================================ */
 
-const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
+const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["sinrespuesta", "Sin respuesta"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 const vacio = () => ({ linea: "", sublinea: "", cantidad: 1, detalle: "" });
 const primero = (s) => String(s || "").trim().split(/\s+/)[0] || "";
@@ -25,12 +26,12 @@ const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "");
 const grid = { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 };
 
 // Mensaje sugerido: editable antes de copiarlo o abrirlo en WhatsApp.
-function Guion({ titulo, texto, telefono, clave }) {
+function Guion({ titulo, texto, telefono, clave, onUsar }) {
   const [propio, setPropio] = useState(null); // lo ajustado a mano para este cliente
   const [copiado, setCopiado] = useState(false);
   const valor = propio && propio.de === texto ? propio.texto : texto;
   const numero = telefonoWsp(telefono);
-  const copiar = async () => { try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
+  const copiar = async () => { if (onUsar) onUsar(); try { await navigator.clipboard.writeText(valor); setCopiado(true); setTimeout(() => setCopiado(false), 1500); } catch (e) { window.prompt("Copia el mensaje:", valor); } };
   return (
     <div className="amg-guion" data-guion={clave} style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, background: "var(--panel-2)", marginTop: 10 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
@@ -38,7 +39,7 @@ function Guion({ titulo, texto, telefono, clave }) {
         <span style={{ display: "flex", gap: 6 }}>
           <button type="button" className="amg-btn ghost amg-guion-copiar" style={{ fontSize: 12, padding: "2px 8px" }} onClick={copiar}>{copiado ? <Check size={12} /> : <Copy size={12} />} {copiado ? "Copiado" : "Copiar"}</button>
           {numero
-            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer"><MessageCircle size={12} /> Abrir en WhatsApp</a>
+            ? <a className="amg-btn amg-guion-wsp" style={{ fontSize: 12, padding: "2px 8px", textDecoration: "none" }} href={`https://wa.me/${numero}?text=${encodeURIComponent(valor)}`} target="_blank" rel="noreferrer" onClick={onUsar}><MessageCircle size={12} /> Abrir en WhatsApp</a>
             : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono para abrir WhatsApp</span>}
         </span>
       </div>
@@ -61,6 +62,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const [objeciones, setObjeciones] = useState(() => [...(lead?.objeciones || [])]);
   const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
   const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
+  const [enviados, setEnviados] = useState({}); // recordatorios copiados o abiertos en WhatsApp en esta visita
   const [error, setError] = useState(aviso || "");
   const [busy, setBusy] = useState(false);
 
@@ -98,6 +100,7 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const datosGuion = {
     nombre: capital(primero(f.nombre)), asesor: capital(primero(session.name)), ciudad: f.ciudad || "tu zona",
     productos: G.cotizados(todos).map((p) => `• ${p.cantidad} x ${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    web: guiones.web || "", catalogo: guiones.catalogo || urlCatalogo(tvCfg.catalogo),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
@@ -107,7 +110,14 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
   const activas = guiones.objeciones.filter((o) => o.activo !== false);
   const marcar = (titulo) => { setObjeciones((l) => (l.includes(titulo) ? l : [...l, titulo])); setAbierta(titulo); };
   const quitar = (titulo) => { setObjeciones((l) => l.filter((x) => x !== titulo)); setAbierta(""); };
-  const cambiarResultado = (r) => setF((x) => ({ ...x, resultado: r, motivo: r === "No efectiva" ? x.motivo || objeciones.slice(-1)[0] || "" : x.motivo }));
+  // «Abandono» es No efectiva con ese motivo.
+  const cambiarResultado = (r) => setF((x) => {
+    if (r === G.ABANDONO) return { ...x, resultado: "No efectiva", motivo: G.MOTIVO_ABANDONO };
+    const antes = x.motivo === G.MOTIVO_ABANDONO ? "" : x.motivo;
+    return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
+  });
+  const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
+  const abandono = G.estadoDe(f) === G.ABANDONO;
 
   const guardar = async (yProgramar) => {
     setError("");
@@ -124,8 +134,9 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
     }
     if (yProgramar && conTv && !renglonTv) return falta("cotizacion", "Pregúntale si requiere la instalación del TV y el soporte, y marca Sí o No.");
     if (f.resultado === "No efectiva" && !f.motivo) return falta("cierre", "Elige el motivo por el que no quiso el servicio.");
-    const cambio = !lead || lead.resultado !== f.resultado || f.nota.trim();
-    const gestiones = [...(lead?.gestiones || []), ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: f.resultado, nota: f.nota.trim() }] : [])];
+    const cambio = !lead || G.estadoDe(lead) !== G.estadoDe(f) || f.nota.trim();
+    const recordatorios = PASOS_SIN_RESPUESTA.filter(([k]) => enviados[k]).map(([k, t]) => ({ fecha: enviados[k], usuario: session.name || "", resultado: G.estadoDe(f), nota: `${t} enviado`, paso: k }));
+    const gestiones = [...(lead?.gestiones || []), ...recordatorios, ...(cambio ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), nota: f.nota.trim() }] : [])];
     const { nota, ...datos } = f;
     setBusy(true);
     try {
@@ -255,13 +266,28 @@ export default function LeadModal({ ui, session, leads, lead, pasoInicial, aviso
         {abierta && guiones.objeciones.filter((o) => o.titulo === abierta).map((o) => <Guion key={o.id} clave={`obj-${o.id}`} titulo={o.titulo} telefono={f.telefono} texto={llenar(o.texto, datosGuion)} />)}
       </>)}
 
+      {paso === "sinrespuesta" && (<>
+        <div style={{ fontSize: 12.5, color: "var(--text-dim)" }}>El cliente dejó de responder: envía los mensajes en orden. Si no contesta, despídelo y ciérralo como <b>Abandono</b>.</div>
+        {PASOS_SIN_RESPUESTA.map(([k, t, cuando]) => (
+          <div key={k} className="amg-sr" data-sr={k}>
+            <Guion clave={k} titulo={`${t} (${cuando.toLowerCase()})`} telefono={f.telefono} texto={llenar(guiones.pasos[k], datosGuion)} onUsar={() => setEnviados((x) => ({ ...x, [k]: new Date().toISOString() }))} />
+            {enviados[k] ? <div className="amg-sr-estado" style={{ fontSize: 11.5, color: "var(--green)", marginTop: 3 }}><Check size={11} /> Enviado. Queda registrado al pulsar Guardar.</div>
+              : enviadoAntes(k) ? <div className="amg-sr-estado" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 3 }}>Ya se envió el {ui.fmtDate(String(enviadoAntes(k).fecha).slice(0, 10))}{enviadoAntes(k).usuario ? ` · ${enviadoAntes(k).usuario}` : ""}.</div> : null}
+          </div>
+        ))}
+        {abandono
+          ? <div className="amg-sr-cerrado" style={{ fontSize: 12.5, marginTop: 10 }}>Queda como <b>Abandono</b>. Pulsa <b>Guardar</b>. Si vuelve a escribir, cambia el resultado en Cierre.</div>
+          : !lead?.orden_no && <button type="button" className="amg-btn amg-l-abandono" style={{ marginTop: 10 }} onClick={() => cambiarResultado(G.ABANDONO)}><Ban size={13} /> Cerrar como Abandono</button>}
+      </>)}
+
       {paso === "cierre" && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={f.resultado} onChange={(e) => cambiarResultado(e.target.value)}>{G.RESULTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
-          {f.resultado === "No efectiva" ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
+          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={G.estadoDe(f)} onChange={(e) => cambiarResultado(e.target.value)}>{G.ESTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
+          {f.resultado === "No efectiva" && !abandono ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué se habló, cuándo volver a escribir..." /></div>
         </div>
         {lead?.orden_no ? guion("programado", "Confirmar la programación")
+          : abandono ? guion("inactividad", "Despedida por inactividad")
           : f.resultado === "No efectiva" ? guion("despedida", "Despedida")
             : f.resultado === "Sin cobertura" ? guion("sinCobertura", "Sin cobertura")
               : (<>{guion("cierre", "Cierre")}{f.resultado === "En seguimiento" && lead && guion("seguimiento", "Seguimiento")}</>)}

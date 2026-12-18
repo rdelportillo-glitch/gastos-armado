@@ -17,7 +17,12 @@ export const llevaTv = (productos, sublineas) => muebles(productos).some((p) => 
 
 export const CANALES = ["WhatsApp", "Instagram", "Facebook", "TikTok", "Google", "Referido", "Llamada", "Otro"];
 export const RESULTADOS = ["En seguimiento", "Efectiva", "No efectiva", "Sin cobertura", "No prestamos el servicio"];
-export const COLOR_RESULTADO = { "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
+// «Abandono» (dejó de responder) se guarda como No efectiva con ese motivo: se ve y se filtra como un resultado aparte.
+export const MOTIVO_ABANDONO = "Abandonó la conversación";
+export const ABANDONO = "Abandono";
+export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3)];
+export const estadoDe = (l) => (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO ? ABANDONO : l.resultado);
+export const COLOR_RESULTADO = { Abandono: "gray", "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
 export const FORMAS_PAGO = ["Efectivo", "Transferencia", "Nequi / Daviplata", "Otro"];
 export const RECIBE = ["Biver", "Técnico"];
 export const COLOR_COBRO = { Pendiente: "red", Abono: "amber", Pagado: "green", "Sin valor": "gray" };
@@ -76,11 +81,11 @@ export function mismoTelefono(leads, telefono, idActual) {
 export function resumen(leads) {
   const l = leads.filter((x) => !x.anulado);
   const cuantos = (r) => l.filter((x) => x.resultado === r).length;
-  const efectivas = cuantos("Efectiva"), sinCobertura = cuantos("Sin cobertura"), seguimiento = cuantos("En seguimiento"), noEfectivas = cuantos("No efectiva"), noPrestamos = cuantos("No prestamos el servicio");
+  const efectivas = cuantos("Efectiva"), sinCobertura = cuantos("Sin cobertura"), seguimiento = cuantos("En seguimiento"), abandonos = l.filter((x) => estadoDe(x) === ABANDONO).length, noEfectivas = cuantos("No efectiva") - abandonos, noPrestamos = cuantos("No prestamos el servicio");
   // La efectividad se mide sobre lo que se podía vender: sin los que no tienen cobertura ni piden algo que no hacemos.
   const vendibles = l.length - sinCobertura - noPrestamos;
   return {
-    total: l.length, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
+    total: l.length, abandonos, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
     efectividad: vendibles > 0 ? efectivas / vendibles : null,
     valorCotizado: l.reduce((s, x) => s + (Number(x.valor_cotizado) || 0), 0),
     valorEfectivo: l.filter((x) => x.resultado === "Efectiva").reduce((s, x) => s + valorCobrar(x), 0),
@@ -125,7 +130,7 @@ export function porProducto(leads) {
 export function porObjecion(leads) {
   const m = new Map();
   leads.filter((x) => !x.anulado).forEach((x) => {
-    new Set([...(x.objeciones || []), ...(x.resultado === "No efectiva" && x.motivo ? [x.motivo] : [])]).forEach((o) => {
+    new Set([...(x.objeciones || []), ...(x.resultado === "No efectiva" && x.motivo && x.motivo !== MOTIVO_ABANDONO ? [x.motivo] : [])]).forEach((o) => {
       const g = m.get(plano(o)) || { objecion: o, veces: 0, efectivas: 0, noEfectivas: 0 };
       g.veces++; if (x.resultado === "Efectiva") g.efectivas++; if (x.resultado === "No efectiva") g.noEfectivas++;
       m.set(plano(o), g);
