@@ -2218,8 +2218,23 @@ function nextPersonCode(technicians, category) {
   return `${prefix}-${pad2(next)}`;
 }
 
+// Situación de una persona frente a la APP Biver según Personal. Al cargue de la APP solo salen las que están en "usa" (marcadas y con ID).
+const estadoAppBiver = (t) => {
+  const conId = !!String(t.appBiverId || "").trim();
+  if (t.usaAppBiver) return conId ? "usa" : "sinId";
+  return conId ? "sinMarca" : "no";
+};
+const FILTROS_APP_BIVER = [
+  ["tiene", "Tienen o usan la App", (e) => e !== "no"],
+  ["usa", "Usan la App", (e) => e === "usa"],
+  ["sinId", "Usan la App, falta el ID", (e) => e === "sinId"],
+  ["sinMarca", "Con ID, sin marcar que la usan", (e) => e === "sinMarca"],
+  ["no", "No tienen la App", (e) => e === "no"],
+];
+
 function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
   const [q, setQ] = useState("");
+  const [app, setApp] = useState(""); // filtro por la APP Biver (FILTROS_APP_BIVER)
   const [status, setStatus] = useState("Activo"); // por defecto solo los activos; "Todos los estados" muestra también inactivos y retirados
   const [depto, setDepto] = useState("");
   const [categoria, setCategoria] = useState("");
@@ -2240,13 +2255,16 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
 
   const departamentos = useMemo(() => Array.from(new Set(db.technicians.map((t) => t.department).filter(Boolean))).sort(), [db.technicians]);
 
-  const rows = db.technicians.filter((t) =>
+  // Con los demás filtros aplicados: de aquí salen las cantidades que muestra el filtro de la APP.
+  const sinFiltroApp = db.technicians.filter((t) =>
     (!status || t.status === status) &&
     (!depto || t.department === depto) &&
     (!categoria || (t.category || "Técnico de campo") === categoria) &&
     (!q.trim() || (t.name + t.code + t.city + (t.department || "")).toLowerCase().includes(q.toLowerCase()))
-  ).sort((a, b) => {
-    const val = (t) => sort.field === "gasto" ? (gastoPorTecnico[t.id] || 0) : (t[sort.field] || "");
+  );
+  const pasaApp = (FILTROS_APP_BIVER.find(([k]) => k === app) || [])[2];
+  const rows = sinFiltroApp.filter((t) => !pasaApp || pasaApp(estadoAppBiver(t))).sort((a, b) => {
+    const val = (t) => sort.field === "gasto" ? (gastoPorTecnico[t.id] || 0) : sort.field === "appBiver" ? FILTROS_APP_BIVER.findIndex(([k]) => k === estadoAppBiver(t)) : (t[sort.field] || "");
     const av = val(a), bv = val(b);
     let cmp = typeof av === "number" ? av - bv : String(av).localeCompare(String(bv), "es");
     if (cmp === 0) cmp = (a.code || "").localeCompare(b.code || "", "es"); // desempate estable por código
@@ -2322,6 +2340,9 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
         <select className="amg-select" style={{ width: 180 }} value={depto} onChange={(e) => setDepto(e.target.value)}>
           <option value="">Todos los departamentos</option>{departamentos.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
+        <select className="amg-select amg-filtro-app" style={{ width: 250 }} value={app} onChange={(e) => setApp(e.target.value)} title="Según la marca «Usa la APP Biver» y el ID de la APP de cada ficha">
+          <option value="">APP Biver: todos</option>{FILTROS_APP_BIVER.map(([k, nombre, pasa]) => <option key={k} value={k}>{nombre} ({sinFiltroApp.filter((t) => pasa(estadoAppBiver(t))).length})</option>)}
+        </select>
         {canChangeStatus && <button className="amg-btn amg-exportar-personal" title="Descarga un Excel con todos los datos de todo el personal (activos, inactivos y retirados)" onClick={exportarPersonal}><Download size={14} /> Exportar personal</button>}
         {canChangeStatus && <button className="amg-btn" title="Llena banco, tipo y número de cuenta, identificación y titular desde la hoja de pagos" onClick={() => setImportarBancos(true)}><Upload size={14} /> Importar datos bancarios</button>}
         {canEdit && <button className="amg-btn" title="Crear varias personas desde un Excel (descarga la plantilla con ejemplos)" onClick={() => setImportarPersonas(true)}><Upload size={14} /> Importar personas</button>}
@@ -2339,6 +2360,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
             <SortableTh label="Ciudad" field="city" sort={sort} setSort={setSort} />
             <SortableTh label="Cargo" field="type" sort={sort} setSort={setSort} />
             <SortableTh label="Estado" field="status" sort={sort} setSort={setSort} />
+            <SortableTh label="APP Biver" field="appBiver" sort={sort} setSort={setSort} />
             <SortableTh label="Gasto acumulado" field="gasto" sort={sort} setSort={setSort} />
             <th></th>
           </tr></thead>
@@ -2350,6 +2372,12 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
                 <td><Badge text={t.category || "Técnico de campo"} color={t.category === "Administrativo" ? "blue" : "amber"} /></td>
                 <td>{t.department || "-"}</td><td>{t.city}</td><td>{t.type}</td>
                 <td><Badge text={t.status} color={statusColor(t.status)} /></td>
+                <td className="amg-col-app" style={{ whiteSpace: "nowrap" }}>
+                  {estadoAppBiver(t) === "usa" && <Badge text={`Usa · ${t.appBiverId}`} color="green" />}
+                  {estadoAppBiver(t) === "sinId" && <Badge text="Usa · falta ID" color="amber" />}
+                  {estadoAppBiver(t) === "sinMarca" && <Badge text={`ID ${t.appBiverId} · sin marcar`} color="blue" />}
+                  {estadoAppBiver(t) === "no" && <span style={{ color: "var(--text-faint)" }}>-</span>}
+                </td>
                 <td className="amg-mono">{fmtCOP(gastoPorTecnico[t.id] || 0)}</td>
                 <td style={{ display: "flex", gap: 4 }}>
                   {canEdit && <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setEditing(t)}><Pencil size={14} /></button>}
