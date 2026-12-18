@@ -22,6 +22,7 @@ export const PASOS_GUION = [
   { key: "recordatorio1", titulo: "Sin respuesta · recordatorio 1", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Quedamos pendientes de tu respuesta. ¿Te ayudo con la cotización de tu armado?" },
   { key: "recordatorio2", titulo: "Sin respuesta · recordatorio 2 (incentivo)", texto: "{nombre}, todavía puedo apartarte el día y la hora que mejor te queden. Un técnico deja tu mueble armado y asegurado, sin que tengas que preocuparte por piezas ni herramientas. ¿Te programo?" },
   { key: "inactividad", titulo: "Sin respuesta · despedida por inactividad", texto: "{nombre}, como no hemos tenido respuesta, por ahora cerramos esta conversación. Cuando necesites armar o instalar tus muebles, aquí estaremos. ¡Que estés muy bien!\nConoce nuestros servicios en nuestra página web: {web}\nTe compartimos nuestro catálogo: {catalogo}" },
+  { key: "vacantes", titulo: "Pregunta por vacantes (trabaja con nosotros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por tu interés en trabajar con nosotros. Las postulaciones las recibimos en nuestra página:\nhttps://biver.com.co/trabaja-con-nosotros\nRegistra allí tus datos y, si tu perfil se ajusta, el equipo te contactará. ¡Muchos éxitos!" },
   { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" },
 ];
 
