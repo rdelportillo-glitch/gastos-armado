@@ -16,18 +16,20 @@ export async function cargarOfertasRealizadas({ desde, hasta }) {
   return out;
 }
 
-// Costo de producción por unidad: un valor por defecto y, si hace falta, uno por producto. Se guarda en la configuración (solo el administrador escribe).
+// Cálculo de la ganancia: costo por defecto, costo por producto y si la comisión se resta aparte (Maestros → Ganancia de ventas).
+// Se guarda en la configuración (solo el administrador escribe).
 const CLAVE = "ventas_costos";
 export async function cargarCostos() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {};
-  return { porDefecto: v.porDefecto ?? "", productos: v.productos || {} };
+  return { porDefecto: v.porDefecto ?? "", productos: v.productos || {}, comisionAparte: v.comisionAparte || {} };
 }
 export async function guardarCostos(costos, userId) {
   const limpio = {
     porDefecto: costos.porDefecto === "" || costos.porDefecto === null || costos.porDefecto === undefined ? null : Number(costos.porDefecto),
     productos: Object.fromEntries(Object.entries(costos.productos || {}).filter(([, v]) => v !== "" && v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0).map(([k, v]) => [k, Number(v)])),
+    comisionAparte: Object.fromEntries(Object.entries(costos.comisionAparte || {}).filter(([, v]) => v === true || v === false)),
   };
   const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value: limpio, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);

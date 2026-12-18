@@ -26,6 +26,7 @@ import ReporteGestiones from "./ReporteGestiones";
 import BajasTecnico from "./BajasTecnico";
 import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
+import MaestroGananciaVentas from "./MaestroGananciaVentas";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
 import ArmadosModule from "./Armados";
@@ -2730,6 +2731,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
     { key: "cambio", label: "Cambio de técnico" },
     { key: "informejamar", label: "Informe de cierre" },
     { key: "gestiones", label: "Llamadas y gestiones" },
+    { key: "ganancia", label: "Ganancia de ventas" },
     { key: "permisos", label: "Permisos por rol" },
   ];
   return (
@@ -2738,6 +2740,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
         {TABLAS.map((t) => <div key={t.key} className={`amg-tab ${tabla === t.key ? "active" : ""}`} onClick={() => setTabla(t.key)}>{t.label}</div>)}
       </div>
       {tabla === "gestiones" && <MaestroHorasGestion db={db} persist={persist} addAudit={addAudit} session={session} />}
+      {tabla === "ganancia" && <MaestroGananciaVentas db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "coordinadores" && <MaestroCoordinadores db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "almacenes" && <MaestroAlmacenes db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "tv" && <TVConfiguracion db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
