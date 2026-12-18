@@ -23,6 +23,11 @@ export const PASOS_GUION = [
   { key: "recordatorio2", titulo: "Sin respuesta · recordatorio 2 (incentivo)", texto: "{nombre}, todavía puedo apartarte el día y la hora que mejor te queden. Un técnico deja tu mueble armado y asegurado, sin que tengas que preocuparte por piezas ni herramientas. ¿Te programo?" },
   { key: "inactividad", titulo: "Sin respuesta · despedida por inactividad", texto: "{nombre}, como no hemos tenido respuesta, por ahora cerramos esta conversación. Cuando necesites armar o instalar tus muebles, aquí estaremos. ¡Que estés muy bien!\nConoce nuestros servicios en nuestra página web: {web}\nTe compartimos nuestro catálogo: {catalogo}" },
   { key: "vacantes", titulo: "Pregunta por vacantes (trabaja con nosotros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por tu interés en trabajar con nosotros. Las postulaciones las recibimos en nuestra página:\nhttps://biver.com.co/trabaja-con-nosotros\nRegistra allí tus datos y, si tu perfil se ajusta, el equipo te contactará. ¡Muchos éxitos!" },
+  { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
+  { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
+  { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
+  { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." },
+  { key: "jamarNoEsta", titulo: "Consulta de servicio · no está registrado", texto: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar." },
   { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" },
 ];
 
@@ -66,5 +71,5 @@ export function llenar(texto, datos) {
   const vacios = ["web", "catalogo"].filter((k) => k in datos && !datos[k]);
   const util = String(texto || "").split("\n").filter((l) => !vacios.some((k) => l.includes(`{${k}}`))).join("\n");
   return util.replace(/\{(\w+)\}/g, (m, k) => (k in datos ? String(datos[k] ?? "") : m))
-    .replace(/[ \t]+([,.!?])/g, "$1").replace(/¡Hola ,/g, "¡Hola,").replace(/ {2,}/g, " ").replace(/^[ ,]+/gm, "").trim();
+    .replace(/[ \t]+([,.!?])/g, "$1").replace(/¡Hola ,/g, "¡Hola,").replace(/ {2,}/g, " ").replace(/^ *,[ ,]*(\p{L})?/gmu, (_, l) => (l || "").toUpperCase()).replace(/^ +/gm, "").trim(); // sin nombre, la frase empieza en mayúscula
 }

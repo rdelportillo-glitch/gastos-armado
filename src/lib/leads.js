@@ -24,13 +24,17 @@ export const ABANDONO = "Abandono";
 // «Vacante» (pregunta por trabajo) se guarda como No prestamos el servicio con ese motivo. No es un cliente: no entra en las cifras de ventas.
 export const MOTIVO_VACANTE = "Pregunta por vacantes";
 export const VACANTE = "Vacante";
-export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE];
+// «Consulta Jamar»: ya es cliente de Jamar y pregunta por la ruta o la hora de su servicio. Tampoco es una venta.
+export const MOTIVO_CONSULTA = "Consulta de servicio Jamar";
+export const CONSULTA = "Consulta Jamar";
+export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE, CONSULTA];
 export const estadoDe = (l) => {
   if (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO) return ABANDONO;
-  return l.resultado === "No prestamos el servicio" && l.motivo === MOTIVO_VACANTE ? VACANTE : l.resultado;
+  if (l.resultado !== "No prestamos el servicio") return l.resultado;
+  return l.motivo === MOTIVO_VACANTE ? VACANTE : l.motivo === MOTIVO_CONSULTA ? CONSULTA : l.resultado;
 };
-export const comerciales = (leads) => leads.filter((l) => estadoDe(l) !== VACANTE);
-export const COLOR_RESULTADO = { Abandono: "gray", Vacante: "blue", "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
+export const comerciales = (leads) => leads.filter((l) => ![VACANTE, CONSULTA].includes(estadoDe(l)));
+export const COLOR_RESULTADO = { Abandono: "gray", Vacante: "blue", "Consulta Jamar": "blue", "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
 export const FORMAS_PAGO = ["Efectivo", "Transferencia", "Nequi / Daviplata", "Otro"];
 export const RECIBE = ["Biver", "Técnico"];
 export const COLOR_COBRO = { Pendiente: "red", Abono: "amber", Pagado: "green", "Sin valor": "gray" };
@@ -101,7 +105,7 @@ export function resumen(leads) {
   // La efectividad se mide sobre lo que se podía vender: sin los que no tienen cobertura ni piden algo que no hacemos.
   const vendibles = l.length - sinCobertura - noPrestamos;
   return {
-    total: l.length, vacantes: vigentes.length - l.length, abandonos, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
+    total: l.length, vacantes: vigentes.filter((x) => estadoDe(x) === VACANTE).length, consultas: vigentes.filter((x) => estadoDe(x) === CONSULTA).length, abandonos, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
     efectividad: vendibles > 0 ? efectivas / vendibles : null,
     valorCotizado: l.reduce((s, x) => s + (Number(x.valor_cotizado) || 0), 0),
     valorEfectivo: l.filter((x) => x.resultado === "Efectiva").reduce((s, x) => s + valorCobrar(x), 0),

@@ -38,7 +38,7 @@ export default function LeadGuiones({ guiones, catalogoSubido, session, db, pers
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
       {msg && <div className="amg-alert" style={{ marginBottom: 10, ...okBox }}><Check size={15} /> {msg}</div>}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-        <span style={{ fontSize: 12, color: "var(--text-faint)", flex: "1 1 320px", lineHeight: 1.6 }}>Se completan solos con los datos del cliente: {"{nombre} {asesor} {ciudad} {productos} {valor} {saldo} {orden} {fecha} {web} {catalogo}"}.</span>
+        <span style={{ fontSize: 12, color: "var(--text-faint)", flex: "1 1 320px", lineHeight: 1.6 }}>Se completan solos con los datos del cliente: {"{nombre} {asesor} {ciudad} {productos} {valor} {saldo} {orden} {fecha} {web} {catalogo} {servicio} {tecnico} {estado}"}.</span>
         {esAdmin && <button type="button" className="amg-btn primary amg-gu-guardar" disabled={!cambiado || busy || repetido} onClick={guardar}><Save size={13} /> {busy ? "Guardando..." : "Guardar guiones"}</button>}
       </div>
       {repetido && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> Hay dos objeciones con el mismo nombre.</div>}
