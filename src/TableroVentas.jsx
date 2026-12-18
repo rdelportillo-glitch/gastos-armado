@@ -40,7 +40,7 @@ function Tarjeta({ label, valor, delta, nota, accent }) {
 }
 
 export default function TableroVentas({ db, ui }) {
-  const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: X.mesVigente(h).desde, hasta: h, incluir: X.INCLUIR_TODOS }; });
+  const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: X.mesVigente(h).desde, hasta: h, incluir: X.INCLUIR_VALIDADOS }; }); // por defecto, solo los descuentos que aplicaron
   const [datos, setDatos] = useState({ ventas: [], ofertas: [] });
   const [auditorias, setAuditorias] = useState([]);
   const [costos, setCostos] = useState({ porDefecto: "", productos: {}, comisionAparte: {} }); // Maestros → Ganancia de ventas
@@ -83,13 +83,20 @@ export default function TableroVentas({ db, ui }) {
   const unidadesFF = ff ? ff.unidades : 0;
 
   const presets = () => { const h = hoyLocal(); return [["Este mes", { desde: X.mesVigente(h).desde, hasta: h }], ["Mes anterior", X.mesAnterior(h)], ["Últimos 30 días", { desde: X.sumarDias(h, -29), hasta: h }], ["Este año", { desde: X.anioVigente(h).desde, hasta: h }]]; };
+  // Lo que todavía no se ha validado con el técnico: se informa aparte cuando no se está sumando.
+  const porValidar = useMemo(() => {
+    if (!rangoOk || f.incluir !== X.INCLUIR_VALIDADOS) return { n: 0, valor: 0 };
+    const todos = X.resumenDescuentos(auditorias, { desde: f.desde, hasta: f.hasta, incluir: X.INCLUIR_TODOS });
+    const aplican = X.resumenDescuentos(auditorias, { desde: f.desde, hasta: f.hasta, incluir: X.INCLUIR_VALIDADOS });
+    return { n: todos.n - aplican.n, valor: todos.venta - aplican.venta };
+  }, [auditorias, f]);
   const periodo = rangoOk ? `${ui.fmtDate(f.desde)} al ${ui.fmtDate(f.hasta)}` : "";
   const archivo = `tablero_ventas_${f.desde}_${f.hasta}`;
   const exportarExcel = async () => {
     const XL = await import("xlsx");
     const libro = XL.utils.book_new();
     const add = (nombre, filas, anchos) => { const h = XL.utils.aoa_to_sheet(filas); if (anchos) h["!cols"] = anchos.map((wch) => ({ wch })); XL.utils.book_append_sheet(libro, h, nombre); };
-    add("Resumen", [["Período", periodo], ["Descuentos por auditoría", f.incluir === X.INCLUIR_TODOS ? "Validados y por validar" : "Solo validados"], [],
+    add("Resumen", [["Período", periodo], ["Descuentos por auditoría", f.incluir === X.INCLUIR_TODOS ? "Validados y por validar" : "Solo los que aplicaron"], [],
       ["Fuente", "Unidades", "Venta", "Ganancia Biver", "Margen"],
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
     add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
@@ -111,7 +118,7 @@ export default function TableroVentas({ db, ui }) {
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input amg-tab-hasta" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
         {presets().map(([n, r]) => <button key={n} type="button" className="amg-btn ghost amg-tab-preset" style={{ padding: "4px 10px", fontSize: 12 }} onClick={() => setF({ ...f, ...r })}>{n}</button>)}
         <select className="amg-select amg-tab-incluir" style={{ width: 300 }} value={f.incluir} onChange={(e) => setF({ ...f, incluir: e.target.value })} title="Los descuentos que el técnico no aceptó («No aplica») nunca se cuentan">
-          <option value={X.INCLUIR_TODOS}>Descuentos: validados y por validar</option><option value={X.INCLUIR_VALIDADOS}>Descuentos: solo validados con el técnico</option>
+          <option value={X.INCLUIR_VALIDADOS}>Descuentos: solo los que aplicaron</option><option value={X.INCLUIR_TODOS}>Descuentos: incluir también por validar</option>
         </select>
         <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!act} items={[{ label: "Excel (resumen, producto, técnico y tendencia)", onClick: exportarExcel }]} /></span>
       </div>
@@ -126,7 +133,7 @@ export default function TableroVentas({ db, ui }) {
           <Tarjeta label="Margen sobre la venta" valor={pct(act.total.margen)} nota={ant.total.margen === null ? "" : `Período anterior: ${pct(ant.total.margen)}`} />
           <Tarjeta label="Productos vendidos (unidades)" valor={act.lineas[0].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[0].unidades, ant.lineas[0].unidades)} />
           <Tarjeta label="Televisores instalados" valor={act.lineas[1].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[1].unidades, ant.lineas[1].unidades)} />
-          <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].venta)} nota={`${act.lineas[2].unidades} descuento(s)`} delta={X.variacion(act.lineas[2].venta, ant.lineas[2].venta)} />
+          <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].venta)} nota={`${act.lineas[2].unidades} descuento(s)${porValidar.n > 0 ? ` · ${fmtCOP(porValidar.valor)} por validar, no suman` : ""}`} delta={X.variacion(act.lineas[2].venta, ant.lineas[2].venta)} />
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
@@ -146,7 +153,7 @@ export default function TableroVentas({ db, ui }) {
             </tbody>
           </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
-            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> el valor completo es venta y ganancia (no tienen costo).
+            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
           </div>
         </div>
 
