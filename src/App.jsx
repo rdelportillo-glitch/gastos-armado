@@ -27,6 +27,7 @@ import BajasTecnico from "./BajasTecnico";
 import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
 import MaestroGananciaVentas from "./MaestroGananciaVentas";
+import MaestroTarifasParticulares from "./MaestroTarifasParticulares";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
 import ArmadosModule from "./Armados";
@@ -2732,6 +2733,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
     { key: "informejamar", label: "Informe de cierre" },
     { key: "gestiones", label: "Llamadas y gestiones" },
     { key: "ganancia", label: "Ganancia de ventas" },
+    { key: "tarifas", label: "Tarifas particulares" },
     { key: "permisos", label: "Permisos por rol" },
   ];
   return (
@@ -2741,6 +2743,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
       </div>
       {tabla === "gestiones" && <MaestroHorasGestion db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "ganancia" && <MaestroGananciaVentas db={db} persist={persist} addAudit={addAudit} session={session} />}
+      {tabla === "tarifas" && <MaestroTarifasParticulares db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
       {tabla === "coordinadores" && <MaestroCoordinadores db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "almacenes" && <MaestroAlmacenes db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "tv" && <TVConfiguracion db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
