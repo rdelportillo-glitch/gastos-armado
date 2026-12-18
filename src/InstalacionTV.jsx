@@ -2189,7 +2189,7 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
           <div key={k} style={{ marginBottom: 10 }}><label className="amg-label">Mensaje si el cliente respondió «{k}»</label>
             <textarea className="amg-textarea" rows={12} disabled={!isAdmin} value={(f.mensajesWsp || {})[k] || ""} onChange={(e) => upd({ mensajesWsp: { ...(f.mensajesWsp || {}), [k]: e.target.value } })} /></div>
         ))}
-        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code> y <code>{"{catalogo}"}</code>. Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
+        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Se reemplazan solos: <code>{"{cliente}"}</code>, <code>{"{valor}"}</code>, <code>{"{fecha}"}</code>, <code>{"{catalogo}"}</code> y <code>{"{web}"}</code> (biver.com.co). Si un dato no existe, se quita el renglón completo. Un texto entre *asteriscos* sale en negrita en WhatsApp.</div>
       </div>
 
       <div className="amg-card" style={{ padding: 14, marginBottom: 14 }}>

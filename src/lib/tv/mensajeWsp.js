@@ -1,6 +1,9 @@
 // Mensajes de WhatsApp al cliente desde la gestión de llamada de Instalación de TV. El administrador los ajusta en Maestros → Instalación de TV.
-// {cliente}, {valor}, {fecha} y {catalogo} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
+// {cliente}, {valor}, {fecha}, {catalogo} y {web} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
 // (Los asteriscos son negrita en WhatsApp. Sin emojis: por enlace a veces llegan dañados.)
+
+export const WEB_BIVER = "https://biver.com.co/";
+const LINEA_WEB = "Conozca más en nuestra página web: {web}";
 
 // Mensaje de «Indeciso» con el que se publicó: si la configuración guardada todavía lo tiene igual (nadie lo ajustó), se usa el actual.
 const INDECISO_ANTERIOR = `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -23,6 +26,7 @@ export const MENSAJES_WSP_DEFAULT = {
 *Valor de la instalación:* {valor}
 
 Le adjuntamos *nuestro catálogo*, por si está interesado en algún producto o servicio adicional: {catalogo}
+Conozca más en nuestra página web: {web}
 
 Estamos para servirle. WhatsApp Biver: 324 682 8218`,
   Indeciso: `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -33,6 +37,7 @@ Gracias por escucharnos. Sabemos que quiere pensarlo, y *no tiene que decidir ah
 *Valor de la instalación:* {valor}
 
 *Mientras lo piensa, échele un vistazo a nuestro catálogo* y descubra los productos y servicios que tenemos para su hogar: {catalogo}
+Conozca más en nuestra página web: {web}
 
 Estamos para servirle. WhatsApp Biver: 324 682 8218`,
   "No aceptó": `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -40,27 +45,40 @@ Estamos para servirle. WhatsApp Biver: 324 682 8218`,
 Gracias por atender nuestra llamada. *Si cambia de opinión* sobre la instalación de su televisor, puede contactarnos cuando guste y con gusto le ayudamos.
 
 Le adjuntamos *nuestro catálogo*, por si le interesa algún producto o servicio para su hogar: {catalogo}
+Conozca más en nuestra página web: {web}
 
 ¡Que tenga un excelente día! WhatsApp Biver: 324 682 8218`,
 };
 
-export function mensajesGuardados(guardados) {
+// Agrega el renglón de la página web a un mensaje guardado que todavía no la tiene: debajo del catálogo o al final.
+function conWeb(texto) {
+  if (/\{web\}|biver\.com\.co/i.test(texto)) return texto;
+  const lineas = String(texto).split("\n");
+  const i = lineas.findIndex((l) => l.includes("{catalogo}"));
+  if (i < 0) return `${texto}\n${LINEA_WEB}`;
+  lineas.splice(i + 1, 0, LINEA_WEB);
+  return lineas.join("\n");
+}
+
+// yaConWeb: la configuración ya se guardó con la página web, así que se respeta tal cual (también si la quitaron).
+export function mensajesGuardados(guardados, yaConWeb) {
   const m = { ...MENSAJES_WSP_DEFAULT, ...(guardados || {}) };
-  if (m.Indeciso === INDECISO_ANTERIOR) m.Indeciso = MENSAJES_WSP_DEFAULT.Indeciso;
+  if (guardados && guardados.Indeciso === INDECISO_ANTERIOR) m.Indeciso = MENSAJES_WSP_DEFAULT.Indeciso;
+  if (!yaConWeb) Object.keys(MENSAJES_WSP_DEFAULT).forEach((k) => { if (m[k]) m[k] = conWeb(m[k]); });
   return m;
 }
 
 // "MIGUEL ANGEL FERREIRA" → "Miguel Angel Ferreira"
 export const nombreCliente = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 
-// datos: { cliente, valor, fecha, catalogo } (textos ya formateados).
+// datos: { cliente, valor, fecha, catalogo } (textos ya formateados). {web} es la página de Biver.
 export function mensajeCliente(plantilla, datos) {
-  const valores = { ...datos, cliente: nombreCliente(datos.cliente) };
+  const valores = { web: WEB_BIVER, ...datos, cliente: nombreCliente(datos.cliente) };
   return String(plantilla || "")
     .split("\n")
-    .filter((linea) => ![...linea.matchAll(/\{(valor|fecha|catalogo)\}/g)].some((m) => !valores[m[1]]))
+    .filter((linea) => ![...linea.matchAll(/\{(valor|fecha|catalogo|web)\}/g)].some((m) => !valores[m[1]]))
     .join("\n")
-    .replace(/\{(cliente|valor|fecha|catalogo)\}/g, (_, k) => valores[k] || "")
+    .replace(/\{(cliente|valor|fecha|catalogo|web)\}/g, (_, k) => valores[k] || "")
     .replace(/Hola ,/, "Hola,")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
