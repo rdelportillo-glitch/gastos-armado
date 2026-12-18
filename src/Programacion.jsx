@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, Fragment } from "react";
 import { Check, AlertTriangle, Plus, Paperclip, Download, Eye, Pencil, Ban, Send, X, RotateCcw, UserPlus, Upload } from "lucide-react";
 import * as D from "./lib/asignacion/data";
 import * as P from "./lib/programacion/progData";
+import * as Envio from "./lib/programacion/enviar";
 import { esParticular } from "./lib/tv/tvText";
 import * as maestrosApi from "./lib/maestrosApi";
 import * as T from "./lib/tarifas";
@@ -76,45 +77,10 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
   const estados = ["Pendiente de asignar", "En gestión", "Realizada", "Sin enviar a Asignación", "Cancelada"];
   const stat = (t) => orders.filter((o) => P.estadoOrden(o, db.services).texto === t).length;
 
-  // Pasa los productos de la orden a Asignación (crea o actualiza los servicios Pendientes) y guarda con la auditoría.
-  // Varias órdenes en un solo guardado. Devuelve cuántas se enviaron y los errores por orden (las que fallan no frenan a las demás).
-  // Crea o actualiza los servicios Pendientes de una orden sobre la lista `services` (sin guardar). Devuelve { order, services, nuevos, ... }.
-  const prepararServicios = async (o0, services) => {
-    let order = o0;
-    // Orden creada por un cliente: los tiempos se toman del maestro de productos (una sola vez).
-    const creador = (db.users || []).find((u) => u.id === order.created_by);
-    if (creador && creador.role === "cliente" && (order.products || []).some((p) => !p.verificado)) {
-      const v = P.verificarTiempos(order, masters);
-      order = await P.updateOrder(order.id, { products: v.products, total_minutes: v.total_minutes, updated_by: session.id, updated_at: new Date().toISOString() });
-    }
-    const filas = P.ordenAFilas(order, masters);
-    if (P.filasSinZona(filas).length) throw new Error(`No se pudo ubicar la zona de ${order.city}${order.neighborhood ? ` · ${order.neighborhood}` : ""}. Edita la orden y elige otro barrio.`);
-    if (filas.some((r) => !r.tiempo)) throw new Error("Hay productos sin tiempo de armado. Corrígelos en la orden.");
-    return { order, ...P.sincronizarServicios(services, order, filas, session, ui.uid) };
-  };
-  const enviarOrdenes = async (lista, accion) => {
-    let services = db.services, next = { ...db };
-    let enviadas = 0; const fallos = [];
-    for (const o0 of lista) {
-      try {
-        const r = await prepararServicios(o0, services);
-        const order = r.order;
-        services = r.services;
-        next = addAudit({ ...next, services }, { userId: session.id, action: accion, record: order.order_no, oldValue: "-", newValue: `${r.nuevos} nuevos, ${r.actualizados} actualizados${r.cancelados ? `, ${r.cancelados} cancelados` : ""}${r.omitidos ? `, ${r.omitidos} ya en gestión` : ""}` });
-        enviadas++;
-      } catch (e) { fallos.push(`${o0.order_no}: ${e.message}`); }
-    }
-    if (enviadas) {
-      const ok = await persist(next);
-      if (!ok) throw new Error("Las órdenes quedaron guardadas pero no se pudieron enviar a Asignación. Pulsa \"Enviar a Asignación\" en la lista.");
-    }
-    return { enviadas, fallos };
-  };
-  const enviarAAsignacion = async (o, accion) => {
-    const r = await enviarOrdenes([o], accion);
-    if (r.fallos.length) throw new Error(r.fallos[0].replace(`${o.order_no}: `, ""));
-    return r;
-  };
+  // Pasa las órdenes a Asignación (lib/programacion/enviar.js, el mismo camino que usa Comercial → Leads).
+  const contextoEnvio = () => ({ db, session, persist, addAudit, masters, uid: ui.uid });
+  const enviarOrdenes = (lista, accion) => Envio.enviarOrdenes(lista, accion, contextoEnvio());
+  const enviarAAsignacion = (o, accion) => Envio.enviarUna(o, accion, contextoEnvio());
 
   // Carga masiva: cada servicio de la plantilla se crea como una orden (PS-...) y todas se envían juntas a Asignación, igual que al programar una por una.
   const cargarMasivo = async (listos) => {
@@ -390,15 +356,16 @@ function FilaTarifa({ tarifas, p, columnas, onElegir }) {
   );
 }
 
-function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios, onClose, enviar, reload, setMsg }) {
+// inicial: datos con los que arranca una orden nueva; soloParticular fija el tipo; onGuardada(o) avisa la orden creada (Comercial → Leads).
+export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios, onClose, enviar, reload, setMsg, inicial, soloParticular, onGuardada }) {
   const geo = useMemo(() => P.listasGeo(masters), [masters]);
   const editando = !!order;
   const [f, setF] = useState(() => ({
-    customer_name: order?.customer_name || "", phone: order?.phone || "", department: order?.department || "", city: order?.city || "", neighborhood: order?.neighborhood || "",
-    address: order?.address || "", notes: order?.notes || "", customer_report: order?.customer_report || "", service_number: order?.service_number || "",
+    customer_name: order?.customer_name || inicial?.customer_name || "", phone: order?.phone || inicial?.phone || "", department: order?.department || inicial?.department || "", city: order?.city || inicial?.city || "", neighborhood: order?.neighborhood || inicial?.neighborhood || "",
+    address: order?.address || inicial?.address || "", notes: order?.notes || "", customer_report: order?.customer_report || inicial?.customer_report || "", service_number: order?.service_number || "",
     scheduled_date: order?.scheduled_date || ui.todayISO(), request_type: esCliente ? "Ruta Critica" : order?.request_type || "Particular",
   }));
-  const [products, setProducts] = useState(() => (order?.products || []).map((p) => ({ ...p })));
+  const [products, setProducts] = useState(() => (order?.products || inicial?.products || []).map((p) => ({ ...p })));
   const [nuevas, setNuevas] = useState([]); // fotos por subir
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -453,9 +420,10 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
       const photos = [...(order?.photos || []), ...subidas];
       let o;
       if (editando) o = await P.updateOrder(order.id, { ...base, photos, updated_by: session.id, updated_at: new Date().toISOString() });
-      else o = await P.createOrder({ ...base, photos, requester_email: session.email || null, created_by: session.id });
+      else o = await P.createOrder({ ...base, photos, requester_email: session.email || null, created_by: session.id, ...(inicial?.company ? { company: inicial.company } : {}) });
       let aviso = "";
-      if (!esCliente) { try { await enviar(o, editando ? "Programación de servicio editada" : "Programación de servicio creada"); } catch (e) { aviso = e.message; } }
+      if (!editando && onGuardada) { try { await onGuardada(o); } catch (e) { aviso = `La orden quedó creada, pero no se pudo marcar el lead: ${e.message}`; } }
+      if (!esCliente) { try { await enviar(o, editando ? "Programación de servicio editada" : "Programación de servicio creada"); } catch (e) { aviso = `${aviso} ${e.message}`.trim(); } }
       await reload();
       setMsg(`${esCliente ? "Solicitud registrada" : editando ? "Orden actualizada" : "Servicio programado"}: ${o.order_no}.${fallos.length ? ` Algunas fotos no se subieron: ${fallos.join(" ")}` : ""}${aviso ? ` ${aviso}` : ""}`);
       onClose();
@@ -486,7 +454,7 @@ function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios
             <option value="">{!f.city ? "Elige primero la ciudad" : barrios.length ? "Seleccionar..." : "(Esta ciudad no tiene barrios en el maestro)"}</option>{barrios.map((b) => <option key={b} value={b}>{b}</option>)}
           </select></div>
         <div>{lbl("Tipo de solicitud", true)}
-          <select className="amg-select" value={esCliente ? "Ruta Critica" : f.request_type} disabled={esCliente} onChange={(e) => setF({ ...f, request_type: e.target.value })}>{(esCliente ? ["Ruta Critica"] : P.TIPOS_SOLICITUD).map((t) => <option key={t}>{t}</option>)}</select></div>
+          <select className="amg-select" value={esCliente ? "Ruta Critica" : f.request_type} disabled={esCliente || soloParticular} onChange={(e) => setF({ ...f, request_type: e.target.value })}>{(esCliente ? ["Ruta Critica"] : P.TIPOS_SOLICITUD).map((t) => <option key={t}>{t}</option>)}</select></div>
         <div style={{ gridColumn: "1 / -1" }}>{lbl("Dirección", true)}<input className="amg-input" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>
         <div style={{ gridColumn: "1 / -1" }}>{lbl("Señas")}<input className="amg-input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Conjunto, torre, referencia..." /></div>
       </div>

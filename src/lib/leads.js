@@ -1,0 +1,164 @@
+// Comercial → Leads y cotizaciones: clientes particulares que escriben por WhatsApp o redes (tabla comercial_leads, sql/114).
+import { supabase } from "./supabaseClient";
+import { fetchAll } from "./maestrosApi";
+import { codigoManual } from "./armados/armadosData";
+import { plano, sinValor } from "./tarifas";
+
+export const CANALES = ["WhatsApp", "Instagram", "Facebook", "TikTok", "Google", "Referido", "Llamada", "Otro"];
+export const RESULTADOS = ["En seguimiento", "Efectiva", "No efectiva", "Sin cobertura", "No prestamos el servicio"];
+export const COLOR_RESULTADO = { "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
+export const FORMAS_PAGO = ["Efectivo", "Transferencia", "Nequi / Daviplata", "Otro"];
+export const RECIBE = ["Biver", "Técnico"];
+export const COLOR_COBRO = { Pendiente: "red", Abono: "amber", Pagado: "green", "Sin valor": "gray" };
+export const OTRA_LINEA = "OTRO"; // lo que piden y no está en las líneas
+export const AVISO_SQL = "Falta correr en Supabase el SQL 114 (Leads y cotizaciones).";
+
+export const numeroDe = (l) => `LD-${String(l.numero || 0).padStart(5, "0")}`;
+export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
+export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
+export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+export const nombreDe = (p) => (p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, p.tamano].filter(Boolean).join(" "));
+export const resumenProductos = (productos) => (productos || []).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
+
+// ------------------------------- Control de cobro -------------------------------
+export const pagosVigentes = (l) => (l.pagos || []).filter((p) => !p.anulado);
+export const valorCobrar = (l) => (sinValor(l.valor_cobrar) ? Number(l.valor_cotizado) || 0 : Number(l.valor_cobrar));
+export const cobrado = (l) => pagosVigentes(l).reduce((s, p) => s + (Number(p.valor) || 0), 0);
+export const saldo = (l) => Math.max(0, valorCobrar(l) - cobrado(l));
+export const enManosTecnico = (l) => pagosVigentes(l).filter((p) => p.recibio === "Técnico" && !p.entregado).reduce((s, p) => s + (Number(p.valor) || 0), 0);
+// Se cobra lo que resultó efectivo (o ya tiene orden o pagos). "" = todavía no hay nada que cobrar.
+export const seCobra = (l) => !l.anulado && (l.resultado === "Efectiva" || !!l.orden_no || pagosVigentes(l).length > 0);
+export function estadoCobro(l) {
+  if (!seCobra(l)) return "";
+  const v = valorCobrar(l), p = cobrado(l);
+  if (p <= 0) return v > 0 ? "Pendiente" : "Sin valor";
+  return p < v ? "Abono" : "Pagado";
+}
+export const valorDeProductos = (productos) => (productos || []).reduce((s, p) => s + (sinValor(p.valor) ? 0 : Number(p.valor) * (Number(p.cantidad) || 1)), 0);
+
+export const listar = () => fetchAll("comercial_leads", "*", "created_at");
+export async function leer(id) {
+  const { data, error } = await supabase.from("comercial_leads").select("*").eq("id", id).single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function crear(fila) {
+  const { data, error } = await supabase.from("comercial_leads").insert(fila).select().single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function actualizar(id, cambios) {
+  const { data, error } = await supabase.from("comercial_leads").update(cambios).eq("id", id).select().single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+// Otros registros del mismo teléfono (últimos 10 dígitos).
+export function mismoTelefono(leads, telefono, idActual) {
+  const t = soloDigitos(telefono).slice(-10);
+  return t.length < 7 ? [] : leads.filter((l) => l.id !== idActual && !l.anulado && soloDigitos(l.telefono).slice(-10) === t);
+}
+
+// ------------------------------- Indicadores -------------------------------
+export function resumen(leads) {
+  const l = leads.filter((x) => !x.anulado);
+  const cuantos = (r) => l.filter((x) => x.resultado === r).length;
+  const efectivas = cuantos("Efectiva"), sinCobertura = cuantos("Sin cobertura"), seguimiento = cuantos("En seguimiento"), noEfectivas = cuantos("No efectiva"), noPrestamos = cuantos("No prestamos el servicio");
+  // La efectividad se mide sobre lo que se podía vender: sin los que no tienen cobertura ni piden algo que no hacemos.
+  const vendibles = l.length - sinCobertura - noPrestamos;
+  return {
+    total: l.length, efectivas, sinCobertura, seguimiento, noEfectivas, noPrestamos,
+    efectividad: vendibles > 0 ? efectivas / vendibles : null,
+    valorCotizado: l.reduce((s, x) => s + (Number(x.valor_cotizado) || 0), 0),
+    valorEfectivo: l.filter((x) => x.resultado === "Efectiva").reduce((s, x) => s + valorCobrar(x), 0),
+    porCobrar: l.filter(seCobra).reduce((s, x) => s + saldo(x), 0),
+    cobrado: l.reduce((s, x) => s + cobrado(x), 0),
+    enManosTecnico: l.reduce((s, x) => s + enManosTecnico(x), 0),
+  };
+}
+
+// Tabla por una característica del registro (canal, ciudad, resultado...).
+export function agrupar(leads, nombreDe) {
+  const m = new Map();
+  leads.filter((x) => !x.anulado).forEach((x) => {
+    const nombre = nombreDe(x) || "Sin dato";
+    const g = m.get(plano(nombre)) || { nombre, total: 0, efectivas: 0, sinCobertura: 0, valor: 0 };
+    g.total++; if (x.resultado === "Efectiva") { g.efectivas++; g.valor += Number(x.valor_cotizado) || 0; } if (x.resultado === "Sin cobertura") g.sinCobertura++;
+    m.set(plano(nombre), g);
+  });
+  return [...m.values()].sort((a, b) => b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+// Qué productos piden: por línea y sublínea (unidades pedidas, contactos que las piden y cuántas terminaron en venta).
+export function porProducto(leads) {
+  const m = new Map();
+  leads.filter((x) => !x.anulado).forEach((x) => {
+    const vistos = new Set();
+    (x.productos || []).forEach((p) => {
+      const sublinea = p.linea === OTRA_LINEA ? p.detalle || "" : p.sublinea || "";
+      const k = `${plano(p.linea)}|${plano(sublinea)}`;
+      const g = m.get(k) || { linea: p.linea || "Sin línea", sublinea: sublinea || "-", unidades: 0, contactos: 0, efectivas: 0, valor: 0 };
+      const n = Number(p.cantidad) || 1;
+      g.unidades += n;
+      if (!vistos.has(k)) { vistos.add(k); g.contactos++; if (x.resultado === "Efectiva") g.efectivas++; }
+      if (x.resultado === "Efectiva" && !sinValor(p.valor)) g.valor += Number(p.valor) * n;
+      m.set(k, g);
+    });
+  });
+  return [...m.values()].sort((a, b) => b.unidades - a.unidades || a.linea.localeCompare(b.linea, "es"));
+}
+
+// Qué objetan y en qué terminan esas conversaciones.
+export function porObjecion(leads) {
+  const m = new Map();
+  leads.filter((x) => !x.anulado).forEach((x) => {
+    new Set([...(x.objeciones || []), ...(x.resultado === "No efectiva" && x.motivo ? [x.motivo] : [])]).forEach((o) => {
+      const g = m.get(plano(o)) || { objecion: o, veces: 0, efectivas: 0, noEfectivas: 0 };
+      g.veces++; if (x.resultado === "Efectiva") g.efectivas++; if (x.resultado === "No efectiva") g.noEfectivas++;
+      m.set(plano(o), g);
+    });
+  });
+  return [...m.values()].sort((a, b) => b.veces - a.veces || a.objecion.localeCompare(b.objecion, "es"));
+}
+
+// ------------------------------- Programar desde el lead -------------------------------
+// Tiempo sugerido: la mediana de los productos del maestro con esa línea y sublínea.
+export function minutosSugeridos(masters, linea, sublinea) {
+  const M = masters && masters.M;
+  if (!M) return 0;
+  const t = Object.entries(M.productoLinea || {}).filter(([, v]) => plano(v[0]) === plano(linea) && plano(v[1]) === plano(sublinea))
+    .map(([code]) => Number((M.producto[code] || [])[0]) || 0).filter((x) => x > 0).sort((a, b) => a - b);
+  return t.length ? Math.round(t[Math.floor(t.length / 2)]) : 0;
+}
+
+// Los productos cotizados pasan a la orden con su tarifa. No son códigos del maestro: entran como productos escritos a mano.
+export function productosParaOrden(lead, masters) {
+  const usados = new Set();
+  return (lead.productos || []).filter((p) => p.linea || p.detalle).map((p) => {
+    const otra = p.linea === OTRA_LINEA;
+    // En «OTRO» el detalle es el producto; en los demás es un dato adicional (color, referencia).
+    const base = otra ? p.detalle : [p.sublinea || p.linea, p.tamano].filter(Boolean).join(" ");
+    const nombre = [base, otra ? "" : p.detalle].filter(Boolean).join(" - ").trim().toUpperCase();
+    let code = codigoManual(nombre);
+    for (let i = 2; usados.has(code); i++) code = `${codigoManual(nombre)}-${i}`;
+    usados.add(code);
+    const valor = sinValor(p.valor) ? null : Number(p.valor);
+    return {
+      code, name: nombre, manual: true, quantity: Number(p.cantidad) || 1, persons: 1,
+      minutes: otra ? 0 : minutosSugeridos(masters, p.linea, p.sublinea),
+      line: otra ? "" : p.linea || "", subline: otra ? "" : p.sublinea || "",
+      // Sin tamaño ni valor, el formulario lo vuelve a pedir.
+      tarifa: { linea: p.linea || "", sublinea: otra ? nombre : p.sublinea || "", ...(p.tamano || otra || valor !== null ? { tamano: p.tamano || "" } : {}), valor, ...(p.manual && valor !== null ? { manual: true } : {}) },
+    };
+  });
+}
+
+// Departamento, ciudad y barrio del lead llevados a como están escritos en el maestro de zonas (vacío si no está: no hay cobertura configurada).
+export function ubicacionEnMaestro(geo, lead) {
+  const dep = geo.deptos.find((d) => plano(d.name) === plano(lead.departamento));
+  if (!dep) return { department: "", city: "", neighborhood: "" };
+  const ciudades = geo.ciudades(dep.region), c = plano(lead.ciudad);
+  const ciudad = ciudades.find((x) => plano(x) === c) || (c && ciudades.find((x) => plano(x).startsWith(c) || c.startsWith(plano(x)))) || "";
+  const barrio = ciudad ? geo.barrios(dep.region, ciudad).find((x) => plano(x) === plano(lead.barrio)) || "" : "";
+  return { department: dep.name, city: ciudad, neighborhood: barrio };
+}

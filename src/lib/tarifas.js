@@ -80,7 +80,7 @@ export function faltaEn(filas, p) {
 export function productoConTarifa(filas, p) {
   const e = eleccionDe(filas, p);
   const out = { ...p, tarifa: { linea: e.linea, sublinea: e.sublinea, tamano: e.tamano || "", valor: e.valor, ...(e.manual && e.valor !== null ? { manual: true } : {}) } };
-  if (e.linea && e.sublinea && (!p.line || p.lineaDeTarifa)) { out.line = e.linea; out.subline = e.sublinea; out.lineaDeTarifa = true; }
+  if (e.linea && e.sublinea && plano(e.linea) !== "OTRO" && (!p.line || p.lineaDeTarifa)) { out.line = e.linea; out.subline = e.sublinea; out.lineaDeTarifa = true; }
   return out;
 }
 export function productoSinTarifa(p) {
