@@ -16,6 +16,18 @@ export async function cargarOfertasRealizadas({ desde, hasta }) {
   return out;
 }
 
+// Ofertas de las auditorías con descuento, para saber cuánto vale cada servicio auditado.
+export async function cargarOfertasDeAuditorias(auditorias) {
+  const ids = [...new Set((auditorias || []).filter((a) => a.aplica_descuento && a.offer_id).map((a) => a.offer_id))];
+  const out = [];
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase.from("tv_offers").select("*").in("id", ids.slice(i, i + 150));
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+  }
+  return out;
+}
+
 // Cálculo de la ganancia: costo por defecto, costo por producto y si la comisión se resta aparte (Maestros → Ganancia de ventas).
 // Se guarda en la configuración (solo el administrador escribe).
 const CLAVE = "ventas_costos";
