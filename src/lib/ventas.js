@@ -2,12 +2,43 @@
 // Las ventas se crean y se anulan solo con funciones de la base de datos (registrar_venta, anular_venta): ahí se fijan el precio y la comisión y se revisa el stock.
 import { supabase } from "./supabaseClient";
 import { comprimirImagen } from "./tv/tvData";
+import { rowToService } from "./mapping";
+import { agruparPorServicio } from "./ruta";
 
 export const fmtCOP = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const TIPOS_DOC = ["CC", "CE", "NIT", "PA", "TI", "PEP", "PPT"];
 export const PAGOS = ["Efectivo", "Transferencia"];
+export const DIAS_ENTREGA = 15; // cuántos días atrás se siguen mostrando los insumos programados sin venta registrada
 export const plano = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 const msg = (e) => String((e && e.message) || e || "Error");
+
+// ------------------------------- Insumos programados por entregar (sql/118) -------------------------------
+// Vienen de la cotización: viajan en los servicios de la orden (asig.insumos). Se muestran los servicios ya asignados a un técnico
+// cuya venta todavía no está registrada con ese número de servicio. El técnico recibe solo los suyos.
+export async function cargarEntregas({ tecnicoId = null, desde }) {
+  const filas = [];
+  for (let start = 0; ; start += 1000) {
+    let q = supabase.from("services").select("*").not("asig->insumos", "is", null).gte("date", desde).order("date", { ascending: true }).range(start, start + 999);
+    if (tecnicoId) q = q.eq("technician_id", tecnicoId);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const registros = filas.map(rowToService).filter((s) => s.technicianId && s.asig?.insumos?.items?.length);
+  const porServicio = new Map(registros.map((s) => [String(s.servicioExterno), s]));
+  const grupos = agruparPorServicio(registros);
+  if (!grupos.length) return [];
+  const { data: ventas, error } = await supabase.from("sales").select("service_no,status,sale_items(product_id,quantity)").in("service_no", grupos.map((g) => g.servicio)).eq("status", "Activa");
+  if (error) throw new Error(error.message);
+  const vendidas = new Map(); // servicio|producto → unidades ya registradas
+  (ventas || []).forEach((v) => (v.sale_items || []).forEach((i) => { const k = `${v.service_no}|${i.product_id}`; vendidas.set(k, (vendidas.get(k) || 0) + Number(i.quantity)); }));
+  return grupos.map((g) => {
+    const s = porServicio.get(g.servicio), ins = s.asig.insumos;
+    const items = ins.items.map((x) => ({ ...x, cantidad: x.cantidad - (vendidas.get(`${g.servicio}|${x.product_id}`) || 0) })).filter((x) => x.cantidad > 0);
+    return { servicio: g.servicio, fecha: s.date, technicianId: s.technicianId, cliente: g.cliente, direccion: g.direccion, barrio: g.barrio, ciudad: g.ciudad, telefonos: g.telefonos, items, domicilio: Number(ins.domicilio) || 0 };
+  }).filter((e) => e.items.length).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.servicio.localeCompare(b.servicio));
+}
 
 // ------------------------------- Catálogo de venta (precios y comisión) -------------------------------
 

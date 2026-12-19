@@ -356,6 +356,18 @@ function FilaTarifa({ tarifas, p, columnas, onElegir }) {
   );
 }
 
+// Insumos que se entregan con la orden (se cotizan en Comercial → Leads) y lo que se cobra en total.
+function InsumosOrden({ insumos, servicio = 0 }) {
+  if (!insumos?.items?.length) return null;
+  const suma = insumos.items.reduce((s, x) => s + (Number(x.precio) || 0) * (Number(x.cantidad) || 1), 0) + (Number(insumos.domicilio) || 0);
+  return (
+    <div className="amg-ord-insumos" style={{ fontSize: 12.5, margin: "8px 0", padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8 }}>
+      <b>Insumos para entregar:</b> {insumos.items.map((x) => `${x.cantidad} x ${x.nombre} (${pesos(x.precio)} c/u)`).join(" · ")}{Number(insumos.domicilio) > 0 ? ` · Domicilio ${pesos(insumos.domicilio)}` : ""}
+      <div>Total a cobrar al cliente{servicio > 0 ? " (servicio e insumos)" : ""}: <b>{pesos(suma + servicio)}</b></div>
+    </div>
+  );
+}
+
 // inicial: datos con los que arranca una orden nueva; soloParticular fija el tipo; onGuardada(o) avisa la orden creada (Comercial → Leads).
 export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, servicios, onClose, enviar, reload, setMsg, inicial, soloParticular, onGuardada }) {
   const geo = useMemo(() => P.listasGeo(masters), [masters]);
@@ -374,7 +386,8 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
   useEffect(() => { if (!esCliente) T.cargarTarifas().then((x) => setTarifas(x.filas)).catch((e) => setError(`No se pudo leer el tarifario de particulares: ${e.message}`)); }, []);
   const particular = !esCliente && f.request_type === "Particular";
   const conTarifa = particular && !!tarifas && tarifas.length > 0;
-  const cobro = conTarifa ? T.totalOrden(products.map((p) => T.productoConTarifa(tarifas, p))) : null;
+  const cobro = conTarifa ? T.totalOrden(products.filter((p) => !p.entrega).map((p) => T.productoConTarifa(tarifas, p))) : null; // la entrega de insumos no lleva tarifa
+  const insumos = order ? order.insumos : inicial?.insumos;
 
   const region = (geo.deptos.find((d) => d.name === f.department) || {}).region;
   const ciudades = region != null ? geo.ciudades(region) : [];
@@ -399,14 +412,14 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
     if (!esCliente && products.some((p) => !(Number(p.minutes) > 0))) { setError("Todos los productos deben tener tiempo de armado (minutos)."); return; }
     if (particular && !tarifas) { setError("Todavía no se ha leído el tarifario de particulares. Espera un momento y vuelve a intentar."); return; }
     if (conTarifa) {
-      const sinElegir = products.find((p) => T.faltaEn(tarifas, p));
+      const sinElegir = products.find((p) => !p.entrega && T.faltaEn(tarifas, p));
       if (sinElegir) { setError(`Falta ${T.faltaEn(tarifas, sinElegir)} del producto «${sinElegir.name}» para cruzar la tarifa.`); return; }
     }
     // Solo los servicios particulares llevan tarifa; si la orden cambia de tipo, se le quita.
-    const conValor = (p) => (conTarifa ? T.productoConTarifa(tarifas, p) : particular ? p : T.productoSinTarifa(p));
+    const conValor = (p) => (p.entrega ? p : conTarifa ? T.productoConTarifa(tarifas, p) : particular ? p : T.productoSinTarifa(p));
     setBusy(true);
     try {
-      const base = { ...f, service_number: f.service_number.trim() || null, request_type: esCliente ? "Ruta Critica" : f.request_type, customer_name: f.customer_name.trim(), phone: f.phone.trim(), address: f.address.trim(), neighborhood: f.neighborhood || null, notes: f.notes.trim() || null, customer_report: f.customer_report.trim() || null,
+      const base = { ...f, ...(!editando && inicial?.insumos ? { insumos: inicial.insumos } : {}), service_number: f.service_number.trim() || null, request_type: esCliente ? "Ruta Critica" : f.request_type, customer_name: f.customer_name.trim(), phone: f.phone.trim(), address: f.address.trim(), neighborhood: f.neighborhood || null, notes: f.notes.trim() || null, customer_report: f.customer_report.trim() || null,
         products: products.map(conValor).map((p) => ({ ...p, minutes: Number(p.minutes) || 0, quantity: Math.max(1, Number(p.quantity) || 1) })), total_minutes: Math.round(total) };
       // El equipo valida que la dirección se ubique en una zona antes de crear el número de orden (el cliente no tiene los maestros de zonas).
       if (!esCliente) {
@@ -473,11 +486,12 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
               {!esCliente && <td><input type="number" min="1" className="amg-input" style={{ width: 80 }} value={p.minutes} onChange={(e) => setProd(p.code, { minutes: e.target.value })} /></td>}
               <td><button className="amg-btn ghost" style={{ padding: 4 }} title="Quitar" onClick={() => setProducts((l) => l.filter((x) => x.code !== p.code))}><X size={13} /></button></td>
             </tr>
-            {conTarifa && <FilaTarifa tarifas={tarifas} p={p} columnas={5} onElegir={(t) => elegir(p.code, t)} />}
+            {conTarifa && !p.entrega && <FilaTarifa tarifas={tarifas} p={p} columnas={5} onElegir={(t) => elegir(p.code, t)} />}
             </Fragment>
           ))}</tbody>
         </table>
       )}
+      {!esCliente && <InsumosOrden insumos={insumos} servicio={cobro?.total || 0} />}
       {!esCliente && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>Tiempo total de armado: <b>{fmt(total)} min</b>. El tiempo sale del maestro de productos; puedes ajustarlo si esta orden lo requiere.</div>}
       {particular && tarifas && !tarifas.length && <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>El tarifario de particulares está vacío: configúralo en Maestros → Tarifas particulares para que aquí salga el valor a cobrar.</div>}
       {cobro && products.length > 0 && <div className="amg-cobro-total" style={{ fontSize: 14, marginTop: 8 }}>Valor a cobrar al cliente: <b>{pesos(cobro.total)}</b>{cobro.pendientes > 0 && <span style={{ fontSize: 12, color: "var(--red)", marginLeft: 8 }}>Falta el valor de {cobro.pendientes} producto(s): no está en el tarifario.</span>}</div>}
@@ -523,6 +537,7 @@ function DetalleModal({ ui, esCliente, seguimiento, order: o, servicios, tecnico
         <tbody>{(o.products || []).map((p) => <tr key={p.code}><td className="amg-mono">{p.code}</td><td>{p.name}</td><td className="amg-mono">{p.quantity}</td>{!esCliente && <td className="amg-mono">{p.minutes}</td>}{!esCliente && T.totalOrden(o.products).con > 0 && <><td>{p.tarifa ? [p.tarifa.linea, p.tarifa.sublinea, p.tarifa.tamano].filter(Boolean).join(" · ") : "-"}</td><td className="amg-mono" style={{ textAlign: "right" }}>{p.tarifa && !T.sinValor(p.tarifa.valor) ? pesos(p.tarifa.valor) : "-"}{p.tarifa && p.tarifa.manual ? " (manual)" : ""}</td></>}</tr>)}</tbody>
       </table>
       {!esCliente && T.totalOrden(o.products).con > 0 && <div className="amg-det-cobro" style={{ fontSize: 13, margin: "6px 0" }}>Valor a cobrar al cliente: <b>{pesos(T.totalOrden(o.products).total)}</b>{T.totalOrden(o.products).pendientes > 0 ? ` (falta el valor de ${T.totalOrden(o.products).pendientes} producto(s))` : ""}</div>}
+      {!esCliente && <InsumosOrden insumos={o.insumos} servicio={T.totalOrden(o.products).total} />}
       {!esCliente && <div style={{ fontSize: 12.5, margin: "6px 0 12px" }}>Tiempo total: <b>{fmt(o.total_minutes)} min</b></div>}
       {(o.photos || []).length > 0 && <div style={{ marginBottom: 12 }}><div className="amg-label">Fotos / PDF adjuntos</div>
         {o.photos.map((ph) => <button key={ph.path} className="amg-btn ghost" style={{ marginRight: 6, fontSize: 12 }} onClick={() => abrir(ph)}><Paperclip size={12} /> {ph.name}</button>)}</div>}

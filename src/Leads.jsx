@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { AlertTriangle, Check, Plus, Download, Pencil, CalendarPlus, MessageCircle, Ban, Wallet } from "lucide-react";
 import * as T from "./lib/tarifas";
 import { cargarCausales, CAUSALES_INICIALES } from "./lib/causalesParticulares";
+import { cargarCatalogo as cargarPreciosVenta } from "./lib/ventas";
 import * as G from "./lib/leads";
 import * as D from "./lib/asignacion/data";
 import * as P from "./lib/programacion/progData";
@@ -36,6 +37,9 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const esAdmin = session.role === "admin";
   const [leads, setLeads] = useState(null);
   const [tarifas, setTarifas] = useState([]);
+  const [preciosVenta, setPreciosVenta] = useState([]); // insumos en venta (Comercial → Ventas → Precios y comisiones)
+  const insumosVenta = useMemo(() => preciosVenta.filter((x) => x.active).map((x) => ({ id: x.product_id, precio: Number(x.unit_price) || 0, nombre: (db.products || []).find((p) => p.id === x.product_id)?.name }))
+    .filter((x) => x.nombre).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")), [preciosVenta, db.products]);
   const [causales, setCausales] = useState(CAUSALES_INICIALES); // qué pide el cliente y qué porcentaje de la tarifa paga (Maestros → Causales)
   const [masters, setMasters] = useState(null);
   const [ordenes, setOrdenes] = useState([]);
@@ -65,6 +69,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   useEffect(() => {
     recargar();
     // Las líneas y precios del tarifario; si todavía no se ha guardado, las líneas de Jamar sin precio.
+    cargarPreciosVenta().then(setPreciosVenta).catch((e) => setError(`No se pudieron leer los insumos en venta: ${e.message}`));
     cargarCausales().then(setCausales).catch((e) => setError(`No se pudieron leer las causales de particulares: ${e.message}`));
     Promise.all([T.cargarTarifas(), maestrosApi.fetchAll("assembly_complexity", "line,subline", "id")])
       .then(([t, r]) => setTarifas(t.guardado ? t.filas : T.agregarDeJamar([], r).filas)).catch((e) => setError(`No se pudo leer el tarifario: ${e.message}`));
@@ -126,7 +131,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const nota = { fecha: new Date().toISOString(), usuario: session.name || "", resultado: "Efectiva", nota: `Servicio programado: ${o.order_no} para el ${ui.fmtDate(o.scheduled_date)}` };
     const tv = G.itemTv(lead.productos);
     const conTv = total && tv && tv.tv.quiere === "si" ? total + (Number(tv.valor) || 0) : total;
-    const out = await G.actualizar(lead.id, { resultado: "Efectiva", motivo: null, orden_id: o.id, orden_no: o.order_no, etapa: "cobro", valor_cotizado: conTv || lead.valor_cotizado, gestiones: [...(lead.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
+    const out = await G.actualizar(lead.id, { resultado: "Efectiva", motivo: null, orden_id: o.id, orden_no: o.order_no, etapa: "cobro", valor_cotizado: conTv ? conTv + G.valorInsumos(lead.productos) : lead.valor_cotizado, gestiones: [...(lead.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
     await persist(addAudit(dbRef.current, { userId: session.id, action: "Lead comercial programado", record: G.numeroDe(lead), oldValue: lead.resultado, newValue: o.order_no }));
     return out;
   };
@@ -135,7 +140,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const iniciarProgramacion = (lead) => {
     setMsg(""); setError("");
     if (G.llevaTv(lead.productos, tvCfg.sublineas) && !G.itemTv(lead.productos)) { setForm({ lead, paso: "cotizacion", aviso: "Antes de programar, pregúntale si requiere la instalación del TV y el soporte, y marca Sí o No." }); return; }
-    if (!lead.orden_no && (G.muebles(lead.productos).length || !G.tvPendiente(lead))) setProgramar(lead);
+    if (!lead.orden_no && (G.paraOrden(lead.productos) || !G.tvPendiente(lead))) setProgramar(lead);
     else if (G.tvPendiente(lead)) setProgramarTv({ lead, order: ordenDe(lead) });
   };
 
@@ -167,6 +172,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     customer_name: lead.nombre || "", phone: usuarioWsp(lead.telefono) ? "" : lead.telefono || "", address: lead.direccion || "",
     ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}),
     products: G.productosParaOrden(lead, masters),
+    insumos: G.insumosDeOrden(lead),
     customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
     company: "PARTICULAR",
   });
@@ -295,7 +301,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {tab === "guiones" && <LeadGuiones catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
-      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
+      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} insumosVenta={insumosVenta} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
 
       {programar && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular

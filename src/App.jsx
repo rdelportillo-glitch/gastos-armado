@@ -70,7 +70,7 @@ import ReporteTecnicoIntegral from "./ReporteTecnicoIntegral";
 import Ventas from "./Ventas";
 import HojaRuta from "./HojaRuta";
 import Clientes from "./Clientes";
-import { inventarioVentas, cargarCatalogo as cargarCatalogoVenta, guardarPrecio as guardarPrecioVenta, fmtCOP as fmtCOPVenta } from "./lib/ventas";
+import { inventarioVentas, cargarEntregas, DIAS_ENTREGA, cargarCatalogo as cargarCatalogoVenta, guardarPrecio as guardarPrecioVenta, fmtCOP as fmtCOPVenta } from "./lib/ventas";
 import { estadoVenta } from "./lib/ventaListo";
 import { tecnicoVeProductos } from "./lib/productosArmado";
 import ProductosArmadoTecnico from "./ProductosArmadoTecnico";
@@ -1088,7 +1088,13 @@ export default function App() {
   useEffect(() => { if (session) loadPermisos().then(setPermisos).catch(() => {}); }, [session && session.id]);
   // Ventas: el técnico la ve solo si tiene en su inventario productos para vender (lo que se le entregó en Inventario y está en venta).
   const [tecnicoVende, setTecnicoVende] = useState(false);
-  useEffect(() => { if (session && session.role === "tecnico") inventarioVentas().then((r) => setTecnicoVende(r.length > 0)).catch(() => setTecnicoVende(false)); else setTecnicoVende(false); }, [session && session.id]);
+  useEffect(() => {
+    if (!session || session.role !== "tecnico") { setTecnicoVende(false); return; }
+    // Ve Ventas si tiene inventario para vender o insumos programados por entregar.
+    const d = new Date(); d.setDate(d.getDate() - DIAS_ENTREGA);
+    Promise.all([inventarioVentas().catch(() => []), cargarEntregas({ tecnicoId: session.technicianId, desde: d.toISOString().slice(0, 10) }).catch(() => [])])
+      .then(([i, e]) => setTecnicoVende(i.length > 0 || e.length > 0));
+  }, [session && session.id]);
   // Productos de armado (solo lectura): el técnico lo ve únicamente si su ficha de Personal tiene contrato Producción.
   const [tecnicoProduccion, setTecnicoProduccion] = useState(false);
   useEffect(() => { if (session && session.role === "tecnico") tecnicoVeProductos().then(setTecnicoProduccion).catch(() => setTecnicoProduccion(false)); else setTecnicoProduccion(false); }, [session && session.id]);
