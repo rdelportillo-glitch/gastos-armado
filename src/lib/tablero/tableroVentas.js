@@ -5,7 +5,9 @@
 //      El costo por unidad incluye producto, envase, etiqueta, transporte y administración. La comisión del técnico va incluida en ese costo
 //      o se resta aparte, según cada producto (Maestros → Ganancia de ventas).
 //   2) Instalaciones de TV realizadas: venta = lo cobrado al cliente; ganancia = lo que se envía a Biver (valor facturado).
-//   3) Descuentos por auditoría de TV (los que no se tumbaron con «No aplica»): venta y ganancia = el valor del descuento (no tiene costo).
+//   3) Descuentos por auditoría de TV (los que no se tumbaron con «No aplica»): venta = valor del servicio auditado; ganancia = el valor del descuento (no tiene costo).
+
+import { valorACobrar } from "../tv/tvCobro.js";
 
 export const COSTO_DEFECTO = 6500; // costo de producción aproximado de un Full Fresh de 1 L (diluido), comisión incluida
 export const COSTO_PURO = 16000; // Full Fresh puro: su comisión NO va en el costo, se resta aparte
@@ -118,10 +120,20 @@ export function descuentosVigentes(auditorias, { desde, hasta, incluir = INCLUIR
   return (auditorias || []).filter((a) => a.aplica_descuento && num(a.valor) > 0 && a.validacion_tecnico !== "No aplica"
     && (incluir === INCLUIR_TODOS || a.validacion_tecnico === "Aplica") && enRango(a.auditado_at, desde, hasta));
 }
+// Venta de cada auditoría: el valor total del servicio (lo que paga el cliente por la instalación). Si la instalación quedó «Realizada», ese valor ya está
+// en la línea de TV y aquí solo suma lo descontado. Sin oferta o sin valor acordado (las copiadas de monitoreos) no se conoce el total: queda el descuento.
+export function conValorServicio(auditorias, ofertas) {
+  const porId = new Map((ofertas || []).map((o) => [o.id, o]));
+  return (auditorias || []).map((a) => {
+    const o = porId.get(a.offer_id);
+    return { ...a, venta: o && o.ejecucion !== "Realizada" ? valorACobrar(o) : 0 };
+  });
+}
+const ventaAuditoria = (a) => Math.max(num(a.venta), num(a.valor));
+
 export function resumenDescuentos(auditorias, rango) {
   const l = descuentosVigentes(auditorias, rango);
-  const v = l.reduce((s, a) => s + num(a.valor), 0);
-  return { n: l.length, unidades: l.length, venta: v, ganancia: v };
+  return { n: l.length, unidades: l.length, venta: l.reduce((s, a) => s + ventaAuditoria(a), 0), ganancia: l.reduce((s, a) => s + num(a.valor), 0) };
 }
 
 // ------------------------------- Tablero -------------------------------
@@ -144,7 +156,7 @@ export function serieTiempo({ ventas, ofertas, auditorias, costos, desde, hasta,
   const porDia = diasEntre(desde, hasta) <= 62;
   const clave = (f) => (porDia ? dia(f) : dia(f).slice(0, 7));
   const puntos = new Map();
-  const nuevo = (k) => ({ clave: k, ventaProductos: 0, gananciaProductos: 0, ventaTv: 0, gananciaTv: 0, descuentos: 0, unidades: 0, venta: 0, ganancia: 0 });
+  const nuevo = (k) => ({ clave: k, ventaProductos: 0, gananciaProductos: 0, ventaTv: 0, gananciaTv: 0, ventaDescuentos: 0, descuentos: 0, unidades: 0, venta: 0, ganancia: 0 });
   if (porDia) for (let d = desde; d <= hasta; d = sumarDias(d, 1)) puntos.set(d, nuevo(d));
   else for (let d = desde.slice(0, 7) + "-01"; d <= hasta; d = sumarDias(d, 31)) { const k = d.slice(0, 7); if (!puntos.has(k)) puntos.set(k, nuevo(k)); d = k + "-01"; }
   const punto = (f) => { const k = clave(f); if (!puntos.has(k)) puntos.set(k, nuevo(k)); return puntos.get(k); };
@@ -153,22 +165,22 @@ export function serieTiempo({ ventas, ofertas, auditorias, costos, desde, hasta,
     (v.items || []).forEach((i) => { pt.ventaProductos += num(i.total); pt.gananciaProductos += gananciaItem(costos, i); pt.unidades += num(i.cantidad); });
   });
   ofertasTv(ofertas, { desde, hasta }).forEach((o) => { const pt = punto(o.fecha_prog); pt.ventaTv += num(o.valor_cobrado); pt.gananciaTv += num(o.valor_facturado); });
-  descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { punto(a.auditado_at).descuentos += num(a.valor); });
-  return [...puntos.values()].sort((a, b) => a.clave.localeCompare(b.clave)).map((x) => ({ ...x, venta: x.ventaProductos + x.ventaTv + x.descuentos, ganancia: x.gananciaProductos + x.gananciaTv + x.descuentos }));
+  descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const pt = punto(a.auditado_at); pt.descuentos += num(a.valor); pt.ventaDescuentos += ventaAuditoria(a); });
+  return [...puntos.values()].sort((a, b) => a.clave.localeCompare(b.clave)).map((x) => ({ ...x, venta: x.ventaProductos + x.ventaTv + x.ventaDescuentos, ganancia: x.gananciaProductos + x.gananciaTv + x.descuentos }));
 }
 
 // Por técnico: lo que vendió en productos, las instalaciones de TV que hizo y los descuentos que se le aplicaron.
 // nombreDe(id) → nombre del técnico; los descuentos sin técnico en la ficha se agrupan por el nombre que traen.
 export function porTecnico({ ventas, ofertas, auditorias, costos, desde, hasta, incluir = INCLUIR_TODOS, nombreDe = (id) => id }) {
   const m = new Map();
-  const g = (k, nombre) => { if (!m.has(k)) m.set(k, { clave: k, nombre: nombre || k, unidades: 0, ventaProductos: 0, gananciaProductos: 0, tvs: 0, ventaTv: 0, gananciaTv: 0, descuentos: 0 }); return m.get(k); };
+  const g = (k, nombre) => { if (!m.has(k)) m.set(k, { clave: k, nombre: nombre || k, unidades: 0, ventaProductos: 0, gananciaProductos: 0, tvs: 0, ventaTv: 0, gananciaTv: 0, ventaDescuentos: 0, descuentos: 0 }); return m.get(k); };
   (ventas || []).filter((v) => v.estado === "Activa" && enRango(v.fecha, desde, hasta)).forEach((v) => {
     const t = g(v.technicianId, nombreDe(v.technicianId));
     (v.items || []).forEach((i) => { t.unidades += num(i.cantidad); t.ventaProductos += num(i.total); t.gananciaProductos += gananciaItem(costos, i); });
   });
   ofertasTv(ofertas, { desde, hasta }).forEach((o) => { if (!o.tecnico_id) return; const t = g(o.tecnico_id, nombreDe(o.tecnico_id)); t.tvs += televisoresEn(o); t.ventaTv += num(o.valor_cobrado); t.gananciaTv += num(o.valor_facturado); });
-  descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const t = a.tecnico_id ? g(a.tecnico_id, nombreDe(a.tecnico_id)) : g(`n:${a.tecnico_nombre || "Sin técnico"}`, a.tecnico_nombre || "Sin técnico"); t.descuentos += num(a.valor); });
-  return [...m.values()].map((t) => ({ ...t, venta: t.ventaProductos + t.ventaTv + t.descuentos, ganancia: t.gananciaProductos + t.gananciaTv + t.descuentos })).sort((a, b) => b.ganancia - a.ganancia);
+  descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const t = a.tecnico_id ? g(a.tecnico_id, nombreDe(a.tecnico_id)) : g(`n:${a.tecnico_nombre || "Sin técnico"}`, a.tecnico_nombre || "Sin técnico"); t.descuentos += num(a.valor); t.ventaDescuentos += ventaAuditoria(a); });
+  return [...m.values()].map((t) => ({ ...t, venta: t.ventaProductos + t.ventaTv + t.ventaDescuentos, ganancia: t.gananciaProductos + t.gananciaTv + t.descuentos })).sort((a, b) => b.ganancia - a.ganancia);
 }
 
 // Proyección comercial por volumen (según la presentación del Full Fresh): facturación y ganancia por escenario de unidades.

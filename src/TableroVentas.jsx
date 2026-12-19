@@ -5,7 +5,7 @@ import { AlertTriangle, Download } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { cargarVentas, fmtCOP, plano } from "./lib/ventas";
 import { cargarTodasAuditoriasTv } from "./lib/tv/tvData";
-import { cargarOfertasRealizadas, cargarCostos } from "./lib/tablero/datosTablero";
+import { cargarOfertasRealizadas, cargarCostos, cargarOfertasDeAuditorias } from "./lib/tablero/datosTablero";
 import * as X from "./lib/tablero/tableroVentas";
 
 /* ============================================================================
@@ -52,7 +52,7 @@ export default function TableroVentas({ db, ui }) {
   // Descuentos por auditoría y costos: una sola vez.
   useEffect(() => {
     let vivo = true;
-    cargarTodasAuditoriasTv().then((l) => { if (vivo) setAuditorias(l); }).catch((e) => { if (vivo) setError(`No se pudieron leer los descuentos por auditoría: ${e.message}`); });
+    cargarTodasAuditoriasTv().then(async (l) => { const ofertas = await cargarOfertasDeAuditorias(l); if (vivo) setAuditorias(X.conValorServicio(l, ofertas)); }).catch((e) => { if (vivo) setError(`No se pudieron leer los descuentos por auditoría: ${e.message}`); });
     cargarCostos().then((c) => { if (vivo) setCostos(c); }).catch(() => {}); // sin configuración guardada: valen los valores por defecto
     return () => { vivo = false; };
   }, []);
@@ -88,7 +88,7 @@ export default function TableroVentas({ db, ui }) {
     if (!rangoOk || f.incluir !== X.INCLUIR_VALIDADOS) return { n: 0, valor: 0 };
     const todos = X.resumenDescuentos(auditorias, { desde: f.desde, hasta: f.hasta, incluir: X.INCLUIR_TODOS });
     const aplican = X.resumenDescuentos(auditorias, { desde: f.desde, hasta: f.hasta, incluir: X.INCLUIR_VALIDADOS });
-    return { n: todos.n - aplican.n, valor: todos.venta - aplican.venta };
+    return { n: todos.n - aplican.n, valor: todos.ganancia - aplican.ganancia };
   }, [auditorias, f]);
   const periodo = rangoOk ? `${ui.fmtDate(f.desde)} al ${ui.fmtDate(f.hasta)}` : "";
   const archivo = `tablero_ventas_${f.desde}_${f.hasta}`;
@@ -101,10 +101,10 @@ export default function TableroVentas({ db, ui }) {
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
     add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
       ...act.productos.map((p) => [p.nombre, p.unidades, p.venta, p.costoUnidad, p.costo, p.comision, p.comisionRestada, p.ganancia, p.venta > 0 ? p.ganancia / p.venta : ""])], [36, 10, 14, 14, 14, 18, 22, 14, 10]);
-    add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Descuentos", "Venta total", "Ganancia Biver"],
-      ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.descuentos, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 14, 16, 16]);
-    add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Descuentos", "Venta total", "Ganancia Biver"],
-      ...serie.map((p) => [p.clave, p.unidades, p.ventaProductos, p.gananciaProductos, p.ventaTv, p.gananciaTv, p.descuentos, p.venta, p.ganancia])], [12, 14, 16, 16, 14, 16, 14, 16, 16]);
+    add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta total", "Ganancia Biver"],
+      ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.ventaDescuentos, t.descuentos, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 16, 14, 16, 16]);
+    add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta total", "Ganancia Biver"],
+      ...serie.map((p) => [p.clave, p.unidades, p.ventaProductos, p.gananciaProductos, p.ventaTv, p.gananciaTv, p.ventaDescuentos, p.descuentos, p.venta, p.ganancia])], [12, 14, 16, 16, 14, 16, 16, 14, 16, 16]);
     XL.writeFile(libro, `${archivo}.xlsx`);
   };
 
@@ -133,7 +133,7 @@ export default function TableroVentas({ db, ui }) {
           <Tarjeta label="Margen sobre la venta" valor={pct(act.total.margen)} nota={ant.total.margen === null ? "" : `Período anterior: ${pct(ant.total.margen)}`} />
           <Tarjeta label="Productos vendidos (unidades)" valor={act.lineas[0].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[0].unidades, ant.lineas[0].unidades)} />
           <Tarjeta label="Televisores instalados" valor={act.lineas[1].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[1].unidades, ant.lineas[1].unidades)} />
-          <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].venta)} nota={`${act.lineas[2].unidades} descuento(s)${porValidar.n > 0 ? ` · ${fmtCOP(porValidar.valor)} por validar, no suman` : ""}`} delta={X.variacion(act.lineas[2].venta, ant.lineas[2].venta)} />
+          <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].ganancia)} nota={`${act.lineas[2].unidades} descuento(s) · venta ${fmtCOP(act.lineas[2].venta)}${porValidar.n > 0 ? ` · ${fmtCOP(porValidar.valor)} por validar, no suman` : ""}`} delta={X.variacion(act.lineas[2].ganancia, ant.lineas[2].ganancia)} />
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
@@ -153,7 +153,7 @@ export default function TableroVentas({ db, ui }) {
             </tbody>
           </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
-            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
+            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> venta = valor del servicio auditado; ganancia = lo descontado al técnico. Cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
           </div>
         </div>
 
