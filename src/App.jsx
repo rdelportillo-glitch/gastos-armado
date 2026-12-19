@@ -98,7 +98,7 @@ import { ViaticosConfigPanel } from "./ViaticosPago";
 import { asigConOriginal, sinMarcaDevolucion } from "./lib/asignacion/cambioTecnico";
 import PorAsignar, { gruposPorAsignar } from "./PorAsignar";
 import { esFotoReprogramada } from "./lib/asignacion/reprogramar";
-import { motivoNoVaAPorAsignar, aPorAsignar } from "./lib/asignacion/enviarPorAsignar";
+import { motivoNoVaAPorAsignar, aPorAsignar, QUITADO_EN_CARGA } from "./lib/asignacion/enviarPorAsignar";
 import { telefonoWsp, mensajeServicio, urlWsp, numerosDeTelefono, urlLlamada } from "./lib/whatsapp";
 import { useZonaCoord, SIN_COORD } from "./lib/useCoordinadores";
 import { deptoPorRegion } from "./lib/coordinadores";
@@ -4661,7 +4661,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     if (tecnicoId === SIN_TECNICO_OPC) {
       const ids = new Set(seleccionados.filter((s) => s.technicianId).map((s) => s.id));
       if (!ids.size) { setMasivo(null); return; }
-      const services = db.services.map((s) => (ids.has(s.id) ? { ...s, technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null } : s));
+      const services = db.services.map((s) => (ids.has(s.id) ? { ...s, technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, ...(s.asig ? { asig: { ...s.asig, motivoSinTecnico: QUITADO_EN_CARGA } } : {}) } : s));
       persist(addAudit({ ...db, services }, { userId: session.id, action: "Reasignación masiva (Carga)", record: `${ids.size} registros`, oldValue: "-", newValue: "Sin técnico (se quitó el técnico y el apoyo)" }));
       setMasivo(null); setSel(new Set());
       return;
@@ -4999,6 +4999,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td><HoverText text={s.asig?.zona} maxChars={20} /></td>
                 <td className="amg-mono">{s.asig?.idzona ?? "-"}</td>
                 <td style={{ maxWidth: 130 }}>{s.technicianId ? <span style={{ cursor: "pointer", color: "var(--accent)" }} title={L.techById[s.technicianId]?.name} onClick={() => onGoTech(s.technicianId)}>{recortar(L.techById[s.technicianId]?.name, 16)}</span> : <span title={s.tecnico2Nombre}>{recortar(s.tecnico2Nombre, 16) || "-"}</span>}
+                  {!s.technicianId && !s.tecnico2Nombre && s.asig?.motivoSinTecnico && <div className="amg-motivo-sin-tecnico" title={s.asig.motivoSinTecnico} style={{ fontSize: 10.5, color: "var(--text-faint)", whiteSpace: "normal" }}>{recortar(s.asig.motivoSinTecnico, 40)}</div>}
                   {(() => { const rr = reporteRutaDe.get(`${s.date}|${s.servicioExterno}|${s.technicianId}`); if (!rr) return null; const mp = enlaceMapaRuta(rr); return <div style={{ fontSize: 10.5, color: "var(--green)" }} title="El técnico lo marcó como realizado desde su ruta">Técnico: realizado {new Date(rr.done_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })} {mp ? <a href={mp} target="_blank" rel="noopener noreferrer">ubicación</a> : <span style={{ color: "var(--red)" }}>sin ubicación</span>}</div>; })()}</td>
                 <td style={{ maxWidth: 110 }}><span title={s.tecnico3Nombre}>{recortar(s.tecnico3Nombre, 14) || "-"}</span></td>
                 <td><HoverText text={s.estadoExtreme} maxChars={16} /></td>
@@ -5342,6 +5343,7 @@ function EditarServicioCargaModal({ db, data, region, onSave, onClose }) {
     // Notas, solución, primer piso y valor a pagar al técnico van dentro de asig (jsonb); vacíos se quitan para no ensuciar el registro.
     const asigBase = { ...(data.asig || {}) };
     ["notas", "solucion", "primerPiso", "valorPagarTecnico"].forEach((k) => delete asigBase[k]);
+    if (f.technicianId === SIN_TECNICO_OPC && data.technicianId && data.asig) asigBase.motivoSinTecnico = QUITADO_EN_CARGA;
     if (notas.trim()) asigBase.notas = notas.trim();
     if (solucion.trim()) asigBase.solucion = solucion.trim();
     if (primerPiso) asigBase.primerPiso = primerPiso;

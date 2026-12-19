@@ -20,7 +20,7 @@ export const sinTecnicoNiCausal = (s) => s.estadoGestion === "En gestión" && !s
 
 // Cómo se guarda en el histórico lo que se quedó sin asignar: igual que el SIN ASIGNAR que deja una reprogramación.
 const comoSinAsignar = (s) => ({ ...s, estadoGestion: "En gestión", technicianId: null, tecnico2Nombre: SIN_ASIGNAR_CAUSAL, tecnico3Nombre: "", rutaOrden: null,
-  estadoExtreme: "No realizado", causalExtreme: "", causalAuditada: SIN_ASIGNAR_CAUSAL, diagnostico: s.diagnostico || "Quedó sin asignar al cierre del día" });
+  estadoExtreme: "No realizado", causalExtreme: "", causalAuditada: SIN_ASIGNAR_CAUSAL, diagnostico: s.diagnostico || ["Quedó sin asignar al cierre del día", s.asig && s.asig.motivoSinTecnico].filter(Boolean).join(" · ") });
 
 // Trae causal de Extreme y todavía no tiene causal auditada: no se cierra hasta auditarlo (si no, quedaría en el histórico con la causal auditada vacía).
 export const faltaAuditar = (s) => !!String(s.causalExtreme || "").trim() && !String(s.causalAuditada || "").trim();
