@@ -3,6 +3,7 @@
 //   · Por estrato del barrio, el precio sube o baja un 10 % de la base por cada estrato (sql/112). Sin estrato, la base.
 //   · El técnico gana lo mismo en todos los estratos ($60.000 y $80.000): toda la diferencia de precio es de Biver (sql/113).
 //   · Con descuento al cliente (lo marca el operador o el administrador): paga $20.000 menos y a Biver se envían $10.000 menos.
+//   · Lo que se cobre por encima de la tarifa (adicionales) o por debajo (rebaja a mano) se reparte por mitades entre Biver y el técnico (sql/116).
 //   · Varios televisores del mismo cliente: se suma la tarifa de cada uno (a cobrar y a Biver) y el descuento va por cada televisor.
 export const DESCUENTO_CLIENTE = 20000;
 export const DESCUENTO_BIVER = 10000;
@@ -37,16 +38,27 @@ export function valorACobrar(o) {
   return v > 0 ? Math.max(0, v - (o.descuento_cliente ? descuentoAlCliente(o) : 0)) : 0;
 }
 
-// Lo que se envía a Biver. null = el valor acordado no es de los precios fijos (por ejemplo, una oferta antigua de $120.000): lo completa el operador.
-export function valorBiver(o) {
-  if (!o) return null;
+// Lo de Biver antes del descuento: el de la tarifa, más la mitad de lo que se cobre por encima de ella (adicionales) o menos la mitad de lo que se rebaje.
+// sobre = lo acordado menos la tarifa. biver = undefined: no sale de la tarifa (la base no es un precio fijo).
+function repartoDe(o) {
   const total = Number(o.valor_total), base = Number(o.valor_base);
-  const sinCambios = total === base || total === base + (Number(o.valor_adicionales) || 0); // el valor acordado es el de la tarifa
   const tvs = televisoresDe(o);
   let tarifa;
   if (tvs) {
     const partes = tvs.map((t) => biverDeTarifa(Number(t.base), o.estrato));
-    tarifa = sinCambios && partes.every(Boolean) ? partes.reduce((s, x) => s + x, 0) : undefined;
-  } else tarifa = biverDeTarifa(total, o.estrato) || (sinCambios ? biverDeTarifa(base, o.estrato) : undefined);
-  return tarifa ? tarifa - (o.descuento_cliente ? descuentoABiver(o) : 0) : null;
+    tarifa = partes.every(Boolean) ? partes.reduce((s, x) => s + x, 0) : undefined;
+  } else tarifa = biverDeTarifa(base, o.estrato);
+  const sobre = tarifa && total > 0 ? total - base : 0;
+  // Sin base reconocida (valor escrito sin pulgadas): solo sirve si lo acordado es justo uno de los precios fijos.
+  const biver = !(total > 0) ? 0 : tarifa ? tarifa + Math.ceil(sobre / 2) : tvs ? 0 : biverDeTarifa(total, o.estrato);
+  return biver > 0 ? { biver, sobre } : { biver: undefined, sobre: 0 };
 }
+
+// Lo que se envía a Biver. null = no hay tarifa de la que partir (por ejemplo, una oferta antigua de $120.000): lo completa el operador.
+export function valorBiver(o) {
+  if (!o) return null;
+  const { biver } = repartoDe(o);
+  return biver ? biver - (o.descuento_cliente ? descuentoABiver(o) : 0) : null;
+}
+// Lo acordado por encima (+) o por debajo (−) de la tarifa que entró en ese cálculo (para explicarlo en pantalla).
+export const sobreTarifa = (o) => (o ? repartoDe(o).sobre : 0);
