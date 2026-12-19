@@ -8,6 +8,20 @@ const CLAVE = "guiones_leads";
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
+// Los mensajes que cierran la conversación llevan la página web y el catálogo.
+const RENGLON_WEB = "\nConoce nuestros servicios en nuestra página web: {web}";
+const RENGLON_CATALOGO = "\nTe compartimos nuestro catálogo: {catalogo}";
+const ENLACES = RENGLON_WEB + RENGLON_CATALOGO;
+const DE_CIERRE = ["programado", "sinCobertura", "despedida", "inactividad"];
+// También cuando el texto guardado en la pestaña Guiones es anterior y no los trae.
+function conEnlaces(pasos) {
+  const out = { ...pasos };
+  DE_CIERRE.forEach((k) => {
+    if (!out[k].includes("{web}")) out[k] += RENGLON_WEB;
+    if (!out[k].includes("{catalogo}")) out[k] += RENGLON_CATALOGO;
+  });
+  return out;
+}
 export const PASOS_GUION = [
   { key: "saludo", titulo: "Saludo", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Con gusto te ayudamos con el armado e instalación de tus muebles. ¿Qué necesitas armar?" },
   { key: "ubicacion", titulo: "Pedir la ubicación", texto: "Para confirmar que llegamos hasta donde estás, ¿me indicas la ciudad o municipio, el barrio y la dirección, por favor?" },
@@ -15,9 +29,9 @@ export const PASOS_GUION = [
   { key: "tv", titulo: "Ofrecer instalación de TV y soporte (panel o centro de entretenimiento)", texto: "{nombre}, como vas a armar un panel o centro de entretenimiento, ¿requieres también la instalación del televisor y el soporte? Así te dejo todo en una sola cotización. Si te interesa, dime de cuántas pulgadas es tu TV y si ya tienes el soporte." },
   { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
   { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres." },
-  { key: "programado", titulo: "Confirmar la programación", texto: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" },
+  { key: "programado", titulo: "Confirmar la programación", texto: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
   { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!" },
-  { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." },
+  { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
   { key: "seguimiento", titulo: "Seguimiento", texto: "Hola {nombre}, soy {asesor} de Biver. ¿Pudiste revisar la cotización de {valor}? Quedo atento para programarte el servicio cuando quieras." },
   { key: "recordatorio1", titulo: "Sin respuesta · recordatorio 1", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Quedamos pendientes de tu respuesta. ¿Te ayudo con la cotización de tu armado?" },
   { key: "recordatorio2", titulo: "Sin respuesta · recordatorio 2 (incentivo)", texto: "{nombre}, todavía puedo apartarte el día y la hora que mejor te queden. Un técnico deja tu mueble armado y asegurado, sin que tengas que preocuparte por piezas ni herramientas. ¿Te programo?" },
@@ -28,7 +42,7 @@ export const PASOS_GUION = [
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
   { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." },
   { key: "jamarNoEsta", titulo: "Consulta de servicio · no está registrado", texto: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar." },
-  { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" },
+  { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" + ENLACES },
 ];
 
 export const OBJECIONES_INICIALES = [
@@ -49,7 +63,7 @@ export async function cargarGuiones() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {}, base = porDefecto();
-  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", pasos: { ...base.pasos, ...(v.pasos || {}) }, objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
+  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", pasos: conEnlaces({ ...base.pasos, ...(v.pasos || {}) }), objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
 }
 export async function guardarGuiones(g, userId) {
   const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };

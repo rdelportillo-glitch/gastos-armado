@@ -53,7 +53,9 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
 }
 
 export default function LeadModal({ ui, session, leads, services, technicians, lead, pasoInicial, aviso, tarifas, geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
-  const [paso, setPaso] = useState(pasoInicial || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
+  // Al volver a abrir se sigue en la etapa donde se guardó (sql/117). Los registros anteriores se ubican por lo que ya tienen anotado.
+  const etapaGuardada = PASOS.some(([k]) => k === lead?.etapa) ? lead.etapa : "";
+  const [paso, setPaso] = useState(pasoInicial || etapaGuardada || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
   const [f, setF] = useState(() => ({
     fecha: lead?.fecha || G.hoyLocal(), canal: lead?.canal || "WhatsApp", nombre: lead?.nombre || "", telefono: lead?.telefono || "",
     departamento: lead?.departamento || "", ciudad: lead?.ciudad || "", barrio: lead?.barrio || "", direccion: lead?.direccion || "",
@@ -163,7 +165,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones, etapa: aparte ? null : paso }, yProgramar);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
