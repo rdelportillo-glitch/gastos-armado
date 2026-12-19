@@ -77,6 +77,38 @@ export function reglaUbicacionViatico(r, dep) {
   return REGLAS_UBICACION_VIATICO.find((x) => x.departamento === dep && x.patrones.some((p) => p.test(texto))) || null;
 }
 
+/* ------------------------- Adicionales que solo cierran la visita anterior ------------------------- */
+// Un servicio agregado como «Adicional» en Carga, del mismo cliente que ese técnico atendió el día hábil anterior, se armó en esa visita y solo se cerró después:
+// no genera otro viático. Se reconoce al cliente por el nombre o, si se escribió distinto, por la misma dirección en la misma ciudad.
+const IDX_OBS = CSV_HEADERS.indexOf("OBSERVACION"); // el tipo de solicitud viaja en esta columna de la fila guardada del CSV
+const soloLetrasNumeros = (s) => plano(s).replace(/\bNO\b\.?/g, "").replace(/[^A-Z0-9]/g, "");
+const esAdicional = (r, porId) => plano(porId.get(r.service_id)?.asig?.tipo || (Array.isArray(r.fila_csv) && IDX_OBS >= 0 ? r.fila_csv[IDX_OBS] : "")) === "ADICIONAL";
+const mismoCliente = (a, b) => (!!plano(a.cliente) && plano(a.cliente) === plano(b.cliente))
+  || (!!soloLetrasNumeros(a.direccion) && soloLetrasNumeros(a.direccion) === soloLetrasNumeros(b.direccion) && plano(a.ciudad) === plano(b.ciudad));
+// ¿El técnico generó viático de esa ciudad? (realizado o desplazamiento).
+const contadorDeViatico = (causales, cfg) => {
+  const tipoPago = new Map((causales || []).map((c) => [plano(c.name), c.paymentType || ""]));
+  const desplaza = new Set((cfg.tiposDesplazamiento || []).map(plano));
+  return (r) => r.resultado === "Realizado" || desplaza.has(plano(tipoPago.get(plano(r.causal_auditada || r.causal_extreme)) || ""));
+};
+
+// rows: histórico del día; previas: histórico del día hábil anterior; services: servicios de Carga (dicen cuáles son adicionales).
+// Devuelve [{ row, visitas: [servicios atendidos ese día anterior] }] de las filas que no deben generar viático.
+export function adicionalesDeVisitaAnterior({ rows, previas, services, causales, cfg }) {
+  const porId = new Map((services || []).map((s) => [s.id, s]));
+  const cuenta = contadorDeViatico(causales, cfg);
+  const out = [];
+  (rows || []).forEach((r) => {
+    if (!r.technician_id || !esAdicional(r, porId)) return;
+    const suyas = (previas || []).filter((p) => p.technician_id === r.technician_id);
+    const visita = suyas.filter((p) => mismoCliente(p, r));
+    // Si el día anterior no generó viático en esa ciudad, el del adicional es el único: se paga.
+    if (!visita.length || !suyas.some((p) => plano(p.ciudad) === plano(r.ciudad) && cuenta(p))) return;
+    out.push({ row: r, visitas: [...new Set(visita.map((p) => String(p.servicio)))], dia: visita[0].day });
+  });
+  return out;
+}
+
 // Viáticos del día. rows: filas del histórico de ese día. Devuelve una línea por técnico con viático.
 export function calcularViaticos({ rows, municipios, causales, cfg }) {
   const enviar = municipios.filter((m) => plano(m.expense_action) === "ENVIAR");
