@@ -46,7 +46,7 @@ export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
 export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 // «Único» no dice nada al cliente: solo se nombra el tamaño cuando distingue.
-export const nombreDe = (p) => (p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : p.linea === OTRA_LINEA ? p.detalle : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano].filter(Boolean).join(" "));
+export const nombreDe = (p) => (p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : [...(p.linea === OTRA_LINEA ? [p.detalle] : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano]), p.causal ? `(${p.causal})` : ""].filter(Boolean).join(" "));
 export const resumenProductos = (productos) => cotizados(productos).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
 
 // ------------------------------- Control de cobro -------------------------------
