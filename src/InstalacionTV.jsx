@@ -21,7 +21,7 @@ import TvLista from "./TvLista";
 import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 import TarifaDelMes, { faltaRevisarTarifa } from "./TvTarifaMes";
 import { cambiosEntre, fechaColombia } from "./lib/tv/tvSugerencia";
-import { valorACobrar, valorBiver, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
+import { valorACobrar, valorBiver, sobreTarifa, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 
@@ -1352,7 +1352,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
               {Number(f.valorCobrado) !== valorACobrar(conDescuento) && offer.valor_total ? <div style={{ fontSize: 11, color: "var(--accent)" }}>Acordado: {T.fmtCOP(valorACobrar(conDescuento))}</div> : null}
               {!esAdmin && !(Number(offer.valor_total) > 0) ? <div style={{ fontSize: 11, color: "var(--red)" }}>Sin valor acordado: lo completa el administrador.</div> : null}</div>
             <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono amg-valor-biver" disabled={esTecnico} title={esTecnico ? "Valor fijo" : undefined} value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
-              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
+              <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : sobreTarifa(conDescuento) ? `Calculado: ${T.fmtCOP(valorBiver(conDescuento))}. Se cobra ${T.fmtCOP(Math.abs(sobreTarifa(conDescuento)))} ${sobreTarifa(conDescuento) > 0 ? "sobre" : "menos que"} la tarifa: Biver y el técnico se lo reparten por mitades.` : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
             <div><label className="amg-label">Referencia de la transferencia (opcional)</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago a Biver es siempre por transferencia: si el cliente paga en efectivo, el técnico transfiere el valor. Si un solo comprobante paga varios servicios, escribe la misma referencia y adjunta el mismo archivo en cada uno.</div>
             {!esTecnico && (
