@@ -315,12 +315,18 @@ export function applyPlanToServices(services, plan, techs, fecha) {
   const motivos = new Map(); // dbId -> ALMACEN | SOBRECARGA | EMPAQUE COLCHONES (de los servicios que quedan sin asignar)
   const seen = new Set();
   const regiones = new Map(); // dbId -> { region, regionManual } con la que se asignó
+  const razones = new Map(); // dbId -> por qué quedó sin técnico (lo que dice el motor, o «Quitado manualmente»): se guarda en asig.motivoSinTecnico
+  const sinTec = new Map(); // servicio -> la misma razón, para la bitácora
   plan.services.forEach((s) => {
     s.rows.forEach((r) => {
       if (!r._dbId) return;
       seen.add(r._dbId);
       if (r.region !== null && r.region !== undefined) regiones.set(r._dbId, { region: r.region, ...(r.regionManual ? { regionManual: true } : {}) });
       if (!(s.tech && byName.get(s.tech))) motivos.set(r._dbId, OPCIONES_DEVOLVER.includes(s.motivoDev) ? s.motivoDev : ""); // sin motivo elegido: sale sin técnico, no es devolución
+      if (!(s.tech && byName.get(s.tech)) && !MOTIVOS_DEVOLUCION.includes(s.motivoDev)) {
+        if (s.reason) razones.set(r._dbId, s.reason);
+        sinTec.set(s.servicio, s.reason || "sin motivo registrado");
+      }
       if (s.tech && byName.get(s.tech)) assigned.set(r._dbId, { tech: byName.get(s.tech), helper: s.helpers && s.helpers[0] ? byName.get(s.helpers[0]) : null, orden: s.orden || null });
     });
   });
@@ -331,11 +337,12 @@ export function applyPlanToServices(services, plan, techs, fecha) {
     // Se guarda la región con la que se trabajó y se quita la marca "por asignar" anterior (se vuelve a poner si sigue sin asignar).
     let s = original;
     if (s.asig) {
-      const { porAsignar: marca, sinAsignarCierre, ...asig } = s.asig;
+      const { porAsignar: marca, sinAsignarCierre, motivoSinTecnico, ...asig } = s.asig;
       const reg = regiones.get(s.id);
       s = { ...s, asig: { ...asig, ...(reg && (reg.region !== asig.region || reg.regionManual) ? reg : {}) } };
     }
     const a = assigned.get(s.id);
+    const razon = razones.has(s.id) ? { motivoSinTecnico: razones.get(s.id) } : {};
     if (a) {
       asignados++;
       // Si antes se había devuelto, ya no: quita la marca.
@@ -346,7 +353,7 @@ export function applyPlanToServices(services, plan, techs, fecha) {
     if (motivos.get(s.id) === SIN_ASIGNAR) {
       porAsignar++;
       const { devueltoFecha, motivoDevolucion, tecnicoOriginal, ...limpia } = s.asig || {};
-      return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "Pendiente", date: fecha, fechaProg: fecha, asig: { ...limpia, porAsignar: fecha } };
+      return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "Pendiente", date: fecha, fechaProg: fecha, asig: { ...limpia, porAsignar: fecha, ...razon } };
     }
     sinTecnico++;
     if (s.estadoGestion === "En gestión" && s.technicianId) liberados++; // estaba asignado y ahora quedó sin técnico
@@ -356,12 +363,12 @@ export function applyPlanToServices(services, plan, techs, fecha) {
     // Sin motivo ("Devolver por" vacío): queda en Carga sin técnico y sin causal, para asignarlo o auditarlo allá. Si venía de una devolución anterior, se le quitan esas marcas.
     if (!motivo) {
       const { devueltoFecha: marcaAnterior, motivoDevolucion, ...asigLimpia } = s.asig || {};
-      return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "En gestión", date: fecha, fechaProg: fecha, asig: s.asig ? { ...asigLimpia, tecnicoOriginal: null } : s.asig };
+      return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "En gestión", date: fecha, fechaProg: fecha, asig: s.asig ? { ...asigLimpia, tecnicoOriginal: null, ...razon } : s.asig };
     }
     return { ...s, technicianId: null, tecnico2Nombre: motivo, tecnico3Nombre: "", rutaOrden: null, estadoGestion: "En gestión", estadoExtreme: "No realizado", causalAuditada: motivo,
       diagnostico: s.diagnostico || `Devuelto por ${motivo}`, date: fecha, fechaProg: fecha, asig: { ...(s.asig || {}), devueltoFecha: fecha, tecnicoOriginal: null, motivoDevolucion: motivo } };
   });
-  return { services: next, asignados, liberados, sinTecnico, porAsignar };
+  return { services: next, asignados, liberados, sinTecnico, porAsignar, detalleSinTecnico: [...sinTec].map(([servicio, razon]) => `${servicio} (${razon})`) };
 }
 
 // Registros de Carga de una fecha cuyo técnico hoy es distinto del que entregó Asignación (reasignados durante la gestión), leídos de la base.

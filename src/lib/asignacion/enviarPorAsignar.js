@@ -16,7 +16,9 @@ export function motivoNoVaAPorAsignar(s) {
   return "";
 }
 
+// Motivo que queda guardado cuando una persona le quita el técnico desde Carga.
+export const QUITADO_EN_CARGA = "Se le quitó el técnico en Carga";
 export function aPorAsignar(s) {
   const { porAsignar, devueltoFecha, motivoDevolucion, tecnicoOriginal, ...limpia } = s.asig;
-  return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "Pendiente", fechaProg: s.date, asig: { ...limpia, porAsignar: s.date } };
+  return { ...s, ...sinMarcaDevolucion(s), technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null, estadoGestion: "Pendiente", fechaProg: s.date, asig: { ...limpia, porAsignar: s.date, ...(s.technicianId ? { motivoSinTecnico: QUITADO_EN_CARGA } : {}) } };
 }

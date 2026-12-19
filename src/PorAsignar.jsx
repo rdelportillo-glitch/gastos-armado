@@ -21,6 +21,7 @@ export function gruposPorAsignar(services) {
   (services || []).filter(D.esPorAsignar).forEach((s) => {
     const k = `${s.date}|${s.servicioExterno}`;
     const g = m.get(k) || { clave: k, servicio: s.servicioExterno, fecha: s.date, cliente: s.clienteNombre || "", direccion: s.direccion || "", ciudad: s.ciudadExterna || "", depto: s.departamentoExterno || (s.asig && s.asig.depto) || "", registros: [], productos: [], min: 0 };
+    g.motivo = g.motivo || (s.asig && s.asig.motivoSinTecnico) || "";
     g.registros.push(s); g.productos.push(s.productoExternoNombre || "-"); g.min += s.tiempoMin || 0;
     m.set(k, g);
   });
@@ -138,7 +139,7 @@ export default function PorAsignar({ db, persist, addAudit, session, ui }) {
                 return (
                   <tr key={g.clave}>
                     <td className="amg-mono">{ui.fmtDate(g.fecha)}{g.fecha < hoy && <div style={{ marginTop: 2 }}><ui.Badge text="De un día anterior" color="amber" /></div>}</td>
-                    <td className="amg-mono">{g.servicio}</td>
+                    <td className="amg-mono">{g.servicio}{g.motivo && <div className="amg-motivo-sin-tecnico" style={{ fontSize: 10.5, color: "var(--text-faint)", fontFamily: "inherit", whiteSpace: "normal", maxWidth: 180 }}>{g.motivo}</div>}</td>
                     <td>{g.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.direccion}</div></td>
                     <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>
                       {tel.numeros.map((n) => <div key={n}><a href={urlLlamada(n)} title="Llamar" style={{ color: "var(--accent)", display: "inline-flex", gap: 3, alignItems: "center" }}><Phone size={11} /> {n}</a></div>)}

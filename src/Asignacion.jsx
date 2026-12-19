@@ -924,7 +924,7 @@ function StepAsignacion({ db, persist, addAudit, session, ui, canEdit, masters, 
   const confirmar = async () => {
     const r = D.applyPlanToServices(db.services, plan, techs, fecha);
     let next = { ...db, services: r.services };
-    next = addAudit(next, { userId: session.id, action: "Asignación de servicios", record: fecha, oldValue: "-", newValue: `${r.asignados} registros asignados a ${new Set(plan.services.filter((s) => s.tech).map((s) => s.tech)).size} técnicos${r.sinTecnico ? `, ${r.sinTecnico} sin técnico enviados a Carga` : ""}${r.porAsignar ? `, ${r.porAsignar} quedaron por asignar` : ""}` });
+    next = addAudit(next, { userId: session.id, action: "Asignación de servicios", record: fecha, oldValue: "-", newValue: `${r.asignados} registros asignados a ${new Set(plan.services.filter((s) => s.tech).map((s) => s.tech)).size} técnicos${r.sinTecnico ? `, ${r.sinTecnico} sin técnico enviados a Carga` : ""}${r.porAsignar ? `, ${r.porAsignar} quedaron por asignar` : ""}${r.detalleSinTecnico.length ? `. Sin técnico: ${r.detalleSinTecnico.join("; ")}` : ""}`.slice(0, 2000) });
     setConfirm(false); setMsg("Guardando la asignación...");
     const ok = await persist(next);
     // Ya está en Carga: el borrador deja de ser necesario.
