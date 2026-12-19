@@ -27,6 +27,9 @@ const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,1
 const pct = (v) => (v === null ? "-" : `${(v * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })}%`);
 const { cop, hoyLocal, resumenProductos } = G;
 
+// De una consulta de Jamar: el último servicio que se revisó.
+const consultado = (l) => { const g = [...(l.gestiones || [])].reverse().find((x) => x.servicio); return g ? `Preguntó por el servicio ${g.servicio}` : "Preguntó por su servicio"; };
+
 export default function Leads({ db, session, persist, addAudit, ui }) {
   const canEdit = session.role === "admin" || session.role === "operador";
   const esAdmin = session.role === "admin";
@@ -214,7 +217,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 12 }}>
-        <ui.StatCard label="Contactos" value={ind.total} sub={`${ind.seguimiento} en seguimiento${ind.vacantes ? ` · ${ind.vacantes} por vacantes, aparte` : ""}`} />
+        <ui.StatCard label="Contactos" value={ind.total} sub={`${ind.seguimiento} en seguimiento${ind.vacantes || ind.consultas ? ` · ${[ind.vacantes && `${ind.vacantes} por vacantes`, ind.consultas && `${ind.consultas} de Jamar`].filter(Boolean).join(" y ")}, aparte` : ""}`} />
         <ui.StatCard label="Cotizaciones efectivas" value={ind.efectivas} sub={`${pct(ind.efectividad)} de efectividad`} />
         <ui.StatCard label="Abandonos" value={ind.abandonos} sub="Dejaron de responder" />
         <ui.StatCard label="Sin cobertura" value={ind.sinCobertura} sub={ind.noPrestamos ? `${ind.noPrestamos} piden algo que no prestamos` : "No se pudieron atender"} />
@@ -245,7 +248,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
                   <td><ui.HoverText text={resumenProductos(l.productos) || "-"} maxChars={36} /></td>
                   <td className="amg-mono" style={{ textAlign: "right" }}>{Number(l.valor_cotizado) ? cop(l.valor_cotizado) : "-"}</td>
                   <td>{l.anulado ? <ui.Badge text="Anulado" color="gray" /> : <ui.Badge text={G.estadoDe(l)} color={G.COLOR_RESULTADO[G.estadoDe(l)]} />}
-                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : G.estadoDe(l) === G.VACANTE ? "Preguntó por trabajo" : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
+                    <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>{l.anulado ? l.anulado_motivo : l.orden_no ? `${l.orden_no}${estadoServicio(l) ? ` · ${estadoServicio(l)}` : ""}` : G.estadoDe(l) === G.ABANDONO ? "Dejó de responder" : G.estadoDe(l) === G.VACANTE ? "Preguntó por trabajo" : G.estadoDe(l) === G.CONSULTA ? consultado(l) : l.motivo || (l.resultado === "En seguimiento" && (l.gestiones || []).some((g) => g.paso) ? `${(l.gestiones || []).filter((g) => g.paso).length} recordatorio(s) enviado(s)` : "")}{!l.anulado && G.itemTv(l.productos)?.tv.servicio ? ` · TV ${G.itemTv(l.productos).tv.servicio}` : ""}</div></td>
                   <td>{G.estadoCobro(l) ? (<><ui.Badge text={G.estadoCobro(l)} color={G.COLOR_COBRO[G.estadoCobro(l)]} />{G.saldo(l) > 0 && <div className="amg-mono" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Saldo {cop(G.saldo(l))}</div>}</>) : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {enlaceChat(l.telefono) && <a className="amg-btn ghost amg-l-wsp" style={{ padding: 4 }} title="Abrir el chat de WhatsApp" href={enlaceChat(l.telefono)} target="_blank" rel="noreferrer"><MessageCircle size={14} /></a>}
@@ -289,7 +292,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {tab === "guiones" && <LeadGuiones catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
-      {form && <LeadModal ui={ui} session={session} leads={leads} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
+      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
 
       {programar && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular
