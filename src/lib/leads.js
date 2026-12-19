@@ -10,7 +10,18 @@ import { usuarioWsp } from "./whatsapp";
 // Se guarda como un renglón más de productos, con `tv`: { quiere: "si" | "no", tvs, estrato, servicio (cuando ya se programó) }.
 export const TV_LINEA = "INSTALACIÓN DE TV";
 export const itemTv = (productos) => (productos || []).find((p) => p.tv) || null;
-export const muebles = (productos) => (productos || []).filter((p) => !p.tv);
+export const muebles = (productos) => (productos || []).filter((p) => !p.tv && !p.insumo && !p.domicilio);
+// Insumos que se venden con la cotización, { insumo: true, productId, nombre, cantidad, valor }, y el cobro del domicilio, { domicilio: true, cantidad: 1, valor }.
+export const insumosDe = (productos) => (productos || []).filter((p) => p.insumo);
+export const domicilioDe = (productos) => Number((productos || []).find((p) => p.domicilio)?.valor) || 0;
+export const valorInsumos = (productos) => valorDeProductos((productos || []).filter((p) => p.insumo || p.domicilio));
+export const paraOrden = (productos) => muebles(productos).length > 0 || insumosDe(productos).length > 0; // ¿hay algo que programar en una orden?
+// Como se guardan en la orden y en sus servicios (sql/118).
+export function insumosDeOrden(lead) {
+  const items = insumosDe(lead.productos).map((p) => ({ product_id: p.productId, nombre: p.nombre, cantidad: Number(p.cantidad) || 1, precio: Number(p.valor) || 0 }));
+  return items.length ? { items, domicilio: domicilioDe(lead.productos) } : null;
+}
+const MINUTOS_ENTREGA = 15; // una orden solo de insumos: tiempo de la entrega
 export const cotizados = (productos) => (productos || []).filter((p) => !p.tv || p.tv.quiere === "si"); // sin los «no quiere instalación»
 export const tvPendiente = (l) => { const t = itemTv(l.productos); return !!t && t.tv.quiere === "si" && !t.tv.servicio; };
 // ¿Pide un panel de TV, centro de entretenimiento o mesa flotante? Entonces hay que preguntar por la instalación.
@@ -46,7 +57,7 @@ export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
 export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 // «Único» no dice nada al cliente: solo se nombra el tamaño cuando distingue.
-export const nombreDe = (p) => (p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : [...(p.linea === OTRA_LINEA ? [p.detalle] : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano]), p.causal ? `(${p.causal})` : ""].filter(Boolean).join(" "));
+export const nombreDe = (p) => (p.insumo ? p.nombre : p.domicilio ? "Domicilio" : p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : [...(p.linea === OTRA_LINEA ? [p.detalle] : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano]), p.causal ? `(${p.causal})` : ""].filter(Boolean).join(" "));
 export const resumenProductos = (productos) => cotizados(productos).map((p) => `${(Number(p.cantidad) || 1) > 1 ? `${p.cantidad}x ` : ""}${nombreDe(p)}`).join(" · ");
 
 // ------------------------------- Control de cobro -------------------------------
@@ -132,10 +143,11 @@ export function porProducto(leads) {
   const m = new Map();
   leads.filter((x) => !x.anulado).forEach((x) => {
     const vistos = new Set();
-    cotizados(x.productos).forEach((p) => {
-      const sublinea = p.linea === OTRA_LINEA ? p.detalle || "" : p.sublinea || "";
-      const k = `${plano(p.linea)}|${plano(sublinea)}`;
-      const g = m.get(k) || { linea: p.linea || "Sin línea", sublinea: sublinea || "-", unidades: 0, contactos: 0, efectivas: 0, valor: 0 };
+    cotizados(x.productos).filter((p) => !p.domicilio).forEach((p) => {
+      const linea = p.insumo ? "INSUMOS" : p.linea;
+      const sublinea = p.insumo ? p.nombre : p.linea === OTRA_LINEA ? p.detalle || "" : p.sublinea || "";
+      const k = `${plano(linea)}|${plano(sublinea)}`;
+      const g = m.get(k) || { linea: linea || "Sin línea", sublinea: sublinea || "-", unidades: 0, contactos: 0, efectivas: 0, valor: 0 };
       const n = Number(p.cantidad) || 1;
       g.unidades += n;
       if (!vistos.has(k)) { vistos.add(k); g.contactos++; if (x.resultado === "Efectiva") g.efectivas++; }
@@ -172,7 +184,11 @@ export function minutosSugeridos(masters, linea, sublinea) {
 // Los productos cotizados pasan a la orden con su tarifa. No son códigos del maestro: entran como productos escritos a mano.
 export function productosParaOrden(lead, masters) {
   const usados = new Set();
-  return muebles(lead.productos).filter((p) => p.linea || p.detalle).map((p) => {
+  const lista = muebles(lead.productos).filter((p) => p.linea || p.detalle);
+  if (!lista.length && insumosDe(lead.productos).length) {
+    return [{ code: codigoManual("ENTREGA DE INSUMOS"), name: "ENTREGA DE INSUMOS", manual: true, entrega: true, quantity: 1, persons: 1, minutes: MINUTOS_ENTREGA, line: "", subline: "" }];
+  }
+  return lista.map((p) => {
     const otra = p.linea === OTRA_LINEA;
     // En «OTRO» el detalle es el producto; en los demás es un dato adicional (color, referencia).
     const base = nombreDe(p);

@@ -17,29 +17,55 @@ const sumarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate
 const fmtInt = (n) => Math.round(n || 0).toLocaleString("es-CO");
 const TABS_EQUIPO = [["ventas", "Ventas"], ["inventario", "Inventario por técnico"], ["resumen", "Resumen"], ["precios", "Precios y comisiones"]];
 
+// Insumos que se programaron desde Leads y todavía no se registran como venta.
+function EntregasPendientes({ lista, esTecnico, nombreTec, fmtDate, inv, onRegistrar }) {
+  if (!lista.length) return null;
+  const falta = (e) => e.items.filter((x) => (inv.find((r) => r.technicianId === e.technicianId && r.productId === x.product_id)?.stock || 0) < x.cantidad);
+  return (
+    <div className="amg-card amg-entregas" style={{ padding: 14, marginBottom: 12, border: "1px solid var(--accent)" }}>
+      <div style={{ fontWeight: 700, marginBottom: 6 }}>Insumos por entregar ({lista.length})</div>
+      {lista.map((e) => {
+        const total = e.items.reduce((s, x) => s + x.precio * x.cantidad, 0) + e.domicilio, sinStock = falta(e);
+        return (
+          <div key={e.servicio} className="amg-entrega" style={{ borderTop: "1px solid var(--border)", padding: "8px 0", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ flex: "1 1 260px", fontSize: 12.5 }}>
+              <div><b>{fmtDate(e.fecha)}</b> · Servicio <span className="amg-mono">{e.servicio}</span>{!esTecnico && <> · {nombreTec(e.technicianId)}</>}</div>
+              <div>{e.cliente} · {[e.direccion, e.barrio, e.ciudad].filter(Boolean).join(", ")}{e.telefonos.length ? ` · ${e.telefonos.join(" ")}` : ""}</div>
+              <div style={{ fontWeight: 600 }}>{e.items.map((x) => `${x.cantidad} x ${x.nombre} (${V.fmtCOP(x.precio)} c/u)`).join(" · ")}{e.domicilio > 0 ? ` · Domicilio ${V.fmtCOP(e.domicilio)}` : ""}</div>
+              <div>Cobrar por insumos{e.domicilio > 0 ? " y domicilio" : ""}: <b>{V.fmtCOP(total)}</b></div>
+              {sinStock.length > 0 && <div className="amg-entrega-sinstock" style={{ color: "var(--red)" }}>Falta stock de {sinStock.map((x) => x.nombre).join(", ")}: {esTecnico ? "pide la entrega en Inventario." : "hay que entregárselo en Inventario."}</div>}
+            </div>
+            {onRegistrar && <button className="amg-btn primary amg-entrega-registrar" onClick={() => onRegistrar(e)}><Plus size={14} /> Registrar venta</button>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ------------------------------- Registrar venta ------------------------------- */
-function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuardada }) {
+function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, inicial, onClose, onGuardada }) {
   const hoy = ui.todayISO();
   const tecnicosConStock = useMemo(() => {
     const ids = [...new Set(inv.filter((r) => r.stock > 0 && r.enVenta).map((r) => r.technicianId))];
     return ids.map((id) => (db.technicians || []).find((t) => t.id === id)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, "es"));
   }, [inv, db.technicians]);
-  const [tecId, setTecId] = useState(esTecnico ? session.technicianId : (tecnicosConStock[0] || {}).id || "");
+  const [tecId, setTecId] = useState(esTecnico ? session.technicianId : inicial?.technicianId || (tecnicosConStock[0] || {}).id || "");
   const [fecha, setFecha] = useState(hoy);
   const [origen, setOrigen] = useState("servicio");
-  const [servicio, setServicio] = useState("");
-  const [cliente, setCliente] = useState("");
+  const [servicio, setServicio] = useState(inicial?.servicio || "");
+  const [cliente, setCliente] = useState(inicial?.cliente || "");
   const [tipoDoc, setTipoDoc] = useState("CC");
   const [doc, setDoc] = useState("");
   const [pago, setPago] = useState("Efectivo");
-  const [nota, setNota] = useState("");
+  const [nota, setNota] = useState(inicial?.domicilio > 0 ? `Domicilio ${V.fmtCOP(inicial.domicilio)} (se cobra aparte de esta venta)` : "");
   const [ref, setRef] = useState("");
   const [archivo, setArchivo] = useState(null);   // soporte de la transferencia
   const cajaTransfer = useRef(null);                // recuadro de la transferencia (se muestra al elegirla)
   const subido = useRef(null);                     // soporte ya subido (si el registro falla y se reintenta, no se sube otra vez)
   const auto = useRef({ cliente: false, doc: false }); // lo que se llenó solo desde el servicio (se puede corregir)
   const [docDeServicio, setDocDeServicio] = useState(false);
-  const [lineas, setLineas] = useState([{ productId: "", cantidad: 1 }]);
+  const [lineas, setLineas] = useState(() => (inicial?.items?.length ? inicial.items.map((x) => ({ productId: x.product_id, cantidad: x.cantidad, nombre: x.nombre })) : [{ productId: "", cantidad: 1 }]));
   const [ruta, setRuta] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,6 +98,7 @@ function VentaModal({ db, session, ui, inv, esTecnico, datosCfg, onClose, onGuar
   if (!esTecnico && !doc.trim()) problemas.push("Escribe el documento del cliente (se necesita para facturar).");
   if (!lin.some((l) => l.p && l.cant > 0)) problemas.push("Agrega al menos un producto.");
   if (pago === "Transferencia" && !archivo) problemas.push("Adjunta el soporte de la transferencia.");
+  lin.forEach((l) => { if (l.productId && !l.p) problemas.push(`No hay stock de ${l.nombre || "ese producto"}.`); });
   lin.forEach((l, i) => { if (l.productId && l.p && l.cant + usado(l.productId, i) > l.p.stock) problemas.push(`De ${l.p.nombre} solo tienes ${l.p.stock}.`); });
 
   const guardar = async () => {
@@ -240,6 +267,8 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const [msg, setMsg] = useState("");
   const [recarga, setRecarga] = useState(0);
   const [modal, setModal] = useState(false);
+  const [entregas, setEntregas] = useState([]); // insumos programados que aún no se registran como venta
+  const [deEntrega, setDeEntrega] = useState(null);
   const [anulando, setAnulando] = useState(null);
   const [motivo, setMotivo] = useState("");
   const [abierta, setAbierta] = useState(null);
@@ -281,6 +310,11 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
       .catch((e) => { if (alive) { setVentas([]); setInv([]); setPendientes([]); setError(`${e.message}. Si es la primera vez, falta correr el SQL de Comercial / Ventas (sql/58) en Supabase.`); } });
     return () => { alive = false; };
   }, [from, to, recarga]);
+  useEffect(() => {
+    let alive = true;
+    V.cargarEntregas({ tecnicoId: esTecnico ? session.technicianId : null, desde: sumarDias(hoy, -V.DIAS_ENTREGA) }).then((l) => { if (alive) setEntregas(l); }).catch((e) => { if (alive) setError(`No se pudieron leer los insumos por entregar: ${e.message}`); });
+    return () => { alive = false; };
+  }, [recarga]);
   useEffect(() => {
     if (esTecnico) return;
     let alive = true;
@@ -427,6 +461,7 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
               <button className="amg-btn primary" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 12px" }} onClick={() => setTransfiriendo(d.id)}><Paperclip size={15} /> Ya transferí: adjuntar soporte</button>
             </div>
           ))}
+          <EntregasPendientes lista={entregas} esTecnico fmtDate={ui.fmtDate} inv={inv || []} onRegistrar={(e) => { setDeEntrega(e); setModal(true); }} />
           <DatosTransferencia cfg={datosCfg} />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, marginBottom: 12 }}>
             {misProductos.map((r) => <ui.StatCard key={r.productId} label={r.nombre} value={`${fmtInt(r.stock)} und`} accent={r.stock > 0} sub={`${V.fmtCOP(r.precio)} · entregado ${fmtInt(r.entregado)} · vendido ${fmtInt(r.vendido)}${r.baja ? ` · de baja ${fmtInt(r.baja)}` : ""}`} />)}
@@ -441,6 +476,7 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
 
       {!esTecnico && tab === "ventas" && (
         <>
+          <EntregasPendientes lista={entregas} nombreTec={nombreTec} fmtDate={ui.fmtDate} inv={inv || []} onRegistrar={puedeRegistrar ? (e) => { setDeEntrega(e); setModal(true); } : null} />
           <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             {filtroFechas}
             <select className="amg-select" style={{ width: 180 }} value={f.tec} onChange={(e) => setF({ ...f, tec: e.target.value })}><option value="">Todos los técnicos</option>{tecnicosConVentas.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
@@ -545,7 +581,7 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
         </div>
       )}
 
-      {modal && <VentaModal db={db} session={session} ui={ui} inv={inv || []} esTecnico={esTecnico} datosCfg={datosCfg} onClose={() => setModal(false)} onGuardada={(v) => { setModal(false); setMsg(`Venta ${v.consecutive} registrada por ${V.fmtCOP(v.total)}.${v.payment_method === "Efectivo" && !v.payment_proof_path ? ` Queda por transferir a Biver: cuando se haga la transferencia, adjunta el soporte.` : ""}`); setRecarga((n) => n + 1); }} />}
+      {modal && <VentaModal db={db} session={session} ui={ui} inv={inv || []} esTecnico={esTecnico} datosCfg={datosCfg} inicial={deEntrega} onClose={() => { setModal(false); setDeEntrega(null); }} onGuardada={(v) => { setModal(false); setDeEntrega(null); setMsg(`Venta ${v.consecutive} registrada por ${V.fmtCOP(v.total)}.${v.payment_method === "Efectivo" && !v.payment_proof_path ? ` Queda por transferir a Biver: cuando se haga la transferencia, adjunta el soporte.` : ""}`); setRecarga((n) => n + 1); }} />}
 
       {transfiriendo && (deudas.find((d) => d.id === transfiriendo) || null) && (
         <TransferenciaModal ventas={deudas.find((d) => d.id === transfiriendo).ventas} nombre={nombreTec(transfiriendo)} ui={ui} esTecnico={esTecnico} datosCfg={datosCfg} onClose={() => setTransfiriendo(null)}

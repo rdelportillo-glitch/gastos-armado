@@ -109,7 +109,8 @@ export function ordenAFilas(order, masters) {
     "Tipo de Servicio": esParticular(order.service_number) ? "Instalación de TV" : undefined,
     _origen: "Programación",
   }));
-  return E.enrichBase(rows, masters.M, masters.idx).map((r) => ({ ...r, tipoSolicitud: order.request_type, ordenId: order.id }));
+  const insumos = order.insumos?.items?.length ? { insumos: order.insumos } : {}; // el técnico los ve en Ventas
+  return E.enrichBase(rows, masters.M, masters.idx).map((r) => ({ ...r, tipoSolicitud: order.request_type, ordenId: order.id, ...insumos }));
 }
 
 // Los tiempos de una orden creada por un cliente se toman del maestro de productos (el cliente no los define): se corrigen una sola vez,
