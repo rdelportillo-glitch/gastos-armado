@@ -28,6 +28,7 @@ import AvanceCierresPorHora from "./AvanceCierresPorHora";
 import MaestroHorasGestion from "./MaestroHorasGestion";
 import MaestroGananciaVentas from "./MaestroGananciaVentas";
 import MaestroTarifasParticulares from "./MaestroTarifasParticulares";
+import MaestroCausalesParticulares from "./MaestroCausalesParticulares";
 import Leads from "./Leads";
 import InstalacionTVModule, { ReporteInstalacionTV, ReporteDescuentosTv, TVConfiguracion } from "./InstalacionTV";
 import ProgramacionModule, { ProductoPicker } from "./Programacion";
@@ -2758,6 +2759,7 @@ function Maestros({ db, persist, addAudit, session, permisos, setPermisos }) {
       {tabla === "cumpleanos" && <MaestroCumpleanos db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "cambio" && <MaestroCambioTecnico db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "informejamar" && <MaestroInformeJamar db={db} persist={persist} addAudit={addAudit} session={session} ui={ASIGNACION_UI} />}
+      {tabla === "causales" && <MaestroCausalesParticulares db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "causales" && <MaestroCausales db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "zonas" && <MaestroZonasBarrios db={db} persist={persist} addAudit={addAudit} session={session} />}
       {tabla === "productos" && <MaestroProductosArmado db={db} persist={persist} addAudit={addAudit} session={session} />}

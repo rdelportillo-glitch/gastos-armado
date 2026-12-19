@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
+import * as C from "./lib/causalesParticulares";
 import { buscarServicios, cargados } from "./lib/consultaServicio";
 import LeadConsulta from "./LeadConsulta";
 import { llenar, nombreAsesor, PASOS_SIN_RESPUESTA } from "./lib/guiones";
@@ -52,7 +53,7 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
   );
 }
 
-export default function LeadModal({ ui, session, leads, services, technicians, lead, pasoInicial, aviso, tarifas, geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
+export default function LeadModal({ ui, session, leads, services, technicians, lead, pasoInicial, aviso, tarifas, causales, geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
   // Al volver a abrir se sigue en la etapa donde se guardó (sql/117). Los registros anteriores se ubican por lo que ya tienen anotado.
   const etapaGuardada = PASOS.some(([k]) => k === lead?.etapa) ? lead.etapa : "";
   const [paso, setPaso] = useState(pasoInicial || etapaGuardada || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
@@ -61,7 +62,9 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     departamento: lead?.departamento || "", ciudad: lead?.ciudad || "", barrio: lead?.barrio || "", direccion: lead?.direccion || "",
     resultado: lead?.resultado || "En seguimiento", motivo: lead?.motivo || "", nota: "",
   }));
-  const [productos, setProductos] = useState(() => { const m = G.muebles(lead?.productos); return m.length ? m.map((p) => ({ ...p })) : [vacio()]; });
+  // Un renglón nuevo empieza con la primera causal activa (normalmente Armado); los guardados antes de las causales no la traen.
+  const nuevo = () => ({ ...vacio(), causal: C.activas(causales)[0]?.nombre || "" });
+  const [productos, setProductos] = useState(() => { const m = G.muebles(lead?.productos); return m.length ? m.map((p) => ({ ...p })) : [nuevo()]; });
   // Instalación de TV y soporte dentro de la misma cotización. valorEd: el valor ya cotizado o ajustado a mano (null = el de la tarifa).
   const tvGuardada = G.itemTv(lead?.productos);
   const [tvCot, setTvCot] = useState(() => ({ quiere: tvGuardada?.tv.quiere || "", tvs: tvGuardada?.tv.tvs?.length ? tvGuardada.tv.tvs : TV.tvsDeOferta(null), valorEd: tvGuardada?.tv.quiere === "si" ? String(tvGuardada.valor ?? "") : null }));
@@ -74,10 +77,18 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 
   // Cada renglón cruza el tarifario igual que en Programación.
   const eleccion = (p) => T.eleccionDe(tarifas, { tarifa: { linea: p.linea, sublinea: p.sublinea, ...(p.tamano !== undefined ? { tamano: p.tamano } : {}), ...(p.valor !== undefined ? { valor: p.valor } : {}), manual: p.manual } });
-  const completos = productos.filter((p) => p.linea).map((p) => {
-    if (p.linea === G.OTRA_LINEA) return { linea: p.linea, sublinea: "", tamano: "", cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: T.sinValor(p.valor) ? null : Number(p.valor), ...(T.sinValor(p.valor) ? {} : { manual: true }) };
+  // Valor de un renglón: el ya cotizado o escrito a mano; si no, el del tarifario por el porcentaje de su causal.
+  const calculo = (p) => {
     const e = eleccion(p);
-    return { linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: e.valor, ...(e.manual && e.valor !== null ? { manual: true } : {}) };
+    const guardado = !T.sinValor(p.valor);
+    const porcentaje = guardado && p.pct !== undefined ? p.pct : C.porcentajeDe(causales, p.causal);
+    return { e, porcentaje, valor: e.manual || guardado ? e.valor : C.valorConPorcentaje(e.deTarifa, porcentaje) };
+  };
+  const causalDe = (p, porcentaje) => (p.causal ? { causal: p.causal, pct: porcentaje } : {});
+  const completos = productos.filter((p) => p.linea).map((p) => {
+    if (p.linea === G.OTRA_LINEA) return { ...causalDe(p, C.porcentajeDe(causales, p.causal)), linea: p.linea, sublinea: "", tamano: "", cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: T.sinValor(p.valor) ? null : Number(p.valor), ...(T.sinValor(p.valor) ? {} : { manual: true }) };
+    const { e, porcentaje, valor } = calculo(p);
+    return { ...causalDe(p, porcentaje), linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor, ...(e.manual && valor !== null ? { manual: true } : {}) };
   });
   // Tarifa de la instalación según las pulgadas y el estrato del barrio, igual que en Instalación de TV.
   const lugar = geo ? G.ubicacionEnMaestro(geo, f) : null;
@@ -112,7 +123,9 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
 
   const cambiar = (i, cambios) => setProductos((l) => l.map((p, k) => (k === i ? { ...p, ...cambios } : p)));
-  const elegir = (i, sel) => setProductos((l) => l.map((p, k) => (k === i ? { cantidad: p.cantidad, detalle: p.detalle, ...sel } : p))); // al cambiar la elección, el valor vuelve a salir del tarifario
+  const elegir = (i, sel) => setProductos((l) => l.map((p, k) => (k === i ? { cantidad: p.cantidad, detalle: p.detalle, causal: p.causal, ...sel } : p))); // al cambiar la elección, el valor vuelve a salir del tarifario
+  // Al cambiar la causal, el valor del tarifario se recalcula; el escrito a mano se respeta.
+  const cambiarCausal = (i, causal) => setProductos((l) => l.map((p, k) => { if (k !== i) return p; const { valor, pct, ...resto } = p; return { ...resto, causal, ...(p.manual || p.linea === G.OTRA_LINEA ? { valor } : {}) }; }));
   const activas = guiones.objeciones.filter((o) => o.activo !== false);
   const marcar = (titulo) => { setObjeciones((l) => (l.includes(titulo) ? l : [...l, titulo])); setAbierta(titulo); };
   const quitar = (titulo) => { setObjeciones((l) => l.filter((x) => x !== titulo)); setAbierta(""); };
@@ -246,11 +259,15 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
         <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--text-dim)", margin: "12px 0 6px" }}>Productos que pide</div>
         {productos.map((p, i) => {
           const otra = p.linea === G.OTRA_LINEA;
-          const e = otra || !p.linea ? null : eleccion(p);
+          const c = otra || !p.linea ? null : calculo(p);
+          const e = c && c.e;
           const sinTarifa = e && e.sublinea && e.tamano !== undefined && e.deTarifa === null;
           const con = (lista, v) => (v && !lista.includes(v) ? [...lista, v] : lista);
           return (
             <div key={i} className="amg-m-producto" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6 }}>
+              <select className="amg-select amg-p-causal" style={{ ...sel, width: 108 }} title="Qué necesita el cliente" value={p.causal || ""} onChange={(ev) => cambiarCausal(i, ev.target.value)}>
+                {!p.causal && <option value="">¿Qué necesita?</option>}{con(C.activas(causales).map((x) => x.nombre), p.causal).map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
               <select className="amg-select amg-p-linea" style={{ ...sel, width: 160 }} value={p.linea} onChange={(ev) => elegir(i, { linea: ev.target.value, sublinea: "" })}>
                 <option value="">Línea</option>{con(T.lineasDe(tarifas), otra ? "" : p.linea).map((l) => <option key={l} value={l}>{l}</option>)}<option value={G.OTRA_LINEA}>OTRO (no está en la lista)</option>
               </select>
@@ -264,13 +281,13 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
               <input type="number" min="1" className="amg-input amg-p-cantidad" style={{ ...sel, width: 62 }} title="Cantidad" value={p.cantidad} onChange={(ev) => cambiar(i, { cantidad: ev.target.value })} />
               {(otra || sinTarifa)
                 ? <input type="number" min="0" className="amg-input amg-p-manual" style={{ ...sel, width: 104 }} placeholder="Valor c/u" title="No está en el tarifario: escribe el valor cotizado" value={p.valor ?? ""} onChange={(ev) => cambiar(i, { valor: ev.target.value === "" ? undefined : Math.max(0, Number(ev.target.value)), manual: true })} />
-                : <span className="amg-mono amg-p-valor" style={{ fontSize: 12.5, fontWeight: 700, width: 104, textAlign: "right" }}>{e && e.valor !== null && e.tamano !== undefined ? `${G.cop(e.valor)} c/u` : ""}</span>}
-              <button type="button" className="amg-btn ghost" style={{ padding: 3 }} title="Quitar" onClick={() => setProductos((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [vacio()]))}><X size={13} /></button>
+                : <span className="amg-mono amg-p-valor" style={{ fontSize: 12.5, fontWeight: 700, width: 104, textAlign: "right" }}>{c && c.valor !== null && e.tamano !== undefined ? `${G.cop(c.valor)} c/u` : ""}</span>}
+              <button type="button" className="amg-btn ghost" style={{ padding: 3 }} title="Quitar" onClick={() => setProductos((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [nuevo()]))}><X size={13} /></button>
             </div>
           );
         })}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, vacio()])}><Plus size={12} /> Otro producto</button>
+          <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, nuevo()])}><Plus size={12} /> Otro producto</button>
           <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b></div>
         </div>
         {(conTv || renglonTv) ? (

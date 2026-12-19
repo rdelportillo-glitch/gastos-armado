@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { AlertTriangle, Check, Plus, Download, Pencil, CalendarPlus, MessageCircle, Ban, Wallet } from "lucide-react";
 import * as T from "./lib/tarifas";
+import { cargarCausales, CAUSALES_INICIALES } from "./lib/causalesParticulares";
 import * as G from "./lib/leads";
 import * as D from "./lib/asignacion/data";
 import * as P from "./lib/programacion/progData";
@@ -35,6 +36,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const esAdmin = session.role === "admin";
   const [leads, setLeads] = useState(null);
   const [tarifas, setTarifas] = useState([]);
+  const [causales, setCausales] = useState(CAUSALES_INICIALES); // qué pide el cliente y qué porcentaje de la tarifa paga (Maestros → Causales)
   const [masters, setMasters] = useState(null);
   const [ordenes, setOrdenes] = useState([]);
   const [error, setError] = useState("");
@@ -63,6 +65,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   useEffect(() => {
     recargar();
     // Las líneas y precios del tarifario; si todavía no se ha guardado, las líneas de Jamar sin precio.
+    cargarCausales().then(setCausales).catch((e) => setError(`No se pudieron leer las causales de particulares: ${e.message}`));
     Promise.all([T.cargarTarifas(), maestrosApi.fetchAll("assembly_complexity", "line,subline", "id")])
       .then(([t, r]) => setTarifas(t.guardado ? t.filas : T.agregarDeJamar([], r).filas)).catch((e) => setError(`No se pudo leer el tarifario: ${e.message}`));
     cargarGuiones().then(setGuiones).catch((e) => setError(`No se pudieron leer los guiones: ${e.message}`));
@@ -292,7 +295,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {tab === "guiones" && <LeadGuiones catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
-      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
+      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
 
       {programar && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular
