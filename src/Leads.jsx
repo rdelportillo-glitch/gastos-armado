@@ -123,7 +123,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const nota = { fecha: new Date().toISOString(), usuario: session.name || "", resultado: "Efectiva", nota: `Servicio programado: ${o.order_no} para el ${ui.fmtDate(o.scheduled_date)}` };
     const tv = G.itemTv(lead.productos);
     const conTv = total && tv && tv.tv.quiere === "si" ? total + (Number(tv.valor) || 0) : total;
-    const out = await G.actualizar(lead.id, { resultado: "Efectiva", motivo: null, orden_id: o.id, orden_no: o.order_no, valor_cotizado: conTv || lead.valor_cotizado, gestiones: [...(lead.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
+    const out = await G.actualizar(lead.id, { resultado: "Efectiva", motivo: null, orden_id: o.id, orden_no: o.order_no, etapa: "cobro", valor_cotizado: conTv || lead.valor_cotizado, gestiones: [...(lead.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
     await persist(addAudit(dbRef.current, { userId: session.id, action: "Lead comercial programado", record: G.numeroDe(lead), oldValue: lead.resultado, newValue: o.order_no }));
     return out;
   };
@@ -154,7 +154,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       const valor = valorACobrar(r.offer), antes = Number(G.itemTv(actual.productos)?.valor) || 0;
       const productos = actual.productos.map((p) => (p.tv ? { ...p, valor, tv: { ...p.tv, servicio: numero, orden_id: r.order.id } } : p));
       const nota = { fecha: new Date().toISOString(), usuario: session.name || "", resultado: "Efectiva", nota: `Instalación de TV programada: ${numero} para el ${ui.fmtDate(datos.fecha)}` };
-      await G.actualizar(lead.id, { productos, valor_cotizado: (Number(actual.valor_cotizado) || 0) - antes + valor, resultado: "Efectiva", motivo: null, ...(actual.orden_no ? {} : { orden_id: r.order.id, orden_no: r.order.order_no }), gestiones: [...(actual.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
+      await G.actualizar(lead.id, { productos, valor_cotizado: (Number(actual.valor_cotizado) || 0) - antes + valor, resultado: "Efectiva", motivo: null, etapa: "cobro", ...(actual.orden_no ? {} : { orden_id: r.order.id, orden_no: r.order.order_no }), gestiones: [...(actual.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
       setMsg((m) => `${m} ${numero} programada en Instalación de TV para el ${ui.fmtDate(datos.fecha)}${r.extra}.${r.aviso}`.trim());
     } catch (e) { setError(`La instalación ${numero} quedó creada en Instalación de TV, pero no se pudo marcar el lead: ${e.message}. No la programes otra vez.`); }
     await recargar(); setOrdenes(await P.listOrders());
