@@ -9,7 +9,7 @@ import { loadRules as loadAsignacionRules, DEFAULT_RULES as DEFAULT_ASIG_RULES }
 import { loadAuxilio, AUXILIO_DEFAULT, cargarArmadosAlmacen } from "./lib/auxilioMovilidad";
 import { calcularPicoPlaca } from "./lib/picoPlaca";
 import {
-  plano, VIATICOS_DEFAULT, loadViaticosConfig, saveViaticosConfig, loadMunicipiosViatico, loadPagosViatico, calcularViaticos, lineasDePago,
+  plano, VIATICOS_DEFAULT, loadViaticosConfig, saveViaticosConfig, loadMunicipiosViatico, loadPagosViatico, calcularViaticos, lineasDePago, adicionalesDeVisitaAnterior,
   COLUMNAS_PAGO, beneficiariosDelDia, filaPlantilla, diaHabilAnterior, diasDeCumpleParaPago,
 } from "./lib/viaticos";
 
@@ -142,22 +142,40 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
   useEffect(() => {
     let alive = true;
     setSel(new Set());
-    fetchHistory({ from: diaViatico, to: fecha }).then((r) => { if (alive) setHist(r); }).catch((e) => { if (alive) setError(e.message); });
+    fetchHistory({ from: diaHabilAnterior(diaViatico), to: fecha }).then((r) => { if (alive) setHist(r); }).catch((e) => { if (alive) setError(e.message); });
     cargarArmadosAlmacen({ from: diaViatico, to: diaViatico }).then((r) => { if (alive) setAlmacenDia(r); }).catch(() => { if (alive) setAlmacenDia([]); });
     loadPagosViatico(desdePagos, fecha).then((r) => { if (alive) setPagos(r); }).catch((e) => { if (alive) setError(`${e.message}. Si es la primera vez, falta correr el SQL sql/44.`); });
     return () => { alive = false; };
   }, [fecha, diaViatico, desdePagos, recarga]);
 
+  // Adicionales que solo cerraron la visita del día hábil anterior: no generan viático. Se listan aparte, con lo que cambia cada uno.
+  const sinViatico = useMemo(() => adicionalesDeVisitaAnterior({ rows: hist.filter((r) => r.day === diaViatico), previas: hist.filter((r) => r.day === diaHabilAnterior(diaViatico)), services: db.services, causales: db.causales, cfg }),
+    [hist, diaViatico, db.services, db.causales, cfg]);
+  const casos = useMemo(() => {
+    if (!sinViatico.length) return [];
+    const delDia = hist.filter((r) => r.day === diaViatico), omitir = new Set(sinViatico.map((x) => x.row.id));
+    const valorDe = (rows) => new Map(calcularViaticos({ rows, municipios, causales: db.causales, cfg }).map((v) => [v.technicianId, v.valor]));
+    const antes = valorDe(delDia), ahora = valorDe(delDia.filter((r) => !omitir.has(r.id)));
+    const m = new Map();
+    sinViatico.forEach(({ row, visitas, dia }) => {
+      const id = row.technician_id;
+      const g = m.get(id) || { technicianId: id, nombre: row.technician_name || "", dia, detalle: new Map(), sinRegla: antes.get(id) || 0, conRegla: ahora.get(id) || 0 };
+      g.detalle.set(`${row.servicio}`, { servicio: String(row.servicio), cliente: row.cliente || "", ciudad: row.ciudad || "", visitas });
+      m.set(id, g);
+    });
+    return [...m.values()].map((g) => ({ ...g, detalle: [...g.detalle.values()] })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  }, [sinViatico, hist, diaViatico, municipios, db.causales, cfg]);
   const lineas = useMemo(() => {
     // Viáticos: lo ya finalizado (histórico) del día vencido hábil. Pico y placa: la ruta de la fecha de pago (histórico y lo enviado a Carga sin finalizar).
-    const viaticos = calcularViaticos({ rows: hist.filter((r) => r.day === diaViatico), municipios, causales: db.causales, cfg });
+    const omitir = new Set(sinViatico.map((x) => x.row.id));
+    const viaticos = calcularViaticos({ rows: hist.filter((r) => r.day === diaViatico && !omitir.has(r.id)), municipios, causales: db.causales, cfg });
     const rowsPyp = calcularPicoPlaca({ hist: hist.filter((r) => r.day === fecha), services: db.services, technicians: db.technicians, from: fecha, to: fecha, rules, auxCfg });
     // Bono de cumpleaños: quien cumple años en la fecha de pago o en el domingo/festivo anterior (la fecha de nacimiento está en Personal; la matriz, en Maestros → Bono de cumpleaños).
     const cumple = lineasCumpleanos({ technicians: db.technicians, fecha, dias: diasCumple, cfg: cfg.cumpleanos });
     // Armado en almacén en su día de pico y placa: se paga al día siguiente (el del día vencido hábil), con el valor fijo de Maestros → Auxilio de movilidad.
     const rowsAlmacen = calcularPicoPlaca({ hist: [], services: [], technicians: db.technicians, from: diaViatico, to: diaViatico, rules, auxCfg, almacen: almacenDia });
     return lineasDePago({ viaticos, rowsPyp, rowsAlmacen, cumple });
-  }, [hist, municipios, db.causales, db.services, db.technicians, cfg, fecha, diaViatico, diasCumple, rules, auxCfg, almacenDia]);
+  }, [hist, sinViatico, municipios, db.causales, db.services, db.technicians, cfg, fecha, diaViatico, diasCumple, rules, auxCfg, almacenDia]);
   const histAyer = hist.filter((r) => r.day === diaViatico).length;
 
   // Gastos registrados para la fecha de pago (Registrar gasto, a una persona de Personal o a un proveedor), incluidos los que se crean al marcar un viático como pagado.
@@ -267,6 +285,31 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
           </tbody>
         </table>
       </div>
+      {casos.length > 0 && (
+        <div className="amg-card amg-adicionales" style={{ padding: 12, marginTop: 14, border: "1px solid var(--accent)" }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>Adicionales de una visita anterior ({casos.length})</div>
+          <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Se agregaron como «Adicional» el {ui.fmtDate(diaViatico)} para un cliente que el mismo técnico atendió el día hábil anterior: no generan otro viático. Si sí volvió, regístralo en Registrar gasto.</div>
+          <div style={{ overflowX: "auto" }}>
+            <table className="amg-table compact" style={{ fontSize: 12.5 }}>
+              <thead><tr><th>Técnico</th><th>Adicional</th><th>Cliente</th><th>Atendido el</th><th>Viático sin la regla</th><th>Viático que corresponde</th><th>Estado</th></tr></thead>
+              <tbody>{casos.map((c) => {
+                const pago = pagoDe({ day: diaViatico, technicianId: c.technicianId, kind: "Viático" });
+                const deMas = pago ? Number(pago.amount) - c.conRegla : 0;
+                return (
+                  <tr key={c.technicianId} className="amg-adicional">
+                    <td>{c.nombre}</td>
+                    <td>{c.detalle.map((d) => <div key={d.servicio} className="amg-mono">{d.servicio}</div>)}</td>
+                    <td style={{ whiteSpace: "normal" }}>{c.detalle.map((d) => <div key={d.servicio}>{d.cliente} · {d.ciudad}</div>)}</td>
+                    <td>{ui.fmtDate(c.dia)}{c.detalle.map((d) => <div key={d.servicio} style={{ fontSize: 11.5, color: "var(--text-faint)" }}>servicio {d.visitas.join(", ")}</div>)}</td>
+                    <td className="amg-mono">{fmtCOP(c.sinRegla)}</td><td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(c.conRegla)}</td>
+                    <td>{deMas > 0 ? <span style={{ color: "var(--red)", fontWeight: 600 }}>Ya se pagó {fmtCOP(pago.amount)}: {fmtCOP(deMas)} de más</span> : c.sinRegla > c.conRegla ? <span style={{ color: "var(--green)" }}>No se paga {fmtCOP(c.sinRegla - c.conRegla)}</span> : "No cambia el valor"}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        </div>
+      )}
       {planesOpen && <PlanesDatosModal db={db} persist={persist} addAudit={addAudit} session={session} ui={ui} fecha={fecha} cfg={cfg} onCfg={setCfg} onClose={(m) => { setPlanesOpen(false); if (m) setMsg(m); }} />}
       {anular && (
         <ui.ConfirmModal title="Anular gasto" confirmLabel="Anular" danger onConfirm={confirmarAnular} onClose={() => { setAnular(null); setMotivo(""); }}
@@ -303,7 +346,7 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
       </div>
       <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8 }}>
         <b>Fecha de pago:</b> el viático se paga día vencido hábil (el del día hábil anterior a la fecha de pago, tomado del histórico: el lunes se paga el del sábado; los domingos y los festivos de Colombia no cuentan, así que el martes después de un lunes festivo se paga el del sábado; si necesitas otro día, se cambia en "Viáticos del día") y el pico y placa se paga el mismo día (la ruta de hoy, de Carga). Los gastos se crean con la fecha de pago.
-        Viático = el mayor valor de municipio del día + (ciudades distintas − 1) × el adicional del departamento, solo con servicios realizados o que generaron desplazamiento en municipios con viático ENVIAR (Maestros → Viáticos por municipio).
+        Viático = el mayor valor de municipio del día + (ciudades distintas − 1) × el adicional del departamento, solo con servicios realizados o que generaron desplazamiento (un «Adicional» de un cliente atendido por el mismo técnico el día hábil anterior no cuenta) en municipios con viático ENVIAR (Maestros → Viáticos por municipio).
         Si la persona tiene viático y pico y placa del mismo día de trabajo, solo se paga el viático; si son de días distintos (el viático es del día hábil anterior y el pico y placa del día del pago), se pagan los dos. Al marcar como pagado se crea el gasto (Registrar gasto) a nombre de la persona, con el detalle como observación; si ese gasto se anula en el historial de gastos, la línea vuelve a pendiente.
       </div>
     </div>
