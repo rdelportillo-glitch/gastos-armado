@@ -192,7 +192,7 @@ export default function ProgramacionModule({ db, session, persist, addAudit, ui 
           const a = (s && s.asig) || {};
           const tecnico = s ? (s.technicianId ? tecnicos[s.technicianId] : s.tecnico2Nombre) || "" : "";
           out.push([
-            a.empresa || "JAMAR", ddmmyyyy(a.fechaBase || o.scheduled_date), numOrText(P.servicioDe(o)), o.customer_name, o.address, o.phone || "", o.notes || "", o.department, o.city, o.neighborhood || "",
+            a.empresa || P.empresaDeTipo(o.request_type, o.company), ddmmyyyy(a.fechaBase || o.scheduled_date), numOrText(P.servicioDe(o)), o.customer_name, o.address, o.phone || "", o.notes || "", o.department, o.city, o.neighborhood || "",
             p.name, p.code, p.minutes || "", a.tipo || "", o.customer_report || "", numOrText(a.usuarioOriginal), tecnico, (s && s.tecnico3Nombre) || "", a.agencia || "", numOrText(a.clienteId), a.zona || "", a.tipoArmado || "",
             ...extra,
           ]);
