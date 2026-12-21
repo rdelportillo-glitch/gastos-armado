@@ -92,8 +92,9 @@ export const servicioDe = (o) => String(o.service_number || "").trim() || o.orde
 export const esDeOrden = (s, o) => !!s.asig && !s.asig.reprogramado && (s.asig.ordenId ? s.asig.ordenId === o.id : s.servicioExterno === o.order_no || s.servicioExterno === servicioDe(o));
 
 const esCritica = (tipo) => E.deaccent(E.U(tipo)).includes("RUTA CRITICA");
-// Empresa de una orden: si el tipo de solicitud es IGS o IKEA, esa es la empresa; si no, la que trae la orden y, sin dato, JAMAR.
-export const empresaDeTipo = (tipoSolicitud, empresa) => (TIPOS_QUE_SON_EMPRESA.includes(E.U(tipoSolicitud)) ? E.U(tipoSolicitud) : (empresa || "JAMAR"));
+// Empresa de una orden: si el tipo de solicitud es IGS o IKEA, esa es la empresa; si no, la que trae la orden; sin dato, PARTICULAR si el tipo es «Particular» y JAMAR en los demás.
+export const EMPRESA_PARTICULAR = "PARTICULAR";
+export const empresaDeTipo = (tipoSolicitud, empresa) => (TIPOS_QUE_SON_EMPRESA.includes(E.U(tipoSolicitud)) ? E.U(tipoSolicitud) : (empresa || (E.U(tipoSolicitud) === "PARTICULAR" ? EMPRESA_PARTICULAR : "JAMAR")));
 const empresaDeOrden = (o) => empresaDeTipo(o.request_type, o.company);
 
 // Filas del motor (una por unidad) de una orden, con zona, región, tiempo y complejidad resueltos con los maestros.
