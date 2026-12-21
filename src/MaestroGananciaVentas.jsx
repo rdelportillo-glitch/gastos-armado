@@ -76,7 +76,7 @@ export default function MaestroGananciaVentas({ db, persist, addAudit, session }
         <b>Servicios particulares (Leads y cotizaciones)</b> · ganancia de Biver sobre lo cobrado por el servicio
         <input type="number" min="0" max="100" className="amg-input amg-gv-pct" style={{ width: 80, textAlign: "right" }} disabled={!esAdmin} value={cfg.particularesPct ?? ""} onChange={(e) => { setCfg((c) => ({ ...c, particularesPct: e.target.value })); setMsg(""); }} /> %
         {pctMalo && <span style={{ color: "var(--red)" }}>Escribe un porcentaje entre 0 y 100.</span>}
-        <span style={{ color: "var(--text-faint)" }}>Cuentan los servicios efectivos, realizados y pagados del todo. La instalación de TV y los insumos que lleve el lead no se repiten aquí: suman en sus fuentes.</span>
+        <span style={{ color: "var(--text-faint)" }}>Cuentan los servicios efectivos, programados (no cancelados) y pagados del todo. La instalación de TV y los insumos que lleve el lead no se repiten aquí: suman en sus fuentes.</span>
       </div>
 
       <div className="amg-card" style={{ overflowX: "auto" }}>

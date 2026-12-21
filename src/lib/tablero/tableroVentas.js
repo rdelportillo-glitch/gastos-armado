@@ -6,7 +6,7 @@
 //      o se resta aparte, según cada producto (Maestros → Ganancia de ventas).
 //   2) Instalaciones de TV realizadas: venta = lo cobrado al cliente; ganancia = lo que se envía a Biver (valor facturado).
 //   3) Descuentos por auditoría de TV (los que no se tumbaron con «No aplica»): venta = valor del servicio auditado; ganancia = el valor del descuento (no tiene costo).
-//   4) Servicios particulares de Comercial → Leads y cotizaciones, efectivos, realizados y pagados del todo: venta = lo cobrado por el servicio (sin la instalación de TV ni los
+//   4) Servicios particulares de Comercial → Leads y cotizaciones, efectivos, programados (orden no cancelada) y pagados del todo: venta = lo cobrado por el servicio (sin la instalación de TV ni los
 //      insumos, que ya suman en sus fuentes); ganancia = un porcentaje de esa venta (Maestros → Ganancia de ventas; 60 % si no se ha configurado).
 
 import { valorACobrar } from "../tv/tvCobro.js";

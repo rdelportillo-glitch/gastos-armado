@@ -71,9 +71,9 @@ export default function TableroVentas({ db, ui }) {
     return () => { vivo = false; };
   }, [f.desde, f.hasta]);
 
-  // Servicios particulares: efectivos, realizados (según los servicios de Asignación y Carga) y pagados del todo.
+  // Servicios particulares: efectivos, programados (orden no cancelada) y pagados del todo.
   const particulares = useMemo(() => serviciosParticulares({ ...leadsEf,
-    realizada: (o) => estadoOrden(o, db.services).texto === "Realizada",
+    vigente: (o) => estadoOrden(o, db.services).texto !== "Cancelada",
     tecnicoDe: (o) => ((db.services || []).find((s) => esDeOrden(s, o) && s.technicianId && !(s.asig && s.asig.cancelada)) || {}).technicianId }), [leadsEf, db.services]);
   const base = { ventas: datos.ventas, ofertas: datos.ofertas, auditorias, particulares, costos, incluir: f.incluir };
   const act = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: f.desde, hasta: f.hasta }) : null), [datos, auditorias, particulares, costos, f]);
@@ -162,7 +162,7 @@ export default function TableroVentas({ db, ui }) {
             </tbody>
           </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
-            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Servicios particulares:</b> leads efectivos con el servicio realizado y pagado del todo; venta = lo cobrado por el servicio (sin la instalación de TV ni los insumos, que ya suman en sus fuentes) y ganancia = {X.porcentajeParticulares(costos)}% (Maestros → Ganancia de ventas). <b>Descuentos:</b> venta = valor del servicio auditado; ganancia = lo descontado al técnico. Cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
+            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Servicios particulares:</b> leads efectivos, con su servicio programado (orden no cancelada) y pagado del todo, en la fecha del servicio; venta = lo cobrado por el servicio (sin la instalación de TV ni los insumos, que ya suman en sus fuentes) y ganancia = {X.porcentajeParticulares(costos)}% (Maestros → Ganancia de ventas). <b>Descuentos:</b> venta = valor del servicio auditado; ganancia = lo descontado al técnico. Cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
           </div>
         </div>
 
