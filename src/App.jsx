@@ -2251,6 +2251,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
   const [status, setStatus] = useState("Activo"); // por defecto solo los activos; "Todos los estados" muestra también inactivos y retirados
   const [depto, setDepto] = useState("");
   const [categoria, setCategoria] = useState("");
+  const [contrato, setContrato] = useState(""); // "" = todos; "-" = fichas sin contrato
   const [editing, setEditing] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [sort, setSort] = useState({ field: "department", dir: "asc" });
@@ -2273,6 +2274,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
     (!status || t.status === status) &&
     (!depto || t.department === depto) &&
     (!categoria || (t.category || "Técnico de campo") === categoria) &&
+    (!contrato || (t.contractType || "-") === contrato) &&
     (!q.trim() || (t.name + t.code + t.city + (t.department || "")).toLowerCase().includes(q.toLowerCase()))
   );
   const pasaApp = (FILTROS_APP_BIVER.find(([k]) => k === app) || [])[2];
@@ -2352,6 +2354,9 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
         </select>
         <select className="amg-select" style={{ width: 180 }} value={depto} onChange={(e) => setDepto(e.target.value)}>
           <option value="">Todos los departamentos</option>{departamentos.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select className="amg-select amg-filtro-contrato-personal" style={{ width: 190 }} value={contrato} onChange={(e) => setContrato(e.target.value)} title="Tipo de contrato de la ficha">
+          <option value="">Todos los contratos</option>{TIPOS_CONTRATO.map((c) => <option key={c} value={c}>{c}</option>)}<option value="-">Sin contrato</option>
         </select>
         <select className="amg-select amg-filtro-app" style={{ width: 250 }} value={app} onChange={(e) => setApp(e.target.value)} title="Según la marca «Usa la APP Biver» y el ID de la APP de cada ficha">
           <option value="">APP Biver: todos</option>{FILTROS_APP_BIVER.map(([k, nombre, pasa]) => <option key={k} value={k}>{nombre} ({sinFiltroApp.filter((t) => pasa(estadoAppBiver(t))).length})</option>)}
