@@ -2372,6 +2372,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
             <SortableTh label="Departamento" field="department" sort={sort} setSort={setSort} />
             <SortableTh label="Ciudad" field="city" sort={sort} setSort={setSort} />
             <SortableTh label="Cargo" field="type" sort={sort} setSort={setSort} />
+            <SortableTh label="Tipo de contrato" field="contractType" sort={sort} setSort={setSort} />
             <SortableTh label="Estado" field="status" sort={sort} setSort={setSort} />
             <SortableTh label="APP Biver" field="appBiver" sort={sort} setSort={setSort} />
             <SortableTh label="Gasto acumulado" field="gasto" sort={sort} setSort={setSort} />
@@ -2384,6 +2385,7 @@ function Tecnicos({ db, persist, addAudit, session, onOpenProfile }) {
                 <td><span style={{ cursor: "pointer", color: "var(--accent)", fontWeight: 500 }} onClick={() => onOpenProfile(t.id)}>{t.name}</span>{t.status === "Activo" && esCumple(t.birthDate, todayISO()) && <span style={{ marginLeft: 6 }} title="Hoy está de cumpleaños"><Badge text="Cumple hoy" color="green" /></span>}</td>
                 <td><Badge text={t.category || "Técnico de campo"} color={t.category === "Administrativo" ? "blue" : "amber"} /></td>
                 <td>{t.department || "-"}</td><td>{t.city}</td><td>{t.type}</td>
+                <td className="amg-col-contrato">{t.contractType ? <Badge text={t.contractType} color={t.contractType === "Producción" ? "blue" : t.contractType === "Temporal" ? "amber" : "gray"} /> : <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td><Badge text={t.status} color={statusColor(t.status)} /></td>
                 <td className="amg-col-app" style={{ whiteSpace: "nowrap" }}>
                   {estadoAppBiver(t) === "usa" && <Badge text={`Usa · ${t.appBiverId}`} color="green" />}
