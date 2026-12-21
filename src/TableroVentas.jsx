@@ -5,8 +5,10 @@ import { AlertTriangle, Download } from "lucide-react";
 import ExportMenu from "./ExportMenu";
 import { cargarVentas, fmtCOP, plano } from "./lib/ventas";
 import { cargarTodasAuditoriasTv } from "./lib/tv/tvData";
-import { cargarOfertasRealizadas, cargarCostos, cargarOfertasDeAuditorias } from "./lib/tablero/datosTablero";
+import { cargarOfertasRealizadas, cargarCostos, cargarOfertasDeAuditorias, cargarLeadsEfectivos } from "./lib/tablero/datosTablero";
+import { estadoOrden, esDeOrden } from "./lib/programacion/progData";
 import * as X from "./lib/tablero/tableroVentas";
+import { serviciosParticulares } from "./lib/tablero/particulares";
 
 /* ============================================================================
    TABLERO DE VENTAS Y GANANCIA (Reportes → Clientes y comercial)
@@ -19,7 +21,7 @@ const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padSta
 const pct = (v, dec = 1) => (v === null || v === undefined ? "-" : `${(v * 100).toLocaleString("es-CO", { minimumFractionDigits: dec, maximumFractionDigits: dec })}%`);
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const etiqueta = (clave) => (clave.length === 7 ? `${MESES[Number(clave.slice(5, 7)) - 1]} ${clave.slice(2, 4)}` : `${clave.slice(8, 10)}/${clave.slice(5, 7)}`);
-const COLOR = { productos: "#D98D34", tv: "#4C7EC9", descuentos: "#3F9D6E", venta: "#6B4A2B" };
+const COLOR = { productos: "#D98D34", tv: "#4C7EC9", descuentos: "#3F9D6E", particulares: "#8E5BB5", venta: "#6B4A2B" };
 
 // Variación frente al período anterior: ▲ verde si sube, ▼ rojo si baja.
 function Delta({ v, sufijo = "vs período anterior" }) {
@@ -43,7 +45,8 @@ export default function TableroVentas({ db, ui }) {
   const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: X.mesVigente(h).desde, hasta: h, incluir: X.INCLUIR_VALIDADOS }; }); // por defecto, solo los descuentos que aplicaron
   const [datos, setDatos] = useState({ ventas: [], ofertas: [] });
   const [auditorias, setAuditorias] = useState([]);
-  const [costos, setCostos] = useState({ porDefecto: "", productos: {}, comisionAparte: {} }); // Maestros → Ganancia de ventas
+  const [costos, setCostos] = useState({ porDefecto: "", productos: {}, comisionAparte: {}, particularesPct: 60 });
+  const [leadsEf, setLeadsEf] = useState({ leads: [], ordenes: [] }); // servicios particulares de Leads y cotizaciones // Maestros → Ganancia de ventas
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
   const rangoOk = !!f.desde && !!f.hasta && f.desde <= f.hasta;
@@ -53,7 +56,8 @@ export default function TableroVentas({ db, ui }) {
   useEffect(() => {
     let vivo = true;
     cargarTodasAuditoriasTv().then(async (l) => { const ofertas = await cargarOfertasDeAuditorias(l); if (vivo) setAuditorias(X.conValorServicio(l, ofertas)); }).catch((e) => { if (vivo) setError(`No se pudieron leer los descuentos por auditoría: ${e.message}`); });
-    cargarCostos().then((c) => { if (vivo) setCostos(c); }).catch(() => {}); // sin configuración guardada: valen los valores por defecto
+    cargarCostos().then((c) => { if (vivo) setCostos(c); }).catch(() => {});
+    cargarLeadsEfectivos().then((r) => { if (vivo) setLeadsEf(r); }).catch((e) => { if (vivo) setError(`No se pudieron leer los servicios particulares: ${e.message}`); }); // sin configuración guardada: valen los valores por defecto
     return () => { vivo = false; };
   }, []);
   // Ventas e instalaciones de TV: el período elegido y el anterior (para la tendencia).
@@ -67,12 +71,16 @@ export default function TableroVentas({ db, ui }) {
     return () => { vivo = false; };
   }, [f.desde, f.hasta]);
 
-  const base = { ventas: datos.ventas, ofertas: datos.ofertas, auditorias, costos, incluir: f.incluir };
-  const act = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: f.desde, hasta: f.hasta }) : null), [datos, auditorias, costos, f]);
-  const ant = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: previo.desde, hasta: previo.hasta }) : null), [datos, auditorias, costos, f]);
-  const serie = useMemo(() => (rangoOk ? X.serieTiempo({ ...base, desde: f.desde, hasta: f.hasta }) : []), [datos, auditorias, costos, f]);
+  // Servicios particulares: efectivos, realizados (según los servicios de Asignación y Carga) y pagados del todo.
+  const particulares = useMemo(() => serviciosParticulares({ ...leadsEf,
+    realizada: (o) => estadoOrden(o, db.services).texto === "Realizada",
+    tecnicoDe: (o) => ((db.services || []).find((s) => esDeOrden(s, o) && s.technicianId && !(s.asig && s.asig.cancelada)) || {}).technicianId }), [leadsEf, db.services]);
+  const base = { ventas: datos.ventas, ofertas: datos.ofertas, auditorias, particulares, costos, incluir: f.incluir };
+  const act = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: f.desde, hasta: f.hasta }) : null), [datos, auditorias, particulares, costos, f]);
+  const ant = useMemo(() => (rangoOk ? X.tablero({ ...base, desde: previo.desde, hasta: previo.hasta }) : null), [datos, auditorias, particulares, costos, f]);
+  const serie = useMemo(() => (rangoOk ? X.serieTiempo({ ...base, desde: f.desde, hasta: f.hasta }) : []), [datos, auditorias, particulares, costos, f]);
   const nombreTec = useMemo(() => Object.fromEntries((db.technicians || []).map((t) => [t.id, t.name])), [db.technicians]);
-  const tecnicos = useMemo(() => (rangoOk ? X.porTecnico({ ...base, desde: f.desde, hasta: f.hasta, nombreDe: (id) => nombreTec[id] || "Sin técnico" }) : []), [datos, auditorias, costos, f, nombreTec]);
+  const tecnicos = useMemo(() => (rangoOk ? X.porTecnico({ ...base, desde: f.desde, hasta: f.hasta, nombreDe: (id) => nombreTec[id] || "Sin técnico" }) : []), [datos, auditorias, particulares, costos, f, nombreTec]);
   const productosAnt = useMemo(() => new Map(((ant && ant.productos) || []).map((p) => [p.productId, p])), [ant]);
 
   // Proyección del Full Fresh diluido con el precio y el costo reales (o los de la presentación si todavía no hay ventas).
@@ -101,10 +109,10 @@ export default function TableroVentas({ db, ui }) {
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
     add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
       ...act.productos.map((p) => [p.nombre, p.unidades, p.venta, p.costoUnidad, p.costo, p.comision, p.comisionRestada, p.ganancia, p.venta > 0 ? p.ganancia / p.venta : ""])], [36, 10, 14, 14, 14, 18, 22, 14, 10]);
-    add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta total", "Ganancia Biver"],
-      ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.ventaDescuentos, t.descuentos, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 16, 14, 16, 16]);
-    add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta total", "Ganancia Biver"],
-      ...serie.map((p) => [p.clave, p.unidades, p.ventaProductos, p.gananciaProductos, p.ventaTv, p.gananciaTv, p.ventaDescuentos, p.descuentos, p.venta, p.ganancia])], [12, 14, 16, 16, 14, 16, 16, 14, 16, 16]);
+    add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Servicios particulares", "Venta particulares", "Ganancia particulares", "Venta total", "Ganancia Biver"],
+      ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.ventaDescuentos, t.descuentos, t.particulares, t.ventaParticulares, t.gananciaParticulares, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 16, 14, 14, 16, 16, 16, 16]);
+    add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta particulares", "Ganancia particulares", "Venta total", "Ganancia Biver"],
+      ...serie.map((p) => [p.clave, p.unidades, p.ventaProductos, p.gananciaProductos, p.ventaTv, p.gananciaTv, p.ventaDescuentos, p.descuentos, p.ventaParticulares, p.gananciaParticulares, p.venta, p.ganancia])], [12, 14, 16, 16, 14, 16, 16, 14, 16, 16, 16, 16]);
     XL.writeFile(libro, `${archivo}.xlsx`);
   };
 
@@ -134,6 +142,7 @@ export default function TableroVentas({ db, ui }) {
           <Tarjeta label="Productos vendidos (unidades)" valor={act.lineas[0].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[0].unidades, ant.lineas[0].unidades)} />
           <Tarjeta label="Televisores instalados" valor={act.lineas[1].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[1].unidades, ant.lineas[1].unidades)} />
           <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].ganancia)} nota={`${act.lineas[2].unidades} descuento(s) · venta ${fmtCOP(act.lineas[2].venta)}${porValidar.n > 0 ? ` · ${fmtCOP(porValidar.valor)} por validar, no suman` : ""}`} delta={X.variacion(act.lineas[2].ganancia, ant.lineas[2].ganancia)} />
+          <Tarjeta label="Servicios particulares" valor={fmtCOP(act.lineas[3].ganancia)} nota={`${act.lineas[3].unidades} servicio(s) · venta ${fmtCOP(act.lineas[3].venta)} · ${X.porcentajeParticulares(costos)}% de ganancia`} delta={X.variacion(act.lineas[3].ganancia, ant.lineas[3].ganancia)} />
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
@@ -153,7 +162,7 @@ export default function TableroVentas({ db, ui }) {
             </tbody>
           </TablaOrdenable>
           <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>
-            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Descuentos:</b> venta = valor del servicio auditado; ganancia = lo descontado al técnico. Cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
+            <b>Productos:</b> ganancia = venta − unidades × costo, y menos la comisión del técnico en los productos que la restan aparte (se configura en Maestros → Ganancia de ventas). <b>TV:</b> venta = lo cobrado al cliente; ganancia = lo que se envía a Biver. <b>Servicios particulares:</b> leads efectivos con el servicio realizado y pagado del todo; venta = lo cobrado por el servicio (sin la instalación de TV ni los insumos, que ya suman en sus fuentes) y ganancia = {X.porcentajeParticulares(costos)}% (Maestros → Ganancia de ventas). <b>Descuentos:</b> venta = valor del servicio auditado; ganancia = lo descontado al técnico. Cuentan los que aplicaron (validados con el técnico); el valor completo es venta y ganancia (no tienen costo).
           </div>
         </div>
 
@@ -167,6 +176,7 @@ export default function TableroVentas({ db, ui }) {
               <Bar isAnimationActive={false} dataKey="gananciaProductos" stackId="g" name="Ganancia productos" fill={COLOR.productos} />
               <Bar isAnimationActive={false} dataKey="gananciaTv" stackId="g" name="Ganancia TV (enviado a Biver)" fill={COLOR.tv} />
               <Bar isAnimationActive={false} dataKey="descuentos" stackId="g" name="Descuentos por auditoría" fill={COLOR.descuentos} />
+              <Bar isAnimationActive={false} dataKey="gananciaParticulares" stackId="g" name="Servicios particulares" fill={COLOR.particulares} />
               <Line isAnimationActive={false} type="linear" dataKey="venta" name="Venta total" stroke={COLOR.venta} strokeWidth={2.2} dot={false} />
             </ComposedChart>
           </ResponsiveContainer>
@@ -198,11 +208,11 @@ export default function TableroVentas({ db, ui }) {
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
           <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por técnico</div>
           <TablaOrdenable className="amg-table amg-tab-tecnicos" style={{ fontSize: 12.5 }}>
-            <thead><tr><th>Técnico</th><th style={th}>Productos (uds)</th><th style={th}>Venta productos</th><th style={th}>TV instalados</th><th style={th}>Enviado a Biver (TV)</th><th style={th}>Descuentos</th><th style={th}>Venta total</th><th style={th}>Ganancia Biver</th></tr></thead>
+            <thead><tr><th>Técnico</th><th style={th}>Productos (uds)</th><th style={th}>Venta productos</th><th style={th}>TV instalados</th><th style={th}>Enviado a Biver (TV)</th><th style={th}>Descuentos</th><th style={th}>Particulares</th><th style={th}>Venta total</th><th style={th}>Ganancia Biver</th></tr></thead>
             <tbody>
               {tecnicos.map((t) => (
                 <tr key={t.clave}><td>{t.nombre}</td><td className="amg-mono" style={th}>{t.unidades || "-"}</td><td className="amg-mono" style={th}>{t.ventaProductos ? fmtCOP(t.ventaProductos) : "-"}</td><td className="amg-mono" style={th}>{t.tvs || "-"}</td>
-                  <td className="amg-mono" style={th}>{t.gananciaTv ? fmtCOP(t.gananciaTv) : "-"}</td><td className="amg-mono" style={th}>{t.descuentos ? fmtCOP(t.descuentos) : "-"}</td><td className="amg-mono" style={th}>{fmtCOP(t.venta)}</td><td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{fmtCOP(t.ganancia)}</td></tr>
+                  <td className="amg-mono" style={th}>{t.gananciaTv ? fmtCOP(t.gananciaTv) : "-"}</td><td className="amg-mono" style={th}>{t.descuentos ? fmtCOP(t.descuentos) : "-"}</td><td className="amg-mono" style={th}>{t.particulares ? `${t.particulares} · ${fmtCOP(t.gananciaParticulares)}` : "-"}</td><td className="amg-mono" style={th}>{fmtCOP(t.venta)}</td><td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{fmtCOP(t.ganancia)}</td></tr>
               ))}
               {tecnicos.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin movimientos en este período.</td></tr>}
             </tbody>
