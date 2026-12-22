@@ -3813,6 +3813,10 @@ function MaestroProductosArmado({ db, persist, addAudit, session }) {
       {sub === "productos" && (
         <MaestroLista {...common} key="productos" entity="producto de armado" table="assembly_products" orderBy="updated_at" ascending={false} thenBy="name" hasActive newLabel="Nuevo producto"
           searchCols={["code", "name"]} searchPlaceholder="Buscar por código o producto..." fields={productoFields} rowLabel={(r) => `${r.code} · ${r.name}`}
+          exportar={{ archivo: "productos_de_armado", hoja: "Productos de armado",
+            headers: ["Código", "Producto", "Línea", "Sublínea", "Tiempo de armado (min)", "Personas", "Armado individual", "Armado entre dos", "Proveedor", "Manual", "Estado", "Actualizado"],
+            fila: (r) => [r.code, r.name, r.line, r.subline, r.minutes, r.persons, r.price_single, r.price_pair, r.supplier, r.manual_path ? "Sí" : "No", r.active === false ? "Inactivo" : "Activo",
+              r.updated_at ? new Date(r.updated_at).toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" }) : ""].map((v) => v ?? "") }}
           filtersDef={[
             { key: "line", label: "Todas las líneas", width: 180, options: lineasOpt, resets: ["subline"] },
             { key: "subline", label: "Todas las sublíneas", width: 190, options: sublineasOpt },
