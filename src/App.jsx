@@ -22,6 +22,7 @@ import MonitoreosConfig from "./MonitoreosConfig";
 import MonitoreosCronograma from "./MonitoreosCronograma";
 import HistoricoModule from "./Historico";
 import TableroVentas from "./TableroVentas";
+import ReporteLeads from "./ReporteLeads";
 import ReporteGestiones from "./ReporteGestiones";
 import BajasTecnico from "./BajasTecnico";
 import AvanceCierresPorHora from "./AvanceCierresPorHora";
@@ -7482,6 +7483,7 @@ function Reportes({ db, session }) {
     gestiones: { title: "Llamadas y gestiones (por día, por proceso y por usuario)", custom: true },
     tableroVentas: { title: "Tablero de ventas y ganancia (productos, instalaciones de TV y descuentos por auditoría)", custom: true },
     armadosInforme: { title: "Informe de armados en almacén", custom: true },
+    reporteLeads: { title: "Leads y cotizaciones (gestiones, resultados, valores y tendencias)", custom: true },
     cargueApp: { title: "Cargue a APP de Biver (archivo de los servicios del día para la aplicación)", custom: true },
   };
 
@@ -7522,6 +7524,7 @@ function Reportes({ db, session }) {
       {rep && active === "instalaciontv" && <ReporteInstalacionTV db={db} ui={ASIGNACION_UI} session={session} />}
       {rep && active === "gestiones" && <ReporteGestiones db={db} ui={ASIGNACION_UI} />}
       {rep && active === "tableroVentas" && <TableroVentas db={db} session={session} ui={ASIGNACION_UI} />}
+      {rep && active === "reporteLeads" && <ReporteLeads ui={ASIGNACION_UI} />}
       {rep && active === "descuentosTv" && <ReporteDescuentosTv ui={ASIGNACION_UI} session={session} technicians={db.technicians} />}
       {rep && active === "armadosInforme" && <ArmadosInforme db={db} session={session} ui={ASIGNACION_UI} />}
       {rep && active === "cargueApp" && <ReporteCargueApp db={db} ui={ASIGNACION_UI} />}

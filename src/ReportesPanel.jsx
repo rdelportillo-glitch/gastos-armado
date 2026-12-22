@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   Search, ArrowRight, Route, Smartphone, Clock, Car, ClipboardCheck, UserCheck, Smile, MessageSquareWarning, ShieldCheck, Gauge, FileWarning,
-  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent, TrendingUp, PhoneCall,
+  ListChecks, Users, Calculator, Timer, Hourglass, MapPinOff, FileText, Tv, PackagePlus, Wallet, Boxes, Package, Wrench, Undo2, UserX, BarChart3, BadgePercent, TrendingUp, PhoneCall, MessageCircle,
 } from "lucide-react";
 
 /* ============================================================================
@@ -37,6 +37,7 @@ export const GRUPOS_REPORTES = [
   ] },
   { titulo: "Clientes y comercial", sub: "informes por empresa y línea de servicio", items: [
     { key: "tableroVentas", nombre: "Tablero de ventas y ganancia", texto: "Venta y ganancia de Biver: productos (Full Fresh), instalaciones de TV y descuentos, con unidades, márgenes y tendencias.", icon: TrendingUp, color: "#15803d" },
+    { key: "reporteLeads", nombre: "Leads y cotizaciones", texto: "Gestiones y resultados, valor cotizado, efectivo, cobrado y por cobrar, por qué escriben, tendencias y comparativos.", icon: MessageCircle, color: "#0f766e" },
     { key: "informeJamar", nombre: "Informe de cierre", texto: "Resumen, devueltos, pendientes, garantías y primer piso de todas las empresas.", icon: FileText, color: "#9d174d" },
     { key: "instalaciontv", nombre: "Instalación de TV", texto: "Contactabilidad, concreción y pendientes por ejecutar.", icon: Tv, color: "#7e22ce" },
     { key: "descuentosTv", nombre: "Descuentos por auditoría de TV", texto: "Los descuentos que aplican a técnicos, por técnico y en detalle, con Excel y PDF.", icon: BadgePercent, color: "#be185d" },
