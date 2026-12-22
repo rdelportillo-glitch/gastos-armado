@@ -142,7 +142,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     if (r === G.ABANDONO) return { ...x, resultado: "No efectiva", motivo: G.MOTIVO_ABANDONO };
     if (r === G.VACANTE) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_VACANTE };
     if (r === G.CONSULTA) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_CONSULTA };
-    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA].includes(x.motivo) ? "" : x.motivo;
+    if (r === G.MOTIVO_FABRICACION) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_FABRICACION };
+    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA, G.MOTIVO_FABRICACION].includes(x.motivo) ? "" : x.motivo;
     return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
   });
   const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
@@ -150,7 +151,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const vacante = G.estadoDe(f) === G.VACANTE; // pregunta por trabajo: sin ubicación, cotización ni cobro
   const puedeSerVacante = !lead?.orden_no && !cobro.pagos.length;
   const consulta = G.estadoDe(f) === G.CONSULTA; // ya es cliente de Jamar y pregunta por su servicio
-  const aparte = vacante || consulta; // no es una venta: sin pasos de cotización
+  const fabricacion = f.resultado === "No prestamos el servicio" && f.motivo === G.MOTIVO_FABRICACION; // pide fabricar: solo se le responde con el catálogo
+  const aparte = vacante || consulta || fabricacion; // no es una venta: sin pasos de cotización
   // Mientras no escriban otra cosa, se busca por el teléfono del contacto.
   const [busqueda, setBusqueda] = useState(null);
   const textoBuscado = busqueda ?? (usuarioWsp(f.telefono) || G.soloDigitos(f.telefono).length < 10 ? "" : f.telefono);
@@ -208,6 +210,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           <button type="button" className={`amg-btn amg-l-motivo-servicio ${aparte ? "" : "primary"}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { if (aparte) { setError(""); cambiarResultado("En seguimiento"); setPaso("saludo"); } }}>Quiere un servicio</button>
           <button type="button" className={`amg-btn amg-l-motivo-vacante ${vacante ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.VACANTE); setPaso("saludo"); }}>Pregunta por vacantes</button>
           <button type="button" className={`amg-btn amg-l-motivo-jamar ${consulta ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.CONSULTA); setPaso("saludo"); }}>Consulta su servicio (Jamar)</button>
+          <button type="button" className={`amg-btn amg-l-motivo-fabricacion ${fabricacion ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.MOTIVO_FABRICACION); setPaso("saludo"); }}>Pide fabricación</button>
         </div>
       )}
       <div style={{ display: aparte ? "none" : "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
@@ -230,6 +233,10 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           {guion("vacantes", "Trabaja con nosotros")}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Cargo que busca, ciudad..." /></div>
           <div className="amg-m-vacante" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>Vacante</b>: no cuenta en las cifras de ventas.</div>
+        </>) : fabricacion ? (<>
+          {guion("fabricacion", "No manejamos fabricación")}
+          <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué mueble quiere fabricar..." /></div>
+          <div className="amg-m-fabricacion" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>No prestamos el servicio</b> (pide fabricación).</div>
         </>) : consulta ? (<>
           <LeadConsulta ui={ui} Guion={Guion} telefono={f.telefono} guiones={guiones} datos={datosGuion} texto={textoBuscado} onTexto={(t) => { setBusqueda(t); setElegido(""); }} hallados={hallados} sel={servicioSel} onSel={setElegido} cargado={cargados(services, G.hoyLocal())} />
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué preguntó y qué se le respondió..." /></div>
