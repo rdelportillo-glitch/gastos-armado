@@ -1,9 +1,11 @@
 // Mensajes de WhatsApp al cliente desde la gestión de llamada de Instalación de TV. El administrador los ajusta en Maestros → Instalación de TV.
-// {cliente}, {valor}, {fecha}, {catalogo} y {web} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
+// {cliente}, {valor}, {fecha}, {cuentas}, {catalogo} y {web} se reemplazan solos; si un dato no existe, se quita todo el renglón que lo usa.
 // (Los asteriscos son negrita en WhatsApp. Sin emojis: por enlace a veces llegan dañados.)
 
 export const WEB_BIVER = "https://biver.com.co/";
 const LINEA_WEB = "Conozca más en nuestra página web: {web}";
+// El mismo aviso de Leads y cotizaciones (aquí de «usted»).
+const LINEA_PAGO = "Puede pagar ahora o cuando el técnico llegue a su casa. El pago se hace directamente a la empresa: por favor, no le pague al técnico.";
 
 // Mensaje de «Indeciso» con el que se publicó: si la configuración guardada todavía lo tiene igual (nadie lo ajustó), se usa el actual.
 const INDECISO_ANTERIOR = `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -24,6 +26,10 @@ export const MENSAJES_WSP_DEFAULT = {
 
 *Fecha del servicio:* {fecha}
 *Valor de la instalación:* {valor}
+
+{cuentas}
+
+${LINEA_PAGO}
 
 Le adjuntamos *nuestro catálogo*, por si está interesado en algún producto o servicio adicional: {catalogo}
 Conozca más en nuestra página web: {web}
@@ -60,25 +66,39 @@ function conWeb(texto) {
   return lineas.join("\n");
 }
 
-// yaConWeb: la configuración ya se guardó con la página web, así que se respeta tal cual (también si la quitaron).
-export function mensajesGuardados(guardados, yaConWeb) {
+// Agrega las cuentas, las llaves y el aviso de pagar a la empresa a un mensaje de «Aceptó» guardado que todavía no los tiene: debajo del valor o la fecha.
+function conPago(texto) {
+  if (texto.includes("{cuentas}")) return texto;
+  const lineas = String(texto).split("\n");
+  const despues = lineas.reduce((n, l, i) => (/\{(valor|fecha)\}/.test(l) ? i : n), -1);
+  if (despues >= 0) lineas.splice(despues + 1, 0, "", "{cuentas}", "", LINEA_PAGO);
+  else {
+    const i = lineas.findIndex((l) => l.includes("{catalogo}"));
+    lineas.splice(i < 0 ? lineas.length : i, 0, "{cuentas}", "", LINEA_PAGO, "");
+  }
+  return lineas.join("\n");
+}
+
+// yaConWeb / yaConPago: la configuración ya se guardó con la página web o con el pago, así que se respeta tal cual (también si los quitaron).
+export function mensajesGuardados(guardados, yaConWeb, yaConPago) {
   const m = { ...MENSAJES_WSP_DEFAULT, ...(guardados || {}) };
   if (guardados && guardados.Indeciso === INDECISO_ANTERIOR) m.Indeciso = MENSAJES_WSP_DEFAULT.Indeciso;
   if (!yaConWeb) Object.keys(MENSAJES_WSP_DEFAULT).forEach((k) => { if (m[k]) m[k] = conWeb(m[k]); });
+  if (!yaConPago && m["Aceptó"]) m["Aceptó"] = conPago(m["Aceptó"]);
   return m;
 }
 
 // "MIGUEL ANGEL FERREIRA" → "Miguel Angel Ferreira"
 export const nombreCliente = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 
-// datos: { cliente, valor, fecha, catalogo } (textos ya formateados). {web} es la página de Biver.
+// datos: { cliente, valor, fecha, cuentas, catalogo } (textos ya formateados). {web} es la página de Biver.
 export function mensajeCliente(plantilla, datos) {
   const valores = { web: WEB_BIVER, ...datos, cliente: nombreCliente(datos.cliente) };
   return String(plantilla || "")
     .split("\n")
-    .filter((linea) => ![...linea.matchAll(/\{(valor|fecha|catalogo|web)\}/g)].some((m) => !valores[m[1]]))
+    .filter((linea) => ![...linea.matchAll(/\{(valor|fecha|cuentas|catalogo|web)\}/g)].some((m) => !valores[m[1]]))
     .join("\n")
-    .replace(/\{(cliente|valor|fecha|catalogo|web)\}/g, (_, k) => valores[k] || "")
+    .replace(/\{(cliente|valor|fecha|cuentas|catalogo|web)\}/g, (_, k) => valores[k] || "")
     .replace(/Hola ,/, "Hola,")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
