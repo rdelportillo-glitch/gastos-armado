@@ -5,7 +5,7 @@ import * as G from "./lib/leads";
 import * as C from "./lib/causalesParticulares";
 import { buscarServicios, cargados } from "./lib/consultaServicio";
 import LeadConsulta from "./LeadConsulta";
-import { llenar, nombreAsesor, PASOS_SIN_RESPUESTA } from "./lib/guiones";
+import { llenar, nombreAsesor, PASOS_SIN_RESPUESTA, cuentasDePago } from "./lib/guiones";
 import { enlaceCatalogo } from "./lib/tv/catalogoPdf";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
 import { enlaceChat, usuarioWsp } from "./lib/whatsapp";
@@ -125,12 +125,12 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     web: guiones.web || "", catalogo: guiones.catalogo || enlaceCatalogo(tvCfg.catalogo),
     departamento: f.departamento || "tu departamento",
     direccion: [orden?.address || f.direccion, orden?.neighborhood || f.barrio, orden?.city || f.ciudad].map((x) => String(x || "").trim()).filter(Boolean).join(", "),
-    recibe: String(orden?.customer_name || f.nombre || "").trim(), cuentas: String(guiones.cuentas || "").trim(),
+    recibe: String(orden?.customer_name || f.nombre || "").trim(), cuentas: cuentasDePago(guiones, tvCfg.datosPago),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
 
-  const faltanCuentas = !String(guiones.cuentas || "").trim() && <div className="amg-m-sincuentas" style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>Este mensaje todavía no lleva las cuentas ni las llaves: el administrador las escribe en la pestaña Guiones.</div>;
+  const faltanCuentas = !datosGuion.cuentas && <div className="amg-m-sincuentas" style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>Este mensaje todavía no lleva las cuentas ni las llaves: el administrador las escribe en la pestaña Guiones o en Instalación de TV → Configuración.</div>;
   const cambiar = (i, cambios) => setProductos((l) => l.map((p, k) => (k === i ? { ...p, ...cambios } : p)));
   const elegir = (i, sel) => setProductos((l) => l.map((p, k) => (k === i ? { cantidad: p.cantidad, detalle: p.detalle, causal: p.causal, ...sel } : p))); // al cambiar la elección, el valor vuelve a salir del tarifario
   // Al cambiar la causal, el valor del tarifario se recalcula; el escrito a mano se respeta.

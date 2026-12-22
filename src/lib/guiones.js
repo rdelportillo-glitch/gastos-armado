@@ -82,6 +82,16 @@ export async function guardarGuiones(g, userId) {
   if (error) throw new Error(error.message);
 }
 
+// {cuentas}: lo escrito en Guiones; si está vacío, los datos de pago que ya están en Instalación de TV → Configuración.
+export function cuentasDePago(guiones, datosPago) {
+  const propias = String((guiones && guiones.cuentas) || "").trim();
+  if (propias) return propias;
+  const d = datosPago || {};
+  const lineas = [d.cuenta && `• Cuenta${d.banco ? ` ${d.banco}` : ""}: ${d.cuenta}`, d.llave && `• Llave: ${d.llave}`].filter(Boolean);
+  if (!lineas.length) return "";
+  return ["Cuentas y llaves para el pago:", ...lineas, d.titular && `• A nombre de: ${d.titular}`].filter(Boolean).join("\n");
+}
+
 // Nombre y apellido de quien atiende, como está en Usuarios. "" si el usuario solo tiene el correo: al cliente no se le manda un correo como nombre.
 export function nombreAsesor(nombre) {
   const n = String(nombre || "").replace(/\s+/g, " ").trim();
