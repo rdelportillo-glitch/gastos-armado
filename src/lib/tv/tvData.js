@@ -70,7 +70,7 @@ export async function loadTvConfig() {
   // Ya no se recibe efectivo: un «Cierre y pago» guardado que todavía lo ofrezca se cambia por el actual (una sola vez; al guardar queda marcado y se respeta).
   const guion = { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) };
   if (!v.sinEfectivo && /efectivo/i.test(guion.cierre)) guion.cierre = TV_CONFIG_DEFAULT.guion.cierre;
-  return { ...TV_CONFIG_DEFAULT, ...v, sinEfectivo: true, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion, mensajesWsp: mensajesGuardados(v.mensajesWsp, v.mensajesWeb, v.mensajesPago), mensajesWeb: true, mensajesPago: true, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
+  return { ...TV_CONFIG_DEFAULT, ...v, sinEfectivo: true, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion, mensajesWsp: mensajesGuardados(v.mensajesWsp, v.mensajesWeb, v.mensajesPago, v.mensajesPagoIndeciso), mensajesWeb: true, mensajesPago: true, mensajesPagoIndeciso: true, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
 }
 
 export async function saveTvConfig(cfg, userId) {
