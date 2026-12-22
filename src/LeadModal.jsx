@@ -123,6 +123,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     nombre: capital(primero(f.nombre)), asesor: nombreAsesor(session.name) || "tu asesor", ciudad: f.ciudad || "tu zona",
     productos: G.cotizados(todos).map((p) => `• ${p.domicilio ? "" : `${p.cantidad} x `}${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
     web: guiones.web || "", catalogo: guiones.catalogo || enlaceCatalogo(tvCfg.catalogo),
+    departamento: f.departamento || "tu departamento",
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
@@ -143,7 +144,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     if (r === G.VACANTE) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_VACANTE };
     if (r === G.CONSULTA) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_CONSULTA };
     if (r === G.MOTIVO_FABRICACION) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_FABRICACION };
-    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA, G.MOTIVO_FABRICACION].includes(x.motivo) ? "" : x.motivo;
+    if (r === G.MOTIVO_SIN_DEPARTAMENTO) return { ...x, resultado: "Sin cobertura", motivo: G.MOTIVO_SIN_DEPARTAMENTO };
+    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA, G.MOTIVO_FABRICACION, G.MOTIVO_SIN_DEPARTAMENTO].includes(x.motivo) ? "" : x.motivo;
     return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
   });
   const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
@@ -152,7 +154,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const puedeSerVacante = !lead?.orden_no && !cobro.pagos.length;
   const consulta = G.estadoDe(f) === G.CONSULTA; // ya es cliente de Jamar y pregunta por su servicio
   const fabricacion = f.resultado === "No prestamos el servicio" && f.motivo === G.MOTIVO_FABRICACION; // pide fabricar: solo se le responde con el catálogo
-  const aparte = vacante || consulta || fabricacion; // no es una venta: sin pasos de cotización
+  const sinDepartamento = f.resultado === "Sin cobertura" && f.motivo === G.MOTIVO_SIN_DEPARTAMENTO; // no llegamos a su departamento: solo se le responde
+  const aparte = vacante || consulta || fabricacion || sinDepartamento; // sin pasos de cotización
   // Mientras no escriban otra cosa, se busca por el teléfono del contacto.
   const [busqueda, setBusqueda] = useState(null);
   const textoBuscado = busqueda ?? (usuarioWsp(f.telefono) || G.soloDigitos(f.telefono).length < 10 ? "" : f.telefono);
@@ -167,7 +170,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     const conArroba = f.telefono.includes("@");
     if (conArroba && !usuarioWsp(f.telefono)) return falta("saludo", "Revisa el usuario de WhatsApp: @ seguido de letras, números, punto o guion bajo, sin espacios.");
     if (!conArroba && G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente. Si solo tienes su usuario de WhatsApp, escríbelo con @ al inicio.");
-    if (f.resultado === "Sin cobertura" && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
+    if (sinDepartamento && !f.departamento) return falta("saludo", "Elige el departamento desde donde escriben: sirve para saber dónde falta cobertura.");
+    if (f.resultado === "Sin cobertura" && !sinDepartamento && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
     const malo = !aparte && completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
     if (!aparte && renglonTv && !tvProgramada && tvCot.quiere === "si") {
@@ -211,6 +215,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           <button type="button" className={`amg-btn amg-l-motivo-vacante ${vacante ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.VACANTE); setPaso("saludo"); }}>Pregunta por vacantes</button>
           <button type="button" className={`amg-btn amg-l-motivo-jamar ${consulta ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.CONSULTA); setPaso("saludo"); }}>Consulta su servicio (Jamar)</button>
           <button type="button" className={`amg-btn amg-l-motivo-fabricacion ${fabricacion ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.MOTIVO_FABRICACION); setPaso("saludo"); }}>Pide fabricación</button>
+          <button type="button" className={`amg-btn amg-l-motivo-departamento ${sinDepartamento ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.MOTIVO_SIN_DEPARTAMENTO); setPaso("saludo"); }}>No prestamos el servicio</button>
         </div>
       )}
       <div style={{ display: aparte ? "none" : "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
@@ -233,6 +238,15 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           {guion("vacantes", "Trabaja con nosotros")}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Cargo que busca, ciudad..." /></div>
           <div className="amg-m-vacante" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>Vacante</b>: no cuenta en las cifras de ventas.</div>
+        </>) : sinDepartamento ? (<>
+          <div style={{ ...grid, marginTop: 10 }}>
+            <div>{lbl("Departamento", true)}<select className="amg-select amg-m-depto" value={f.departamento} onChange={(e) => { setError(""); setF({ ...f, departamento: e.target.value, ciudad: "", barrio: "" }); }}><option value="">Seleccionar...</option>{DEPARTAMENTOS_CO.map((d) => <option key={d}>{d}</option>)}</select></div>
+            <div>{lbl("Ciudad o municipio")}<input className="amg-input amg-m-ciudad" list="amg-lead-ciudades-depto" value={f.ciudad} onChange={(e) => setF({ ...f, ciudad: e.target.value })} />
+              <datalist id="amg-lead-ciudades-depto">{(CITIES_BY_DEPARTMENT[f.departamento] || []).map((c) => <option key={c} value={c} />)}</datalist></div>
+          </div>
+          {guion("sinDepartamento", "No prestamos el servicio en su departamento")}
+          <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué necesitaba..." /></div>
+          <div className="amg-m-sindepto" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>Sin cobertura</b>.</div>
         </>) : fabricacion ? (<>
           {guion("fabricacion", "No manejamos fabricación")}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué mueble quiere fabricar..." /></div>

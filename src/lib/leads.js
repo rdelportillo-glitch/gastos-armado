@@ -40,6 +40,8 @@ export const MOTIVO_CONSULTA = "Consulta de servicio Jamar";
 export const CONSULTA = "Consulta Jamar";
 // Piden fabricar un mueble: no lo hacemos. Se guarda como «No prestamos el servicio» con este motivo (cuenta entre los que piden algo que no prestamos).
 export const MOTIVO_FABRICACION = "Pide fabricación";
+// Escriben desde un departamento donde no prestamos el servicio: se responde de una vez, sin cotizar. Se guarda como «Sin cobertura» con este motivo.
+export const MOTIVO_SIN_DEPARTAMENTO = "No prestamos el servicio en el departamento";
 export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE, CONSULTA];
 export const estadoDe = (l) => {
   if (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO) return ABANDONO;

@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const CLAVE = "guiones_leads";
 
-// Variables: {nombre} {asesor} {ciudad} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
+// Variables: {nombre} {asesor} {ciudad} {departamento} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
@@ -12,7 +12,7 @@ export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las p
 const RENGLON_WEB = "\nConoce nuestros servicios en nuestra página web: {web}";
 const RENGLON_CATALOGO = "\nTe compartimos nuestro catálogo: {catalogo}";
 const ENLACES = RENGLON_WEB + RENGLON_CATALOGO;
-const DE_CIERRE = ["programado", "sinCobertura", "despedida", "inactividad", "fabricacion"];
+const DE_CIERRE = ["programado", "sinCobertura", "despedida", "inactividad", "fabricacion", "sinDepartamento"];
 // También cuando el texto guardado en la pestaña Guiones es anterior y no los trae.
 function conEnlaces(pasos) {
   const out = { ...pasos };
@@ -38,6 +38,7 @@ export const PASOS_GUION = [
   { key: "inactividad", titulo: "Sin respuesta · despedida por inactividad", texto: "{nombre}, como no hemos tenido respuesta, por ahora cerramos esta conversación. Cuando necesites armar o instalar tus muebles, aquí estaremos. ¡Que estés muy bien!\nConoce nuestros servicios en nuestra página web: {web}\nTe compartimos nuestro catálogo: {catalogo}" },
   { key: "vacantes", titulo: "Pregunta por vacantes (trabaja con nosotros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por tu interés en trabajar con nosotros. Las postulaciones las recibimos en nuestra página:\nhttps://biver.com.co/trabaja-con-nosotros\nRegistra allí tus datos y, si tu perfil se ajusta, el equipo te contactará. ¡Muchos éxitos!" },
   { key: "fabricacion", titulo: "Pide fabricación (no la manejamos)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos procesos de fabricación. Lo que sí hacemos es el armado e instalación de muebles: cuando lo necesites, con gusto te ayudamos." + ENLACES },
+  { key: "sinDepartamento", titulo: "No prestamos el servicio en su departamento", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos cobertura en {departamento}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
   { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
   { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
