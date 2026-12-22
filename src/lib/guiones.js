@@ -29,8 +29,8 @@ export const PASOS_GUION = [
   { key: "tv", titulo: "Ofrecer instalación de TV y soporte (panel o centro de entretenimiento)", texto: "{nombre}, como vas a armar un panel o centro de entretenimiento, ¿requieres también la instalación del televisor y el soporte? Así te dejo todo en una sola cotización. Si te interesa, dime de cuántas pulgadas es tu TV y si ya tienes el soporte." },
   { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
   { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, un número de teléfono de contacto, la dirección completa y la fecha que prefieres." },
-  { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
-  { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
+  { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
+  { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
   { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
   { key: "seguimiento", titulo: "Seguimiento", texto: "Hola {nombre}, soy {asesor} de Biver. ¿Pudiste revisar la cotización de {valor}? Quedo atento para programarte el servicio cuando quieras." },
   { key: "recordatorio1", titulo: "Sin respuesta · recordatorio 1", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Quedamos pendientes de tu respuesta. ¿Te ayudo con la cotización de tu armado?" },
@@ -65,6 +65,10 @@ const ANTERIORES = {
   programado: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!",
   cobro: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!",
 };
+// La frase de pago con la que se publicaron (no decía que no se recibe efectivo): si quedó guardada, se usa la actual, aunque el resto del texto tenga cambios propios.
+const FRASE_PAGO_ANTERIOR = "Puedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico.";
+const FRASE_PAGO = "Puedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico.";
+const alDia = (pasos) => Object.fromEntries(Object.entries(pasos).map(([k, v]) => [k, String(v).split(FRASE_PAGO_ANTERIOR).join(FRASE_PAGO)]));
 const sinEnlaces = (s) => String(s || "").split("\n").filter((l) => !/\{(web|catalogo)\}/.test(l)).join("\n").trim();
 const vigentes = (pasos) => Object.fromEntries(Object.entries(pasos || {}).filter(([k, v]) => !ANTERIORES[k] || sinEnlaces(v) !== ANTERIORES[k]));
 
@@ -74,7 +78,7 @@ export async function cargarGuiones() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {}, base = porDefecto();
-  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", cuentas: v.cuentas || "", pasos: conEnlaces({ ...base.pasos, ...vigentes(v.pasos) }), objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
+  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", cuentas: v.cuentas || "", pasos: conEnlaces(alDia({ ...base.pasos, ...vigentes(v.pasos) })), objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
 }
 export async function guardarGuiones(g, userId) {
   const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), cuentas: (g.cuentas || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };

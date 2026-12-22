@@ -50,8 +50,6 @@ export const estadoDe = (l) => {
 };
 export const comerciales = (leads) => leads.filter((l) => ![VACANTE, CONSULTA].includes(estadoDe(l)));
 export const COLOR_RESULTADO = { Abandono: "gray", Vacante: "blue", "Consulta Jamar": "blue", "En seguimiento": "amber", Efectiva: "green", "No efectiva": "red", "Sin cobertura": "gray", "No prestamos el servicio": "gray" };
-export const FORMAS_PAGO = ["Efectivo", "Transferencia", "Nequi / Daviplata", "Otro"];
-export const RECIBE = ["Biver", "Técnico"];
 export const COLOR_COBRO = { Pendiente: "red", Abono: "amber", Pagado: "green", "Sin valor": "gray" };
 export const OTRA_LINEA = "OTRO"; // lo que piden y no está en las líneas
 export const AVISO_SQL = "Falta correr en Supabase el SQL 114 (Leads y cotizaciones).";

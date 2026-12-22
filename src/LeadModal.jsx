@@ -419,7 +419,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 // Cada pago se guarda al momento. No se borra: el administrador puede anularlo y queda el rastro.
 function Cobro({ lead, session, ui, onCobro, children }) {
   const esAdmin = session.role === "admin";
-  const [p, setP] = useState(() => ({ fecha: G.hoyLocal(), valor: "", forma: "Efectivo", recibio: "Biver", referencia: "" }));
+  const [p, setP] = useState(() => ({ fecha: G.hoyLocal(), valor: "", referencia: "" }));
   const [acordado, setAcordado] = useState(null); // valor que se está editando
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -434,8 +434,8 @@ function Cobro({ lead, session, ui, onCobro, children }) {
     const valor = Number(p.valor);
     if (!(valor > 0)) { setError("Escribe el valor recibido."); return; }
     if (total > 0 && valor > pendiente && !window.confirm(`El pago (${G.cop(valor)}) es mayor que el saldo (${G.cop(pendiente)}). ¿Registrarlo así?`)) return;
-    const pago = { id: `p${Date.now().toString(36)}`, fecha: p.fecha, valor, forma: p.forma, recibio: p.recibio, referencia: p.referencia.trim(), usuario: session.name || "" };
-    if (await hacer((a) => ({ pagos: [...(a.pagos || []), pago] }), `Pago de ${G.cop(valor)} (${p.forma}, recibe ${p.recibio})`)) setP({ ...p, valor: "", referencia: "" });
+    const pago = { id: `p${Date.now().toString(36)}`, fecha: p.fecha, valor, forma: "Transferencia", recibio: "Biver", referencia: p.referencia.trim(), usuario: session.name || "" };
+    if (await hacer((a) => ({ pagos: [...(a.pagos || []), pago] }), `Pago de ${G.cop(valor)} (${pago.forma}, recibe ${pago.recibio})`)) setP({ ...p, valor: "", referencia: "" });
   };
   const marcar = (id, cambios, detalle) => hacer((a) => ({ pagos: (a.pagos || []).map((x) => (x.id === id ? { ...x, ...cambios } : x)) }), detalle);
   const anular = (x) => {
@@ -462,8 +462,7 @@ function Cobro({ lead, session, ui, onCobro, children }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "flex-end" }}>
         <div><label className="amg-label">Fecha</label><input type="date" className="amg-input amg-c-fecha" style={{ width: 140 }} value={p.fecha} onChange={(e) => setP({ ...p, fecha: e.target.value })} /></div>
         <div><label className="amg-label">Valor recibido</label><input type="number" min="0" className="amg-input amg-c-valor" style={{ width: 120 }} value={p.valor} placeholder={String(pendiente)} onChange={(e) => setP({ ...p, valor: e.target.value })} /></div>
-        <div><label className="amg-label">Forma de pago</label><select className="amg-select amg-c-forma" style={{ width: 150 }} value={p.forma} onChange={(e) => setP({ ...p, forma: e.target.value })}>{G.FORMAS_PAGO.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div><label className="amg-label">Recibe</label><select className="amg-select amg-c-recibe" style={{ width: 110 }} value={p.recibio} onChange={(e) => setP({ ...p, recibio: e.target.value })}>{G.RECIBE.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div><label className="amg-label">Forma de pago</label><input className="amg-input amg-c-forma" style={{ width: 150 }} value="Transferencia" readOnly disabled title="No se recibe efectivo: el pago va directo a la empresa" /></div>
         <div style={{ flex: "1 1 130px" }}><label className="amg-label">Comprobante o referencia</label><input className="amg-input amg-c-referencia" value={p.referencia} onChange={(e) => setP({ ...p, referencia: e.target.value })} /></div>
         <button type="button" className="amg-btn primary amg-c-registrar" disabled={busy} onClick={registrar}><Plus size={13} /> Registrar pago</button>
       </div>
