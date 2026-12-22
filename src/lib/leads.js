@@ -38,6 +38,8 @@ export const VACANTE = "Vacante";
 // «Consulta Jamar»: ya es cliente de Jamar y pregunta por la ruta o la hora de su servicio. Tampoco es una venta.
 export const MOTIVO_CONSULTA = "Consulta de servicio Jamar";
 export const CONSULTA = "Consulta Jamar";
+// Piden fabricar un mueble: no lo hacemos. Se guarda como «No prestamos el servicio» con este motivo (cuenta entre los que piden algo que no prestamos).
+export const MOTIVO_FABRICACION = "Pide fabricación";
 export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE, CONSULTA];
 export const estadoDe = (l) => {
   if (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO) return ABANDONO;
