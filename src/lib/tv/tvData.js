@@ -49,7 +49,7 @@ export const TV_CONFIG_DEFAULT = {
   guion: {
     apertura: "Buenos días/tardes, ¿hablo con {cliente}? Le llamo de parte de Biver, empresa encargada del armado de sus muebles Jamar. Junto con su pedido, vemos que adquirió un panel o centro de entretenimiento, y quería comentarle que contamos con un servicio adicional de instalación de televisor, que no está incluido en el armado.",
     oferta: "El valor es de {valorMenor} para TV hasta {umbral}\" o {valorMayor} para TV mayor de {umbral}\". El técnico llega el mismo día del armado, así todo queda listo en una sola visita.",
-    cierre: "¿Le gustaría incluir este servicio? Podemos coordinar el pago por transferencia o en efectivo directamente con el técnico el día de la instalación.",
+    cierre: "¿Le gustaría incluir este servicio? El pago es por transferencia, directamente a la empresa: no recibimos efectivo y no se le paga al técnico.",
   },
   objeciones: [
     { objecion: "Ya tengo quien me lo instale", respuesta: "Nuestro técnico ya estará en su casa ese día. Le ahorra tiempo y una visita adicional, además garantizamos la instalación correcta del soporte." },
@@ -67,7 +67,10 @@ export async function loadTvConfig() {
   // Objeciones nuevas (salen de leer los comentarios de «Otra»): se suman a la lista una sola vez; cuando el administrador guarda la configuración queda marcada y ya puede quitar o cambiar las que quiera.
   const base = v.objeciones && v.objeciones.length ? v.objeciones : TV_CONFIG_DEFAULT.objeciones;
   const objeciones = v.objecionesNuevasV1 ? base : [...base, ...NUEVAS_OBJECIONES.filter((n) => !base.some((b) => plain(b.objecion) === plain(n.objecion)))];
-  return { ...TV_CONFIG_DEFAULT, ...v, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion: { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) }, mensajesWsp: mensajesGuardados(v.mensajesWsp, v.mensajesWeb, v.mensajesPago), mensajesWeb: true, mensajesPago: true, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
+  // Ya no se recibe efectivo: un «Cierre y pago» guardado que todavía lo ofrezca se cambia por el actual (una sola vez; al guardar queda marcado y se respeta).
+  const guion = { ...TV_CONFIG_DEFAULT.guion, ...(v.guion || {}) };
+  if (!v.sinEfectivo && /efectivo/i.test(guion.cierre)) guion.cierre = TV_CONFIG_DEFAULT.guion.cierre;
+  return { ...TV_CONFIG_DEFAULT, ...v, sinEfectivo: true, datosPago: { ...TV_CONFIG_DEFAULT.datosPago, ...(v.datosPago || {}) }, objetivos: { ...TV_CONFIG_DEFAULT.objetivos, ...(v.objetivos || {}) }, guion, mensajesWsp: mensajesGuardados(v.mensajesWsp, v.mensajesWeb, v.mensajesPago), mensajesWeb: true, mensajesPago: true, acciones: v.acciones && v.acciones.length ? v.acciones : TV_CONFIG_DEFAULT.acciones, objeciones };
 }
 
 export async function saveTvConfig(cfg, userId) {

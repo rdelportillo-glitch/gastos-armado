@@ -5,7 +5,9 @@
 export const WEB_BIVER = "https://biver.com.co/";
 const LINEA_WEB = "Conozca más en nuestra página web: {web}";
 // El mismo aviso de Leads y cotizaciones (aquí de «usted»).
-const LINEA_PAGO = "Puede pagar ahora o cuando el técnico llegue a su casa. El pago se hace directamente a la empresa: por favor, no le pague al técnico.";
+const LINEA_PAGO = "Puede pagar por transferencia, ahora o cuando el técnico llegue a su casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pague al técnico.";
+// El aviso con el que se publicó (no decía que no se recibe efectivo): si quedó guardado tal cual, se usa el actual.
+const LINEA_PAGO_ANTERIOR = "Puede pagar ahora o cuando el técnico llegue a su casa. El pago se hace directamente a la empresa: por favor, no le pague al técnico.";
 
 // Mensaje de «Indeciso» con el que se publicó: si la configuración guardada todavía lo tiene igual (nadie lo ajustó), se usa el actual.
 const INDECISO_ANTERIOR = `Hola {cliente}, le saluda *Biver*, el equipo que arma sus muebles Jamar.
@@ -85,6 +87,7 @@ export function mensajesGuardados(guardados, yaConWeb, yaConPago) {
   if (guardados && guardados.Indeciso === INDECISO_ANTERIOR) m.Indeciso = MENSAJES_WSP_DEFAULT.Indeciso;
   if (!yaConWeb) Object.keys(MENSAJES_WSP_DEFAULT).forEach((k) => { if (m[k]) m[k] = conWeb(m[k]); });
   if (!yaConPago && m["Aceptó"]) m["Aceptó"] = conPago(m["Aceptó"]);
+  if (m["Aceptó"]) m["Aceptó"] = m["Aceptó"].split(LINEA_PAGO_ANTERIOR).join(LINEA_PAGO);
   return m;
 }
 
