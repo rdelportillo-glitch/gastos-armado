@@ -89,11 +89,12 @@ export function agruparCancelados(filas, lista = CAUSALES) {
   return [...m.values()];
 }
 
-const datoVacio = () => ({ cliente: "", telefono: "", direccion: "", barrio: "", ciudad: "", departamento: "", diagnostico: "", productos: {} });
+const datoVacio = () => ({ cliente: "", telefono: "", direccion: "", barrio: "", ciudad: "", departamento: "", diagnostico: "", productos: {}, tiposArmado: [], diaTipo: "" });
+const agregarTipo = (d, v) => { const t = String(v || "").trim(); if (t && !d.tiposArmado.includes(t)) d.tiposArmado.push(t); };
 const completar = (d, nuevo) => { Object.keys(nuevo).forEach((k) => { if (!d[k] && nuevo[k]) d[k] = nuevo[k]; }); };
 
-// Cliente, teléfono, dirección y nombres de producto (el reporte guardado no los trae): primero lo que está en Carga y, para lo que falte, el Histórico de asignación.
-// Devuelve Map(servicio → { cliente, telefono, direccion, barrio, ciudad, departamento, diagnostico, productos: { codigo: nombre } }).
+// Cliente, teléfono, dirección, nombres de producto y TIPOARMADO (el reporte guardado no los trae): primero lo que está en Carga y, para lo que falte, el Histórico de asignación.
+// Devuelve Map(servicio → { cliente, telefono, direccion, barrio, ciudad, departamento, diagnostico, productos: { codigo: nombre }, tiposArmado }).
 export async function datosDeClientes(servicios, enCarga) {
   const pedidos = new Set((servicios || []).map(String));
   const out = new Map([...pedidos].map((s) => [s, datoVacio()]));
@@ -103,9 +104,10 @@ export async function datosDeClientes(servicios, enCarga) {
     const a = s.asig || {}, d = out.get(k);
     completar(d, { cliente: s.clienteNombre || a.cliente, telefono: a.telefono, direccion: s.direccion || a.direccion, barrio: a.barrio, ciudad: s.ciudadExterna || a.ciudad, departamento: s.departamentoExterno || a.depto, diagnostico: s.diagnostico });
     if (s.productoExternoCodigo && s.productoExternoNombre) d.productos[String(s.productoExternoCodigo)] = s.productoExternoNombre;
+    agregarTipo(d, a.tipoArmado);
   });
-  const faltan = [...pedidos].filter((k) => { const d = out.get(k); return !d.cliente || !d.telefono || !Object.keys(d.productos).length; });
-  const iTel = CSV_CARGA_HEADERS.indexOf("TELEFONO");
+  const faltan = [...pedidos].filter((k) => { const d = out.get(k); return !d.cliente || !d.telefono || !Object.keys(d.productos).length || !d.tiposArmado.length; });
+  const iTel = CSV_CARGA_HEADERS.indexOf("TELEFONO"), iTipo = CSV_CARGA_HEADERS.indexOf("TIPOARMADO");
   for (let i = 0; i < faltan.length; i += 100) {
     const filas = await leerTodo(() => supabase.from("assignment_history").select("id,day,servicio,codigo,producto,cliente,direccion,ciudad,barrio,departamento,diagnostico,fila_csv").in("servicio", faltan.slice(i, i + 100)).order("day", { ascending: false }).order("id"));
     filas.forEach((h) => {
@@ -113,6 +115,9 @@ export async function datosDeClientes(servicios, enCarga) {
       if (!d) return;
       completar(d, { cliente: h.cliente, telefono: Array.isArray(h.fila_csv) && iTel >= 0 ? String(h.fila_csv[iTel] || "") : "", direccion: h.direccion, barrio: h.barrio, ciudad: h.ciudad, departamento: h.departamento, diagnostico: h.diagnostico });
       if (h.codigo && h.producto && !d.productos[String(h.codigo)]) d.productos[String(h.codigo)] = h.producto;
+      // Si en Carga no está, vale el del día más reciente del histórico que lo traiga (sin mezclarlo con visitas anteriores).
+      const tipo = Array.isArray(h.fila_csv) && iTipo >= 0 ? String(h.fila_csv[iTipo] || "").trim() : "";
+      if (tipo && (d.diaTipo ? d.diaTipo === h.day : !d.tiposArmado.length)) { d.diaTipo = h.day; agregarTipo(d, tipo); }
     });
   }
   return out;
@@ -137,7 +142,7 @@ export function completarCancelados(grupos, clientes, auditorias) {
   return grupos.map((g) => {
     const c = clientes.get(g.servicio) || { productos: {} };
     const productos = g.codigos.map((x) => c.productos[x] || x);
-    return { ...g, cliente: c.cliente || "", telefono: c.telefono || "", direccion: c.direccion || "", barrio: c.barrio || "", ciudad: g.ciudad || c.ciudad || "", departamento: g.departamento || c.departamento || "", diagnostico: c.diagnostico || "", productos, est: estadoAuditoria(porLlave.get(g.llave)) };
+    return { ...g, cliente: c.cliente || "", telefono: c.telefono || "", direccion: c.direccion || "", barrio: c.barrio || "", ciudad: g.ciudad || c.ciudad || "", departamento: g.departamento || c.departamento || "", diagnostico: c.diagnostico || "", productos, tipoArmado: (c.tiposArmado || []).join(" · "), est: estadoAuditoria(porLlave.get(g.llave)) };
   });
 }
 

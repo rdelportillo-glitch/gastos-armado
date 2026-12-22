@@ -102,7 +102,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   const todos = useMemo(() => A.completarCancelados(grupos, clientes, auditorias), [grupos, clientes, auditorias]);
 
   const sinEstado = todos.filter((g) => (!f.causal || g.tipo === f.causal) && (!f.tecnico || g.tecnico === f.tecnico) && (!f.depto || g.departamento === f.depto) && (!f.coord || g.coordinador === f.coord)
-    && (!f.q.trim() || `${g.servicio} ${g.cliente} ${g.telefono} ${g.ciudad} ${g.tecnico} ${g.productos.join(" ")}`.toLowerCase().includes(f.q.trim().toLowerCase())));
+    && (!f.q.trim() || `${g.servicio} ${g.cliente} ${g.telefono} ${g.ciudad} ${g.tecnico} ${g.productos.join(" ")} ${g.tipoArmado}`.toLowerCase().includes(f.q.trim().toLowerCase())));
   const lista = sinEstado.filter((g) => !f.estado || g.est.estado === f.estado).sort((a, b) => b.dia.localeCompare(a.dia) || a.tecnico.localeCompare(b.tecnico, "es") || a.servicio.localeCompare(b.servicio));
   const n = (estado) => sinEstado.filter((g) => g.est.estado === estado).length;
   const concluidas = n("Cliente canceló") + n(A.FUE_TECNICO);
@@ -123,8 +123,8 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
   const pct = (t) => (t.cliente + t.fueTecnico ? `${Math.round((t.fueTecnico / (t.cliente + t.fueTecnico)) * 100)}%` : "-");
 
   const exportar = () => ui.downloadCSV(`auditorias_${desde}_${hasta}.csv`,
-    ["Fecha cierre", "Servicio", "Causal", "Cliente", "Teléfonos", "Dirección", "Barrio", "Ciudad", "Departamento", "Coordinador", "Productos", "Técnico", "Causal Extreme", "Estado auditoría", "Intentos sin contestar", "Comentario", "Auditó", "Fecha y hora de la auditoría"],
-    lista.map((g) => { const u = g.est.ultima || {}; return [ui.fmtDate(g.dia), g.servicio, g.tipo, g.cliente, g.telefono, g.direccion, g.barrio, g.ciudad, g.departamento, g.coordinador, g.productos.join(" | "), g.tecnico, g.causal || "", g.est.estado, g.est.intentos, u.nota || "", u.created_by_name || "", u.created_at ? new Date(u.created_at).toLocaleString("es-CO") : ""]; }));
+    ["Fecha cierre", "Servicio", "Causal", "Cliente", "Teléfonos", "Dirección", "Barrio", "Ciudad", "Departamento", "Coordinador", "Productos", "Tipo de armado", "Técnico", "Causal Extreme", "Estado auditoría", "Intentos sin contestar", "Comentario", "Auditó", "Fecha y hora de la auditoría"],
+    lista.map((g) => { const u = g.est.ultima || {}; return [ui.fmtDate(g.dia), g.servicio, g.tipo, g.cliente, g.telefono, g.direccion, g.barrio, g.ciudad, g.departamento, g.coordinador, g.productos.join(" | "), g.tipoArmado, g.tecnico, g.causal || "", g.est.estado, g.est.intentos, u.nota || "", u.created_by_name || "", u.created_at ? new Date(u.created_at).toLocaleString("es-CO") : ""]; }));
 
   const sel = (campo, etiqueta, opciones, ancho = 200) => (
     <select className="amg-select" style={{ width: ancho }} value={f[campo]} onChange={(e) => setF({ ...f, [campo]: e.target.value })}>
@@ -192,7 +192,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
 
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table amg-cancelados" style={{ fontSize: 12.5 }}>
-          <thead><tr><th>Cierre y causal</th><th>Servicio</th><th>Cliente y teléfonos</th><th>Ubicación</th><th>Productos</th><th>Técnico</th><th>Auditoría</th><th></th></tr></thead>
+          <thead><tr><th>Cierre y causal</th><th>Servicio</th><th>Cliente y teléfonos</th><th>Ubicación</th><th>Productos</th><th title="TIPOARMADO de la base de Jamar">Tipo de armado</th><th>Técnico</th><th>Auditoría</th><th></th></tr></thead>
           <tbody>
             {lista.slice(0, 300).map((g) => (
               <tr key={g.llave}>
@@ -201,6 +201,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
                 <td>{g.cliente || <span style={{ color: "var(--text-faint)" }}>sin dato</span>}<Telefonos texto={g.telefono} /></td>
                 <td>{g.ciudad}{g.departamento && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.departamento}</div>}{g.direccion && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{g.direccion}{g.barrio ? ` · ${g.barrio}` : ""}</div>}</td>
                 <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{g.productos.join(" · ") || "-"}{g.diagnostico && <div style={{ fontSize: 11, color: "var(--text-dim)" }} title="Diagnóstico de Extreme">“{g.diagnostico}”</div>}</td>
+                <td style={{ fontSize: 11.5 }}>{g.tipoArmado || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td>{g.tecnico || "-"}</td>
                 <td style={{ maxWidth: 220, whiteSpace: "normal" }}>
                   <ui.Badge text={g.est.estado} color={COLOR_ESTADO[g.est.estado]} />
@@ -211,7 +212,7 @@ export default function AuditoriasCancelacion({ db, session, ui, onGuardado }) {
                 <td>{canEdit && <button className={g.est.ultima && g.est.estado !== "No contesta" ? "amg-btn" : "amg-btn primary"} style={{ padding: "3px 10px", fontSize: 12 }} disabled={!!errorAud} onClick={() => { setMsg(""); setModal(g); }}>{g.est.estado === "Por llamar" ? "Auditar" : g.est.estado === "No contesta" ? "Volver a llamar" : "Corregir"}</button>}</td>
               </tr>
             ))}
-            {!cargando && lista.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay servicios por auditar con estos filtros. Salen del reporte de Extreme que se carga en Carga. Para ver días anteriores usa «Ayer» o «Últimos 7 días».</td></tr>}
+            {!cargando && lista.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "var(--text-faint)", padding: 16 }}>No hay servicios por auditar con estos filtros. Salen del reporte de Extreme que se carga en Carga. Para ver días anteriores usa «Ayer» o «Últimos 7 días».</td></tr>}
           </tbody>
         </table>
         {lista.length > 300 && <div style={{ padding: 8, fontSize: 12, color: "var(--text-faint)" }}>Se muestran 300; usa los filtros. El CSV trae todos.</div>}
