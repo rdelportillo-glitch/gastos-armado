@@ -375,7 +375,7 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
   const [f, setF] = useState(() => ({
     customer_name: order?.customer_name || inicial?.customer_name || "", phone: order?.phone || inicial?.phone || "", department: order?.department || inicial?.department || "", city: order?.city || inicial?.city || "", neighborhood: order?.neighborhood || inicial?.neighborhood || "",
     address: order?.address || inicial?.address || "", notes: order?.notes || "", customer_report: order?.customer_report || inicial?.customer_report || "", service_number: order?.service_number || "",
-    scheduled_date: order?.scheduled_date || ui.todayISO(), request_type: esCliente ? "Ruta Critica" : order?.request_type || "Particular",
+    scheduled_date: order?.scheduled_date || inicial?.scheduled_date || ui.todayISO(), request_type: esCliente ? "Ruta Critica" : order?.request_type || "Particular",
   }));
   const [products, setProducts] = useState(() => (order?.products || inicial?.products || []).map((p) => ({ ...p })));
   const [nuevas, setNuevas] = useState([]); // fotos por subir
@@ -388,6 +388,9 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
   const conTarifa = particular && !!tarifas && tarifas.length > 0;
   const cobro = conTarifa ? T.totalOrden(products.filter((p) => !p.entrega).map((p) => T.productoConTarifa(tarifas, p))) : null; // la entrega de insumos no lleva tarifa
   const insumos = order ? order.insumos : inicial?.insumos;
+  // Desde Comercial → Leads (soloParticular) el valor ya viene de la cotización: no se vuelve a pedir ni se muestra el cruce de tarifa. Solo se pide lo que llegue sin valor.
+  const desdeLead = !!soloParticular;
+  const yaCotizado = (p) => desdeLead && !!tarifas && T.eleccionDe(tarifas, p).valor !== null;
 
   const region = (geo.deptos.find((d) => d.name === f.department) || {}).region;
   const ciudades = region != null ? geo.ciudades(region) : [];
@@ -412,7 +415,7 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
     if (!esCliente && products.some((p) => !(Number(p.minutes) > 0))) { setError("Todos los productos deben tener tiempo de armado (minutos)."); return; }
     if (particular && !tarifas) { setError("Todavía no se ha leído el tarifario de particulares. Espera un momento y vuelve a intentar."); return; }
     if (conTarifa) {
-      const sinElegir = products.find((p) => !p.entrega && T.faltaEn(tarifas, p));
+      const sinElegir = products.find((p) => !p.entrega && !yaCotizado(p) && T.faltaEn(tarifas, p));
       if (sinElegir) { setError(`Falta ${T.faltaEn(tarifas, sinElegir)} del producto «${sinElegir.name}» para cruzar la tarifa.`); return; }
     }
     // Solo los servicios particulares llevan tarifa; si la orden cambia de tipo, se le quita.
@@ -450,7 +453,7 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
       {bloqueada && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> Esta orden ya está en gestión o realizada en Asignación: no se puede editar.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>{lbl("Orden de servicio")}<div className="amg-input amg-mono" style={{ background: "var(--panel)", color: "var(--text-faint)" }}>{order ? order.order_no : "Se genera sola al programar (PS-000001...)"}</div></div>
-        <div>{lbl("Número de servicio", esCliente || f.request_type === "Ruta Critica")}<input className="amg-input amg-mono" value={f.service_number} onChange={(e) => setF({ ...f, service_number: e.target.value })} placeholder="El de Jamar / Extreme, ej. 5263760" /></div>
+        {!desdeLead && <div>{lbl("Número de servicio", esCliente || f.request_type === "Ruta Critica")}<input className="amg-input amg-mono" value={f.service_number} onChange={(e) => setF({ ...f, service_number: e.target.value })} placeholder="El de Jamar / Extreme, ej. 5263760" /></div>}
         <div>{lbl("Fecha de programación", true)}<input type="date" className="amg-input" value={f.scheduled_date} onChange={(e) => setF({ ...f, scheduled_date: e.target.value })} /></div>
         <div>{lbl("Nombre del cliente", true)}<input className="amg-input" value={f.customer_name} onChange={(e) => setF({ ...f, customer_name: e.target.value })} /></div>
         <div>{lbl("Teléfono", true)}<input className="amg-input" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
@@ -486,7 +489,7 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
               {!esCliente && <td><input type="number" min="1" className="amg-input" style={{ width: 80 }} value={p.minutes} onChange={(e) => setProd(p.code, { minutes: e.target.value })} /></td>}
               <td><button className="amg-btn ghost" style={{ padding: 4 }} title="Quitar" onClick={() => setProducts((l) => l.filter((x) => x.code !== p.code))}><X size={13} /></button></td>
             </tr>
-            {conTarifa && !p.entrega && <FilaTarifa tarifas={tarifas} p={p} columnas={5} onElegir={(t) => elegir(p.code, t)} />}
+            {conTarifa && !p.entrega && !yaCotizado(p) && <FilaTarifa tarifas={tarifas} p={p} columnas={5} onElegir={(t) => elegir(p.code, t)} />}
             </Fragment>
           ))}</tbody>
         </table>
@@ -494,7 +497,7 @@ export function OrdenModal({ ui, masters, session, esCliente, order, ordenes, se
       {!esCliente && <InsumosOrden insumos={insumos} servicio={cobro?.total || 0} />}
       {!esCliente && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 6 }}>Tiempo total de armado: <b>{fmt(total)} min</b>. El tiempo sale del maestro de productos; puedes ajustarlo si esta orden lo requiere.</div>}
       {particular && tarifas && !tarifas.length && <div style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>El tarifario de particulares está vacío: configúralo en Maestros → Tarifas particulares para que aquí salga el valor a cobrar.</div>}
-      {cobro && products.length > 0 && <div className="amg-cobro-total" style={{ fontSize: 14, marginTop: 8 }}>Valor a cobrar al cliente: <b>{pesos(cobro.total)}</b>{cobro.pendientes > 0 && <span style={{ fontSize: 12, color: "var(--red)", marginLeft: 8 }}>Falta el valor de {cobro.pendientes} producto(s): no está en el tarifario.</span>}</div>}
+      {cobro && !desdeLead && products.length > 0 && <div className="amg-cobro-total" style={{ fontSize: 14, marginTop: 8 }}>Valor a cobrar al cliente: <b>{pesos(cobro.total)}</b>{cobro.pendientes > 0 && <span style={{ fontSize: 12, color: "var(--red)", marginLeft: 8 }}>Falta el valor de {cobro.pendientes} producto(s): no está en el tarifario.</span>}</div>}
 
       <div style={{ marginTop: 14 }}>{lbl("Cliente reporta")}<textarea className="amg-textarea" rows={2} value={f.customer_report} onChange={(e) => setF({ ...f, customer_report: e.target.value })} placeholder="Ej. Armado del producto, desarme y empaque, jornada AM..." /></div>
 
