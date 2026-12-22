@@ -170,7 +170,7 @@ export function FormParticular({ ui, cfg, masters, db, order, offer, onClose, on
   const [f, setF] = useState(() => ({
     cliente: order?.customer_name || inicial?.cliente || "", documento: order?.customer_document || "", telefono: order?.phone || inicial?.telefono || "", department: order?.department || inicial?.department || "", city: order?.city || inicial?.city || "", neighborhood: order?.neighborhood || inicial?.neighborhood || "",
     direccion: order?.address || inicial?.direccion || "", senas: order?.notes || inicial?.senas || "", fecha: order ? X.fechaActual(db.services, order, offer) : inicial?.fecha || ui.todayISO(),
-    tvs: offer ? T.tvsDeOferta(offer) : inicial?.tvs || T.tvsDeOferta(null), formaPago: offer?.forma_pago || "", descuento: !!offer?.descuento_cliente,
+    tvs: offer ? T.tvsDeOferta(offer) : inicial?.tvs || T.tvsDeOferta(null), formaPago: "Transferencia", descuento: !!offer?.descuento_cliente,
     valor: "", tecnicoId: "", apoyoId: "",
   }));
   // Un valor acordado distinto del calculado se conserva al editar.
@@ -224,7 +224,7 @@ export function FormParticular({ ui, cfg, masters, db, order, offer, onClose, on
         {campo("fecha", "Fecha de la instalación", true, { type: "date" })}
         <div>{lbl("Valor acordado", true)}<input type="number" min="0" className="amg-input amg-p-valor" value={valor} onChange={(e) => setValorEd(e.target.value)} />
           {valorEd !== null && precio.total > 0 && Number(valorEd) !== precio.total && <div style={{ fontSize: 11, color: "var(--accent)" }}>La tarifa es {T.fmtCOP(precio.total)} · <button className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 11 }} onClick={() => setValorEd(null)}>usar tarifa</button></div>}</div>
-        <div>{lbl("Forma de pago", true)}<select className="amg-select amg-p-formaPago" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select></div>
+        <div>{lbl("Forma de pago")}<input className="amg-input amg-p-formaPago" value={f.formaPago} readOnly disabled title="No se recibe efectivo" /></div>
       </div>
       {f.city && <TarifaEstrato est={est} cfg={cfgTarifa} style={{ marginTop: 10 }} />}
       <div style={{ marginTop: 10 }}>

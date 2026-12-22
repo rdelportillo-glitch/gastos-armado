@@ -355,7 +355,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
   const est = useEstrato(cand.zona, offer, cand.departamento, cfgBase);
   const cfg = T.cfgEstrato(cfgBase, est.estrato); // tarifas del estrato del barrio: precio, guion y lo que se guarda
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
-    valorEditado: null, formaPago: (offer && offer.forma_pago) || "", descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "", pagaria: "", pagariaOtra: "" };
+    valorEditado: null, descuento: !!(offer && offer.descuento_cliente), objecion: "", nota: "", proxima: "", pagaria: "", pagariaOtra: "" };
   const [f, setF] = useState(vacio);
   const [paso, setPaso] = useState(0);
   const [historial, setHistorial] = useState([]);
@@ -407,7 +407,6 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
     const falta = (f.decision === "Aceptó" || f.decision === "Indeciso") ? T.tvSinPulgadas(f.tvs) : 0;
     if (contacto && falta) return setError(`Escribe las pulgadas del televisor ${falta}, o quítalo.`);
     if (f.decision === "Aceptó" && !(Number(f.tvs[0].pulgadas) > 0)) return setError("Escribe las pulgadas del TV para calcular el valor.");
-    if (f.decision === "Aceptó" && !f.formaPago) return setError("Elige la forma de pago (efectivo con el técnico o transferencia).");
     // Sin pulgadas o valor no hay recaudo real: un indeciso también debe quedar con un valor a cobrar.
     if (f.decision === "Indeciso" && !(Number(f.tvs[0].pulgadas) > 0) && !(Number(valor) > 0)) return setError("Para un cliente indeciso registra las pulgadas del TV o el valor a cobrar: sin eso el recaudo no es real.");
     if ((f.decision === "Aceptó" || f.decision === "Indeciso") && !(Number(valor) > 0)) return setError("El valor a cobrar debe ser mayor a cero.");
@@ -424,7 +423,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
       await T.registrarLlamada({
         cand, offer, cfg, session,
         llamada: { telefono: f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null, dispuesto },
-        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.formaPago, descuentoCliente: f.descuento, ...(est.fijo ? {} : { estrato: est.estrato }) } : null,
+        datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.decision === "Aceptó" ? "Transferencia" : null, descuentoCliente: f.descuento, ...(est.fijo ? {} : { estrato: est.estrato }) } : null,
       });
       onSaved(`Llamada registrada: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`);
     } catch (e) { setError(e.message); setBusy(false); }
@@ -527,9 +526,9 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
                     <div><label className="amg-label">Valor a cobrar *</label>
                       <input type="number" min="0" className="amg-input amg-mono" value={valor || ""} onChange={(e) => set({ valorEditado: e.target.value === "" ? "" : Number(e.target.value) })} />
                       <div style={{ fontSize: 11, color: "var(--text-faint)" }}>Calculado: {T.fmtCOP(precio.total)}{f.valorEditado !== null && f.valorEditado !== precio.total ? <span style={{ color: "var(--accent)", cursor: "pointer", marginLeft: 6 }} onClick={() => set({ valorEditado: null })}>restablecer</span> : null}</div></div>
-                    <div><label className="amg-label">Forma de pago{f.decision === "Aceptó" ? " *" : ""}</label>
-                      <select className="amg-select" value={f.formaPago} onChange={(e) => set({ formaPago: e.target.value })}><option value="">Seleccionar...</option><option>Efectivo</option><option>Transferencia</option></select>
-                      {f.formaPago === "Transferencia" && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Envía la cuenta: {cfg.cuenta}</div>}</div>
+                    <div><label className="amg-label">Forma de pago</label>
+                      <input className="amg-input amg-forma-pago" value="Transferencia" readOnly disabled />
+                      <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>No se recibe efectivo. Envía la cuenta: {cfg.cuenta}</div></div>
                     <label className="amg-descuento-llamada" style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "center" }}>
                       <input type="checkbox" checked={f.descuento} onChange={(e) => set({ descuento: e.target.checked })} /> Aplica descuento ({T.fmtCOP(descuentoAlCliente({ televisores: f.tvs }))}{f.tvs.length > 1 ? `: ${T.fmtCOP(DESCUENTO_CLIENTE)} por televisor` : ""})
                       {f.descuento && Number(valor) > 0 ? <b>· el cliente paga {T.fmtCOP(valorACobrar({ valor_total: valor, descuento_cliente: true, televisores: f.tvs }))}</b> : null}
@@ -1355,7 +1354,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
             <div><label className="amg-label">Valor Enviado a Biver</label><input type="number" min="0" className="amg-input amg-mono amg-valor-biver" disabled={esTecnico} title={esTecnico ? "Valor fijo" : undefined} value={f.valorFacturado} onChange={(e) => set({ valorFacturado: e.target.value === "" ? "" : Number(e.target.value) })} placeholder="Monto enviado a Biver por la instalación" />
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : sobreTarifa(conDescuento) ? `Calculado: ${T.fmtCOP(valorBiver(conDescuento))}. Se cobra ${T.fmtCOP(Math.abs(sobreTarifa(conDescuento)))} ${sobreTarifa(conDescuento) > 0 ? "sobre" : "menos que"} la tarifa: Biver y el técnico se lo reparten por mitades.` : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
             <div><label className="amg-label">Referencia de la transferencia (opcional)</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
-            <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago a Biver es siempre por transferencia: si el cliente paga en efectivo, el técnico transfiere el valor. Si un solo comprobante paga varios servicios, escribe la misma referencia y adjunta el mismo archivo en cada uno.</div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago es siempre por transferencia: no se recibe efectivo. Si un solo comprobante paga varios servicios, escribe la misma referencia y adjunta el mismo archivo en cada uno.</div>
             {!esTecnico && (
               <>
                 <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.comprobanteOk} onChange={(e) => set({ comprobanteOk: e.target.checked })} /> Comprobante verificado</label>
