@@ -59,6 +59,8 @@ export const AVISO_SQL = "Falta correr en Supabase el SQL 114 (Leads y cotizacio
 export const numeroDe = (l) => `LD-${String(l.numero || 0).padStart(5, "0")}`;
 export const soloDigitos = (s) => String(s || "").replace(/\D/g, "");
 export const cop = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
+// Fecha con la que arranca la programación: no se presta el servicio el mismo día (se puede cambiar).
+export const mananaLocal = () => { const d = new Date(); d.setDate(d.getDate() + 1); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 export const hoyLocal = () => { const d = new Date(); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 // «Único» no dice nada al cliente: solo se nombra el tamaño cuando distingue.
 export const nombreDe = (p) => (p.insumo ? p.nombre : p.domicilio ? "Domicilio" : p.tv ? `Instalación de TV ${p.detalle || ""}`.trim() : [...(p.linea === OTRA_LINEA ? [p.detalle] : [p.sublinea || p.linea, esUnico(p.tamano) ? "" : p.tamano]), p.causal ? `(${p.causal})` : ""].filter(Boolean).join(" "));

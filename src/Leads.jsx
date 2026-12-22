@@ -152,7 +152,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     const tv = G.itemTv(lead.productos);
     const sitio = order
       ? { cliente: order.customer_name, telefono: order.phone, department: order.department, city: order.city, neighborhood: order.neighborhood || "", direccion: order.address, fecha: order.scheduled_date }
-      : { cliente: lead.nombre || "", telefono: usuarioWsp(lead.telefono) ? "" : lead.telefono || "", direccion: lead.direccion || "", ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}) };
+      : { cliente: lead.nombre || "", telefono: usuarioWsp(lead.telefono) ? "" : lead.telefono || "", direccion: lead.direccion || "", fecha: G.mananaLocal(), ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}) };
     return { ...sitio, senas: `Cotización ${G.numeroDe(lead)}${order ? `. Junto con el armado ${order.order_no}` : ""}${usuarioWsp(lead.telefono) ? `. WhatsApp ${lead.telefono}` : ""}`, tvs: tv.tv.tvs, valor: tv.valor };
   };
 
@@ -180,6 +180,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     insumos: G.insumosDeOrden(lead),
     customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
     company: "PARTICULAR",
+    scheduled_date: G.mananaLocal(),
   });
 
   const exportar = async () => {
@@ -304,7 +305,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
         </div>
       )}
 
-      {tab === "guiones" && <LeadGuiones catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
+      {tab === "guiones" && <LeadGuiones datosPago={tvCfg.datosPago} catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
       {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} insumosVenta={insumosVenta} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}

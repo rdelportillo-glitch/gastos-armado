@@ -1,19 +1,20 @@
 import { useState, useEffect } from "react";
 import { AlertTriangle, Check, Plus, Save } from "lucide-react";
-import { PASOS_GUION, porDefecto, guardarGuiones } from "./lib/guiones";
+import { PASOS_GUION, porDefecto, guardarGuiones, cuentasDePago } from "./lib/guiones";
 
 /* Guiones de la conversación y respuestas a objeciones (Comercial → Leads → Guiones). Solo el administrador guarda.
    Las objeciones son también las opciones de «¿Por qué no quiso el servicio?»: se desactivan, no se borran. */
 
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 
-export default function LeadGuiones({ guiones, catalogoSubido, session, db, persist, addAudit, onGuardado }) {
+export default function LeadGuiones({ guiones, datosPago, catalogoSubido, session, db, persist, addAudit, onGuardado }) {
   const esAdmin = session.role === "admin";
   const copia = () => ({ web: guiones.web || "", catalogo: guiones.catalogo || "", cuentas: guiones.cuentas || "", pasos: { ...guiones.pasos }, objeciones: guiones.objeciones.map((o) => ({ ...o })) });
   const [g, setG] = useState(copia);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const automaticas = cuentasDePago(null, datosPago); // las de Instalación de TV → Configuración
   // Si los guiones terminan de cargar con la pestaña ya abierta, se muestran los guardados.
   useEffect(() => { setG(copia()); }, [guiones]);
   const cambiado = JSON.stringify(g) !== JSON.stringify(copia());
@@ -50,8 +51,8 @@ export default function LeadGuiones({ guiones, catalogoSubido, session, db, pers
       </div>
       <div className="amg-card" style={{ padding: 14, marginBottom: 12 }}>
         <label className="amg-label">Cuentas y llaves para el pago ({"{cuentas}"})</label>
-        <textarea className="amg-textarea amg-gu-cuentas" rows={5} disabled={!esAdmin} value={g.cuentas} placeholder={"Cuentas y llaves para el pago:\n• Banco · tipo y número de cuenta · titular\n• Llave: ..."} onChange={(e) => { setG({ ...g, cuentas: e.target.value }); setMsg(""); }} />
-        <div style={{ fontSize: 11.5, color: g.cuentas.trim() ? "var(--text-faint)" : "var(--accent)", marginTop: 3 }}>{g.cuentas.trim() ? "Sale tal como está escrito en los mensajes de confirmación y de cobro." : "Sin las cuentas, los mensajes de confirmación y de cobro salen sin datos para pagar."}</div>
+        <textarea className="amg-textarea amg-gu-cuentas" rows={5} disabled={!esAdmin} value={g.cuentas} placeholder={automaticas || "Cuentas y llaves para el pago:\n• Banco · tipo y número de cuenta · titular\n• Llave: ..."} onChange={(e) => { setG({ ...g, cuentas: e.target.value }); setMsg(""); }} />
+        <div style={{ fontSize: 11.5, color: g.cuentas.trim() || automaticas ? "var(--text-faint)" : "var(--accent)", marginTop: 3 }}>{g.cuentas.trim() ? "Sale tal como está escrito en los mensajes de confirmación y de cobro." : automaticas ? "Vacío = se usan las que se ven en gris, tomadas de Instalación de TV → Configuración → Datos de pago. Escribe aquí solo si quieres cambiarlas o agregar otras." : "Sin las cuentas, los mensajes de confirmación y de cobro salen sin datos para pagar."}</div>
       </div>
       <div className="amg-card" style={{ padding: 14, marginBottom: 12 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>Conversación, del saludo al cierre</div>

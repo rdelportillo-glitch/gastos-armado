@@ -28,7 +28,7 @@ export const PASOS_GUION = [
   { key: "productos", titulo: "Preguntar qué necesita", texto: "Cuéntame qué muebles son y cuántos. Si puedes, envíame una foto o la referencia y el tamaño, así te doy el valor exacto." },
   { key: "tv", titulo: "Ofrecer instalación de TV y soporte (panel o centro de entretenimiento)", texto: "{nombre}, como vas a armar un panel o centro de entretenimiento, ¿requieres también la instalación del televisor y el soporte? Así te dejo todo en una sola cotización. Si te interesa, dime de cuántas pulgadas es tu TV y si ya tienes el soporte." },
   { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
-  { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres." },
+  { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, un número de teléfono de contacto, la dirección completa y la fecha que prefieres." },
   { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
   { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
   { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
@@ -59,8 +59,9 @@ export const OBJECIONES_INICIALES = [
   { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
 ];
 
-// Textos anteriores de «programado» y «cobro» (el de cobro pedía pagarle al técnico). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
+// Textos anteriores de «cierre» (no pedía el teléfono), «programado» y «cobro» (el de cobro pedía pagarle al técnico). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
 const ANTERIORES = {
+  cierre: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres.",
   programado: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!",
   cobro: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!",
 };
@@ -79,6 +80,16 @@ export async function guardarGuiones(g, userId) {
   const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), cuentas: (g.cuentas || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };
   const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
+}
+
+// {cuentas}: lo escrito en Guiones; si está vacío, los datos de pago que ya están en Instalación de TV → Configuración.
+export function cuentasDePago(guiones, datosPago) {
+  const propias = String((guiones && guiones.cuentas) || "").trim();
+  if (propias) return propias;
+  const d = datosPago || {};
+  const lineas = [d.cuenta && `• Cuenta${d.banco ? ` ${d.banco}` : ""}: ${d.cuenta}`, d.llave && `• Llave: ${d.llave}`].filter(Boolean);
+  if (!lineas.length) return "";
+  return ["Cuentas y llaves para el pago:", ...lineas, d.titular && `• A nombre de: ${d.titular}`].filter(Boolean).join("\n");
 }
 
 // Nombre y apellido de quien atiende, como está en Usuarios. "" si el usuario solo tiene el correo: al cliente no se le manda un correo como nombre.
