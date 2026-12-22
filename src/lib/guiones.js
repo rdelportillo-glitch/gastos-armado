@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const CLAVE = "guiones_leads";
 
-// Variables: {nombre} {asesor} {ciudad} {departamento} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
+// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
@@ -29,8 +29,8 @@ export const PASOS_GUION = [
   { key: "tv", titulo: "Ofrecer instalación de TV y soporte (panel o centro de entretenimiento)", texto: "{nombre}, como vas a armar un panel o centro de entretenimiento, ¿requieres también la instalación del televisor y el soporte? Así te dejo todo en una sola cotización. Si te interesa, dime de cuántas pulgadas es tu TV y si ya tienes el soporte." },
   { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
   { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres." },
-  { key: "programado", titulo: "Confirmar la programación", texto: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
-  { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!" },
+  { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
+  { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
   { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
   { key: "seguimiento", titulo: "Seguimiento", texto: "Hola {nombre}, soy {asesor} de Biver. ¿Pudiste revisar la cotización de {valor}? Quedo atento para programarte el servicio cuando quieras." },
   { key: "recordatorio1", titulo: "Sin respuesta · recordatorio 1", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Quedamos pendientes de tu respuesta. ¿Te ayudo con la cotización de tu armado?" },
@@ -59,16 +59,24 @@ export const OBJECIONES_INICIALES = [
   { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
 ];
 
-export const porDefecto = () => ({ web: WEB_BIVER, catalogo: "", pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
+// Textos anteriores de «programado» y «cobro» (el de cobro pedía pagarle al técnico). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
+const ANTERIORES = {
+  programado: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!",
+  cobro: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!",
+};
+const sinEnlaces = (s) => String(s || "").split("\n").filter((l) => !/\{(web|catalogo)\}/.test(l)).join("\n").trim();
+const vigentes = (pasos) => Object.fromEntries(Object.entries(pasos || {}).filter(([k, v]) => !ANTERIORES[k] || sinEnlaces(v) !== ANTERIORES[k]));
+
+export const porDefecto = () => ({ web: WEB_BIVER, catalogo: "", cuentas: "", pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
 
 export async function cargarGuiones() {
   const { data, error } = await supabase.from("assignment_settings").select("value").eq("key", CLAVE).maybeSingle();
   if (error) throw new Error(error.message);
   const v = (data && data.value) || {}, base = porDefecto();
-  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", pasos: conEnlaces({ ...base.pasos, ...(v.pasos || {}) }), objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
+  return { web: v.web || WEB_BIVER, catalogo: v.catalogo || "", cuentas: v.cuentas || "", pasos: conEnlaces({ ...base.pasos, ...vigentes(v.pasos) }), objeciones: v.objeciones && v.objeciones.length ? v.objeciones : base.objeciones };
 }
 export async function guardarGuiones(g, userId) {
-  const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };
+  const value = { web: (g.web || "").trim(), catalogo: (g.catalogo || "").trim(), cuentas: (g.cuentas || "").trim(), pasos: g.pasos, objeciones: g.objeciones.map((o) => ({ id: o.id, titulo: o.titulo.trim(), texto: o.texto, activo: o.activo !== false })).filter((o) => o.titulo) };
   const { error } = await supabase.from("assignment_settings").upsert({ key: CLAVE, value, updated_by: userId || null, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) throw new Error(error.message);
 }
@@ -83,8 +91,8 @@ export function nombreAsesor(nombre) {
 
 // Pone los datos del cliente en el texto. Lo que no se sabe no deja huecos raros.
 export function llenar(texto, datos) {
-  // Sin página web o sin catálogo, no queda el renglón a medias.
-  const vacios = ["web", "catalogo"].filter((k) => k in datos && !datos[k]);
+  // Sin página web, catálogo, cuentas, dirección o quien recibe, no queda el renglón a medias.
+  const vacios = ["web", "catalogo", "cuentas", "direccion", "recibe"].filter((k) => k in datos && !datos[k]);
   const util = String(texto || "").split("\n").filter((l) => !vacios.some((k) => l.includes(`{${k}}`))).join("\n");
   return util.replace(/\{(\w+)\}/g, (m, k) => (k in datos ? String(datos[k] ?? "") : m))
     .replace(/[ \t]+([,.!?])/g, "$1").replace(/¡Hola ,/g, "¡Hola,").replace(/ {2,}/g, " ").replace(/^ *,[ ,]*(\p{L})?/gmu, (_, l) => (l || "").toUpperCase()).replace(/^ +/gm, "").trim(); // sin nombre, la frase empieza en mayúscula

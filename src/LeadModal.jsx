@@ -124,10 +124,13 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     productos: G.cotizados(todos).map((p) => `• ${p.domicilio ? "" : `${p.cantidad} x `}${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
     web: guiones.web || "", catalogo: guiones.catalogo || enlaceCatalogo(tvCfg.catalogo),
     departamento: f.departamento || "tu departamento",
+    direccion: [orden?.address || f.direccion, orden?.neighborhood || f.barrio, orden?.city || f.ciudad].map((x) => String(x || "").trim()).filter(Boolean).join(", "),
+    recibe: String(orden?.customer_name || f.nombre || "").trim(), cuentas: String(guiones.cuentas || "").trim(),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
 
+  const faltanCuentas = !String(guiones.cuentas || "").trim() && <div className="amg-m-sincuentas" style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>Este mensaje todavía no lleva las cuentas ni las llaves: el administrador las escribe en la pestaña Guiones.</div>;
   const cambiar = (i, cambios) => setProductos((l) => l.map((p, k) => (k === i ? { ...p, ...cambios } : p)));
   const elegir = (i, sel) => setProductos((l) => l.map((p, k) => (k === i ? { cantidad: p.cantidad, detalle: p.detalle, causal: p.causal, ...sel } : p))); // al cambiar la elección, el valor vuelve a salir del tarifario
   // Al cambiar la causal, el valor del tarifario se recalcula; el escrito a mano se respeta.
@@ -395,7 +398,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           {f.resultado === "No efectiva" && !abandono ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué se habló, cuándo volver a escribir..." /></div>
         </div>
-        {lead?.orden_no ? guion("programado", "Confirmar la programación")
+        {lead?.orden_no ? <>{guion("programado", "Confirmar la programación")}{faltanCuentas}</>
           : abandono ? guion("inactividad", "Despedida por inactividad")
           : f.resultado === "No efectiva" ? guion("despedida", "Despedida")
             : f.resultado === "Sin cobertura" ? guion("sinCobertura", "Sin cobertura")
@@ -405,7 +408,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 
       {!aparte && paso === "cobro" && (
         lead && G.seCobra({ ...ficha, resultado: lead.resultado })
-          ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 && guion("cobro", "Cobro")}</Cobro>
+          ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 && <>{guion("cobro", "Cobro")}{faltanCuentas}</>}</Cobro>
           : <div className="amg-m-sincobro" style={{ fontSize: 12.5, color: "var(--text-faint)" }}>El cobro se habilita cuando la conversación queda guardada como <b>Efectiva</b> o con el servicio programado.</div>
       )}
     </ui.Modal>

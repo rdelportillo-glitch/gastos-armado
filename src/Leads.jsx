@@ -52,6 +52,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const [programarTv, setProgramarTv] = useState(null); // { lead, order } para crear la instalación de TV
   const [tvCfg, setTvCfg] = useState(TV.TV_CONFIG_DEFAULT);
   const pendienteTv = useRef(null); // instalación de TV que sigue al cerrar la orden de armado
+  const porConfirmar = useRef(null); // lead recién programado: falta abrirle el mensaje de confirmación
   const dbRef = useRef(db); dbRef.current = db; // los pasos encadenados guardan sobre lo más reciente
   const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: `${h.slice(0, 7)}-01`, hasta: h, resultado: "", canal: "", ciudad: "", cobro: "", q: "", anulados: false }; });
 
@@ -136,6 +137,9 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     return out;
   };
 
+  // Con el servicio ya programado se abre la conversación en el cierre, con el mensaje de confirmación y los datos para pagar.
+  const confirmar = () => { const lead = porConfirmar.current; porConfirmar.current = null; if (lead) setForm({ lead, paso: "cierre" }); };
+
   // Qué se programa: el armado (y, después, la instalación de TV si la pidió), o solo la instalación.
   const iniciarProgramacion = (lead) => {
     setMsg(""); setError("");
@@ -162,10 +166,11 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
       const valor = valorACobrar(r.offer), antes = Number(G.itemTv(actual.productos)?.valor) || 0;
       const productos = actual.productos.map((p) => (p.tv ? { ...p, valor, tv: { ...p.tv, servicio: numero, orden_id: r.order.id } } : p));
       const nota = { fecha: new Date().toISOString(), usuario: session.name || "", resultado: "Efectiva", nota: `Instalación de TV programada: ${numero} para el ${ui.fmtDate(datos.fecha)}` };
-      await G.actualizar(lead.id, { productos, valor_cotizado: (Number(actual.valor_cotizado) || 0) - antes + valor, resultado: "Efectiva", motivo: null, etapa: "cobro", ...(actual.orden_no ? {} : { orden_id: r.order.id, orden_no: r.order.order_no }), gestiones: [...(actual.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
+      porConfirmar.current = await G.actualizar(lead.id, { productos, valor_cotizado: (Number(actual.valor_cotizado) || 0) - antes + valor, resultado: "Efectiva", motivo: null, etapa: "cobro", ...(actual.orden_no ? {} : { orden_id: r.order.id, orden_no: r.order.order_no }), gestiones: [...(actual.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
       setMsg((m) => `${m} ${numero} programada en Instalación de TV para el ${ui.fmtDate(datos.fecha)}${r.extra}.${r.aviso}`.trim());
     } catch (e) { setError(`La instalación ${numero} quedó creada en Instalación de TV, pero no se pudo marcar el lead: ${e.message}. No la programes otra vez.`); }
     await recargar(); setOrdenes(await P.listOrders());
+    confirmar();
   };
 
   const inicialOrden = (lead) => ({
@@ -305,13 +310,13 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
 
       {programar && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular
-        inicial={inicialOrden(programar)} onClose={() => { setProgramar(null); if (pendienteTv.current) { setProgramarTv(pendienteTv.current); pendienteTv.current = null; } }}
+        inicial={inicialOrden(programar)} onClose={() => { setProgramar(null); if (pendienteTv.current) { porConfirmar.current = pendienteTv.current.lead; setProgramarTv(pendienteTv.current); pendienteTv.current = null; } else confirmar(); }}
         enviar={(o, accion) => enviarUna(o, accion, { db: dbRef.current, session, persist, addAudit, masters, uid: ui.uid })}
-        onGuardada={async (o) => { const out = await enlazarOrden(programar, o); if (G.tvPendiente(out)) pendienteTv.current = { lead: out, order: o }; }}
+        onGuardada={async (o) => { const out = await enlazarOrden(programar, o); if (G.tvPendiente(out)) pendienteTv.current = { lead: out, order: o }; else porConfirmar.current = out; }}
         reload={async () => { await recargar(); setOrdenes(await P.listOrders()); }} setMsg={setMsg} />}
 
       {programarTv && masters && <FormParticular ui={ui} cfg={tvCfg} masters={masters} db={db} order={null} offer={null} inicial={inicialTv(programarTv)}
-        onClose={() => { setProgramarTv(null); setMsg((m) => `${m} La instalación de TV quedó sin programar: usa «Programar TV».`.trim()); }} onSave={guardarTv} />}
+        onClose={() => { setProgramarTv(null); setMsg((m) => `${m} La instalación de TV quedó sin programar: usa «Programar TV».`.trim()); confirmar(); }} onSave={guardarTv} />}
     </div>
   );
 }

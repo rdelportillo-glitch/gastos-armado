@@ -9,7 +9,7 @@ const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,1
 
 export default function LeadGuiones({ guiones, catalogoSubido, session, db, persist, addAudit, onGuardado }) {
   const esAdmin = session.role === "admin";
-  const copia = () => ({ web: guiones.web || "", catalogo: guiones.catalogo || "", pasos: { ...guiones.pasos }, objeciones: guiones.objeciones.map((o) => ({ ...o })) });
+  const copia = () => ({ web: guiones.web || "", catalogo: guiones.catalogo || "", cuentas: guiones.cuentas || "", pasos: { ...guiones.pasos }, objeciones: guiones.objeciones.map((o) => ({ ...o })) });
   const [g, setG] = useState(copia);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -27,7 +27,7 @@ export default function LeadGuiones({ guiones, catalogoSubido, session, db, pers
     try {
       await guardarGuiones(g, session.id);
       persist(addAudit(db, { userId: session.id, action: "Cambio en guiones de leads comerciales", record: "guiones", oldValue: "-", newValue: `${g.objeciones.length} objeciones` }));
-      const limpio = { web: g.web.trim(), catalogo: g.catalogo.trim(), pasos: g.pasos, objeciones: g.objeciones.filter((o) => o.titulo.trim()) };
+      const limpio = { web: g.web.trim(), catalogo: g.catalogo.trim(), cuentas: (g.cuentas || "").trim(), pasos: g.pasos, objeciones: g.objeciones.filter((o) => o.titulo.trim()) };
       setG(limpio); onGuardado(limpio); setMsg("Guiones guardados.");
     } catch (e) { setError(`No se pudieron guardar: ${e.message}`); }
     setBusy(false);
@@ -38,7 +38,7 @@ export default function LeadGuiones({ guiones, catalogoSubido, session, db, pers
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
       {msg && <div className="amg-alert" style={{ marginBottom: 10, ...okBox }}><Check size={15} /> {msg}</div>}
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-        <span style={{ fontSize: 12, color: "var(--text-faint)", flex: "1 1 320px", lineHeight: 1.6 }}>Se completan solos con los datos del cliente: {"{nombre} {asesor} {ciudad} {productos} {valor} {saldo} {orden} {fecha} {web} {catalogo} {servicio} {tecnico} {estado}"}.</span>
+        <span style={{ fontSize: 12, color: "var(--text-faint)", flex: "1 1 320px", lineHeight: 1.6 }}>Se completan solos con los datos del cliente: {"{nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {saldo} {orden} {fecha} {web} {catalogo} {servicio} {tecnico} {estado}"}.</span>
         {esAdmin && <button type="button" className="amg-btn primary amg-gu-guardar" disabled={!cambiado || busy || repetido} onClick={guardar}><Save size={13} /> {busy ? "Guardando..." : "Guardar guiones"}</button>}
       </div>
       {repetido && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> Hay dos objeciones con el mismo nombre.</div>}
@@ -47,6 +47,11 @@ export default function LeadGuiones({ guiones, catalogoSubido, session, db, pers
           {!g.web.trim() && <div style={{ fontSize: 11.5, color: "var(--accent)", marginTop: 3 }}>Sin página web, ese renglón no sale en los mensajes.</div>}</div>
         <div><label className="amg-label">Enlace del catálogo ({"{catalogo}"})</label><input className="amg-input amg-gu-catalogo" disabled={!esAdmin} value={g.catalogo} placeholder={catalogoSubido || "https://..."} onChange={(e) => { setG({ ...g, catalogo: e.target.value }); setMsg(""); }} />
           <div style={{ fontSize: 11.5, color: catalogoSubido || g.catalogo.trim() ? "var(--text-faint)" : "var(--accent)", marginTop: 3 }}>{g.catalogo.trim() ? "Se usa este enlace." : catalogoSubido ? "Vacío = se usa el catálogo PDF cargado en Instalación de TV." : "No hay catálogo cargado: súbelo en Instalación de TV → Configuración o pega un enlace."}</div></div>
+      </div>
+      <div className="amg-card" style={{ padding: 14, marginBottom: 12 }}>
+        <label className="amg-label">Cuentas y llaves para el pago ({"{cuentas}"})</label>
+        <textarea className="amg-textarea amg-gu-cuentas" rows={5} disabled={!esAdmin} value={g.cuentas} placeholder={"Cuentas y llaves para el pago:\n• Banco · tipo y número de cuenta · titular\n• Llave: ..."} onChange={(e) => { setG({ ...g, cuentas: e.target.value }); setMsg(""); }} />
+        <div style={{ fontSize: 11.5, color: g.cuentas.trim() ? "var(--text-faint)" : "var(--accent)", marginTop: 3 }}>{g.cuentas.trim() ? "Sale tal como está escrito en los mensajes de confirmación y de cobro." : "Sin las cuentas, los mensajes de confirmación y de cobro salen sin datos para pagar."}</div>
       </div>
       <div className="amg-card" style={{ padding: 14, marginBottom: 12 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>Conversación, del saludo al cierre</div>
