@@ -7,7 +7,6 @@ import { agruparPorServicio } from "./ruta";
 
 export const fmtCOP = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 export const TIPOS_DOC = ["CC", "CE", "NIT", "PA", "TI", "PEP", "PPT"];
-export const PAGOS = ["Efectivo", "Transferencia"];
 export const DIAS_ENTREGA = 15; // cuántos días atrás se siguen mostrando los insumos programados sin venta registrada
 export const plano = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 const msg = (e) => String((e && e.message) || e || "Error");
@@ -132,7 +131,7 @@ export async function cargarVentas({ from, to, documento } = {}) {
 }
 
 /* ------------------------- Control del cobro (sql/108), el mismo de Instalación de TV ------------------------- */
-// Toda venta termina en una transferencia a Biver con su soporte; si el cliente pagó en efectivo, la transferencia la hace el técnico.
+// Toda venta termina en una transferencia a Biver con su soporte. Ya no se recibe efectivo; las ventas antiguas en efectivo siguen pendientes hasta que el técnico transfiera.
 
 export const COBRO = { porTransferir: "Por transferir", porVerificar: "Por verificar", verificado: "Verificado", nomina: "Por nómina", anterior: "Anterior al control" };
 export const COBROS = Object.values(COBRO);
