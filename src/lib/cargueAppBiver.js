@@ -1,10 +1,10 @@
 // Cargue a la APP de Biver: arma el archivo de servicios de un día con el formato que recibe la aplicación (template_servicios):
-// las 21 columnas de la plantilla y al final LINEA y SUBLINEA del producto, separadas por punto y coma, una fila por producto, en la codificación de Excel en Windows (la Ñ y las tildes salen bien).
+// las 21 columnas de la plantilla y al final LINEA y SUBLINEA del producto y la EMPRESA del servicio, separadas por punto y coma, una fila por producto, en la codificación de Excel en Windows (la Ñ y las tildes salen bien).
 import { numerosDeTelefono } from "./whatsapp";
 import { supabase } from "./supabaseClient";
 
 export const COLUMNAS_APP = ["FECHA SERVICIO", "SERVICIO", "NOMBRE CLIENTE", "DIRECCION", "TELEFONO CLIENTE", "COMENTARIO DIRECCION", "DEPARTAMENTO", "CIUDAD", "BARRIO", "NOMBRE PRODUCTO", "CODIGO PRODUCTO",
-  "TIEMPO ARMADO (MINS)", "WHATSAPP CLIENTE", "TECNICO SUGERIDO", "IMAGEN PRODUCTO", "APELLIDO CLIENTE", "DESCRIPCION PRODUCTO", "CEDULA CLIENTE", "LONGITUD", "LATITUD", "PAIS", "LINEA", "SUBLINEA"];
+  "TIEMPO ARMADO (MINS)", "WHATSAPP CLIENTE", "TECNICO SUGERIDO", "IMAGEN PRODUCTO", "APELLIDO CLIENTE", "DESCRIPCION PRODUCTO", "CEDULA CLIENTE", "LONGITUD", "LATITUD", "PAIS", "LINEA", "SUBLINEA", "EMPRESA"];
 export const WHATSAPP_APP = "3013095978"; // va igual en todas las filas
 
 // 2026-12-01 → 1/12/2026
@@ -45,6 +45,7 @@ export function serviciosParaApp({ services, technicians, fecha, pasa = () => tr
       cedula: documentoDe(s) || documentos.get(String(s.servicioExterno)) || "",
       telefono: telefonos(a.telefono), senas: a.senas || "", producto: s.productoExternoNombre || a.producto || "", codigo: s.productoExternoCodigo || a.codigo || "", minutos: minutosDe(s),
       linea: a.linea || "", sublinea: a.sublinea || "",
+      empresa: a.empresa || "JAMAR", // la misma que muestra la columna Empresa de Carga
     });
   });
   // Por técnico (orden de rutas y nombre) y, dentro de cada uno, en el orden de su ruta.
@@ -71,7 +72,7 @@ export const conLinea = (items, maestro) => items.map((x) => ({ ...x, ...(maestr
 // Una fila por producto (un registro que agrupa varias unidades sale una vez por unidad).
 export function filasApp(items, fecha) {
   return items.flatMap((x) => {
-    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", x.cedula, "", "", "", x.linea, x.sublinea].map(limpio);
+    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", x.cedula, "", "", "", x.linea, x.sublinea, x.empresa].map(limpio);
     return Array.from({ length: unidadesDe(x.s) }, () => fila);
   });
 }
