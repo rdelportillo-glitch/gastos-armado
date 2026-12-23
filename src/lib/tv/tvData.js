@@ -10,7 +10,7 @@ import { DATOS_PAGO, TEXTO_CUENTA, conCuentaVigente } from "./cuentaComercial.js
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
 
 export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
-const errorOferta = (e) => new Error(/televisores/i.test(e.message) ? FALTA_SQL_TVS : /en_casa/i.test(e.message) ? "Para registrar la gestión del técnico en casa falta correr el SQL 120 en Supabase." : e.message);
+const errorOferta = (e) => new Error(/televisores/i.test(e.message) ? FALTA_SQL_TVS : /en_casa/i.test(e.message) ? "Para registrar la gestión del técnico en casa falta correr el SQL 120 en Supabase." : /envio_(quien|monto)/i.test(e.message) ? "Para registrar quién envió y cuánto falta correr el SQL 121 en Supabase." : e.message);
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 
@@ -509,6 +509,11 @@ export async function registrarEjecucion({ offer, datos, session, soloTecnico = 
     efectivo_entregado_at: realizada && datos.cobroMetodo === "Efectivo" && datos.efectivoEntregado ? ((offer.efectivo_entregado && offer.efectivo_entregado_at) || now) : null,
     reclamo: datos.reclamo ? datos.reclamo : null, ejecucion_nota: datos.nota ? datos.nota : null,
   };
+  // Quién transfirió y qué envió (sql/121): lo registra la oficina. Solo se manda si hay algo que guardar o que borrar.
+  if (!soloTecnico) [["envio_quien", datos.envioQuien], ["envio_monto", datos.envioMonto]].forEach(([campo, valor]) => {
+    const nuevo = realizada ? valor || null : null;
+    if (nuevo || offer[campo]) patch[campo] = nuevo;
+  });
   // Descuento al cliente (sql/86): lo marca el operador o el administrador.
   if (!soloTecnico && datos.descuentoCliente !== undefined) patch.descuento_cliente = !!datos.descuentoCliente;
   // "Sin técnico" (solo administrador y operador): queda marcado para no atribuir la instalación al técnico del servicio (sql/82).

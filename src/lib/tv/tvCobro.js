@@ -60,5 +60,13 @@ export function valorBiver(o) {
   const { biver } = repartoDe(o);
   return biver ? biver - (o.descuento_cliente ? descuentoABiver(o) : 0) : null;
 }
+// Cuando a Biver le llegó la tarifa completa (sql/121), la parte del técnico: lo cobrado menos la ganancia de Biver. null si no aplica o no se puede calcular.
+export function parteTecnico(o) {
+  if (!o || o.ejecucion !== "Realizada" || o.envio_monto !== "Completa") return null;
+  const biver = Number(o.valor_facturado) > 0 ? Number(o.valor_facturado) : valorBiver(o);
+  const cobrado = Number(o.valor_cobrado);
+  return biver && cobrado > 0 ? Math.max(0, cobrado - biver) : null;
+}
+
 // Lo acordado por encima (+) o por debajo (−) de la tarifa que entró en ese cálculo (para explicarlo en pantalla).
 export const sobreTarifa = (o) => (o ? repartoDe(o).sobre : 0);
