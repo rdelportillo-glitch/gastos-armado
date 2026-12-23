@@ -22,7 +22,7 @@ import TvLista from "./TvLista";
 import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 import TarifaDelMes, { faltaRevisarTarifa } from "./TvTarifaMes";
 import { cambiosEntre, fechaColombia } from "./lib/tv/tvSugerencia";
-import { valorACobrar, valorBiver, sobreTarifa, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
+import { valorACobrar, valorBiver, parteTecnico, sobreTarifa, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 
@@ -669,6 +669,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
   const [errorAud, setErrorAud] = useState("");
   const [audDe, setAudDe] = useState(null);
   const [filtroAud, setFiltroAud] = useState("");
+  const [filtroEnvio, setFiltroEnvio] = useState(""); // qué se transfirió a Biver
   const auditablesIds = offers.filter(T.sePuedeAuditar).map((o) => o.id);
   const claveAud = auditablesIds.join("|");
   const leerAuditorias = () => T.cargarAuditoriasTv(auditablesIds).then((m) => { setAuditorias(m); setErrorAud(""); }).catch((e) => setErrorAud(e.message));
@@ -706,7 +707,8 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
   const progs = offers.filter((o) => o.estado === "Aceptó" || o.estado === "Indeciso");
   const enRango = progs.filter((o) => (!desde || (o.fecha_prog || "") >= desde) && (!hasta || (o.fecha_prog || "") <= hasta)
     && (!tec || tecDe(o) === tec) && zona.pasa(o.departamento, depto, coord) && (!q.trim() || `${o.servicio} ${o.cliente} ${o.direccion}`.toLowerCase().includes(q.toLowerCase())));
-  const vis = enRango.filter((o) => (!estadoE || ejecDe(o) === estadoE) && pasaAud(o))
+  const pasaEnvio = (o) => !filtroEnvio || (o.ejecucion === "Realizada" && (filtroEnvio === "sin" ? !o.envio_monto : o.envio_monto === filtroEnvio));
+  const vis = enRango.filter((o) => (!estadoE || ejecDe(o) === estadoE) && pasaAud(o) && pasaEnvio(o))
     .sort((a, b) => String(b.fecha_prog || "").localeCompare(String(a.fecha_prog || "")) || String(a.servicio).localeCompare(String(b.servicio)));
   const n = (f) => enRango.filter(f).length;
   const realizadas = enRango.filter((o) => o.ejecucion === "Realizada");
@@ -740,6 +742,20 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
   // Control del cobro de una instalación: comprobante verificado / soporte de pago. Lo usan la tabla y las tarjetas del técnico.
   const controlCobro = (o) => (
     <>
+                {o.ejecucion === "Realizada" && canEdit && (
+                  <div className="amg-tv-envio" style={{ marginBottom: 4, display: "flex", flexDirection: "column", gap: 3, minWidth: 175 }}>
+                    <select className="amg-select amg-tv-envio-quien" style={{ fontSize: 11.5, padding: "2px 6px" }} value={o.envio_quien || ""} onChange={(e) => toggle(o, { envio_quien: e.target.value || null })} title="Quién hizo la transferencia">
+                      <option value="">¿Quién envió?</option><option value="Cliente">Envió el cliente</option><option value="Técnico">Envió el técnico</option>
+                    </select>
+                    <select className="amg-select amg-tv-envio-monto" style={{ fontSize: 11.5, padding: "2px 6px" }} value={o.envio_monto || ""} onChange={(e) => toggle(o, { envio_monto: e.target.value || null })} title="Qué se transfirió a Biver">
+                      <option value="">¿Cuánto envió?</option><option value="Completa">Tarifa completa</option><option value="Ganancia">Solo ganancia Biver</option>
+                    </select>
+                    {parteTecnico(o) !== null && <div className="amg-tv-parte-tecnico" style={{ color: "var(--accent)", fontWeight: 600 }}>Parte del técnico: {T.fmtCOP(parteTecnico(o))}</div>}
+                  </div>
+                )}
+                {o.ejecucion === "Realizada" && !canEdit && (o.envio_quien || o.envio_monto) && (
+                  <div style={{ marginBottom: 3, color: "var(--text-dim)" }}>{o.envio_quien ? `Envió el ${o.envio_quien.toLowerCase()}` : "Envío"}{o.envio_monto ? ` · ${o.envio_monto === "Completa" ? "tarifa completa" : "solo ganancia Biver"}` : ""}</div>
+                )}
                 {o.ejecucion === "Realizada" && (
                   <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" disabled={!canEdit} checked={!!o.comprobante_ok} onChange={(e) => toggle(o, { comprobante_ok: e.target.checked })} /> Comprobante verificado</label>
                 )}
@@ -785,6 +801,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
         <ui.StatCard label="No realizadas" value={n((o) => o.ejecucion === "No realizada")} sub={`${n((o) => o.ejecucion === "Reprogramada")} reprogramadas`} />
         <ui.StatCard label="Cobrado" value={T.fmtCOP(realizadas.reduce((s, o) => s + (Number(o.valor_cobrado) || 0), 0))} />
         <ui.StatCard label="Enviado a Biver" value={T.fmtCOP(realizadas.reduce((s, o) => s + (Number(o.valor_facturado) || 0), 0))} sub={`${realizadas.filter((o) => !(Number(o.valor_facturado) > 0)).length} realizadas sin valor enviado`} />
+        {!esTecnico && <ui.StatCard label="Parte del técnico (llegó completa)" value={T.fmtCOP(realizadas.reduce((s, o) => s + (parteTecnico(o) || 0), 0))} sub={`${realizadas.filter((o) => o.envio_monto === "Completa").length} con tarifa completa · ${realizadas.filter((o) => !o.envio_monto).length} sin definir`} />}
         <ui.StatCard label="Realizadas sin soporte" value={realizadas.filter((o) => !o.soporte_pago_path).length} />
         <ui.StatCard label="Comprobantes pendientes" value={realizadas.filter((o) => !o.comprobante_ok).length} />
         {!esTecnico && <ui.StatCard label="No realizadas por auditar" value={n((o) => o.ejecucion === "No realizada" && !auditorias.get(o.id))} sub={`${n((o) => (audDeOferta(o) || {}).resultado === "Lo realizó por aparte")} lo hicieron por aparte`} />}
@@ -802,6 +819,9 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
           <option value="">Todos los técnicos</option>{tecnicosCampo.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>}
         {!esTecnico && <FiltrosZona zona={zona} depto={depto} setDepto={setDepto} coord={coord} setCoord={setCoord} deptos={deptosEj} />}
+        {!esTecnico && <select className="amg-select amg-tv-filtro-envio" style={{ width: 210 }} value={filtroEnvio} onChange={(e) => setFiltroEnvio(e.target.value)} title="Qué se transfirió a Biver en las realizadas">
+          <option value="">Envío: todo</option><option value="Completa">Envió tarifa completa</option><option value="Ganancia">Envió solo ganancia Biver</option><option value="sin">Envío sin definir</option>
+        </select>}
         {!esTecnico && <select className="amg-select" style={{ width: 200 }} value={filtroAud} onChange={(e) => setFiltroAud(e.target.value)} title="Auditoría de las instalaciones">
           <option value="">Auditoría: todo</option><option value="pendiente">No realizadas por auditar</option><option value="pendienteRealizada">Realizadas por auditar</option><option value="auditada">Auditadas</option><option value="aparte">Lo realizó por aparte</option><option value="novedad">Realizadas con novedad</option><option value="descuento">Con descuento</option>
         </select>}
@@ -1315,7 +1335,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     valorCobrado: offer.ejecucion === "Realizada" && offer.valor_cobrado !== null && offer.valor_cobrado !== undefined ? offer.valor_cobrado : valorACobrar(offer) || "",
     valorFacturado: offer.ejecucion === "Realizada" ? offer.valor_facturado ?? "" : valorBiver(offer) ?? "",
     comprobanteOk: !!offer.comprobante_ok, comprobanteRef: offer.comprobante_ref || "", nomina: offer.ejecucion === "Realizada" && esNomina(offer.ejecucion_nota),
-    reclamo: offer.reclamo || "", nota: detalleIni,
+    reclamo: offer.reclamo || "", nota: detalleIni, envioQuien: offer.envio_quien || "", envioMonto: offer.envio_monto || "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1351,7 +1371,7 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
     }
     try {
       await T.registrarEjecucion({ offer, session, soloTecnico: esTecnico, datos: {
-        ejecucion: f.ejecucion, tecnicoId: f.tecnicoId === SIN_TECNICO_TV ? null : f.tecnicoId, sinTecnico: f.tecnicoId === SIN_TECNICO_TV, valorCobrado: f.valorCobrado, valorFacturado: f.valorFacturado, cobroMetodo: "Transferencia", comprobanteOk: f.comprobanteOk, comprobanteRef: f.comprobanteRef.trim(),
+        ejecucion: f.ejecucion, tecnicoId: f.tecnicoId === SIN_TECNICO_TV ? null : f.tecnicoId, sinTecnico: f.tecnicoId === SIN_TECNICO_TV, valorCobrado: f.valorCobrado, valorFacturado: f.valorFacturado, envioQuien: f.nomina ? "" : f.envioQuien, envioMonto: f.nomina ? "" : f.envioMonto, cobroMetodo: "Transferencia", comprobanteOk: f.comprobanteOk, comprobanteRef: f.comprobanteRef.trim(),
         descuentoCliente: f.descuento, reclamo: f.reclamo.trim(), nota: realizada ? nota : (f.motivo + (f.nota.trim() ? " — " + f.nota.trim() : "")),
         convertidoEnCasa: indeciso ? (realizada ? true : f.ejecucion === "No realizada" && f.motivo ? false : null) : null,
       } });
@@ -1396,6 +1416,15 @@ function EjecucionModal({ offer, tecDefault, tecnicos, cfg, esTecnico, ui, sessi
               <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{esTecnico ? (f.valorFacturado === "" ? "Este valor no tiene tarifa fija: lo completa el operador." : "Valor fijo según lo cobrado al cliente.") : valorBiver(conDescuento) === null ? "Valor acordado sin tarifa fija: escríbelo." : sobreTarifa(conDescuento) ? `Calculado: ${T.fmtCOP(valorBiver(conDescuento))}. Se cobra ${T.fmtCOP(Math.abs(sobreTarifa(conDescuento)))} ${sobreTarifa(conDescuento) > 0 ? "sobre" : "menos que"} la tarifa: Biver y el técnico se lo reparten por mitades.` : `Tarifa fija: ${T.fmtCOP(valorBiver(conDescuento))}.`}</div></div>
             <div><label className="amg-label">Referencia de la transferencia (opcional)</label><input className="amg-input amg-referencia" placeholder="Número que aparece en el comprobante" value={f.comprobanteRef} onChange={(e) => set({ comprobanteRef: e.target.value })} /></div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)", alignSelf: "end" }}>El pago es siempre por transferencia: no se recibe efectivo. Si un solo comprobante paga varios servicios, escribe la misma referencia y adjunta el mismo archivo en cada uno.</div>
+            {!esTecnico && !f.nomina && (
+              <>
+                <div><label className="amg-label">¿Quién envió?</label>
+                  <select className="amg-select amg-envio-quien" value={f.envioQuien} onChange={(e) => set({ envioQuien: e.target.value })}><option value="">Sin definir</option><option value="Cliente">El cliente</option><option value="Técnico">El técnico</option></select></div>
+                <div><label className="amg-label">¿Cuánto envió?</label>
+                  <select className="amg-select amg-envio-monto" value={f.envioMonto} onChange={(e) => set({ envioMonto: e.target.value })}><option value="">Sin definir</option><option value="Completa">Tarifa completa</option><option value="Ganancia">Solo ganancia Biver</option></select>
+                  {f.envioMonto === "Completa" && Number(f.valorCobrado) > 0 && Number(f.valorFacturado) > 0 ? <div style={{ fontSize: 11, color: "var(--accent)", marginTop: 2 }}>Parte del técnico: {T.fmtCOP(Math.max(0, Number(f.valorCobrado) - Number(f.valorFacturado)))}. «Valor enviado a Biver» sigue siendo la ganancia de Biver.</div> : null}</div>
+              </>
+            )}
             {!esTecnico && (
               <>
                 <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={f.comprobanteOk} onChange={(e) => set({ comprobanteOk: e.target.checked })} /> Comprobante verificado</label>
