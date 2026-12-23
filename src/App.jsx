@@ -126,6 +126,7 @@ import { supabase } from "./lib/supabaseClient";
 import * as api from "./lib/api";
 import { subirFotoInsumo, urlsFotos, FOTO_ACCEPT } from "./lib/catalogoFotos";
 import { contarTrabajosVinipel } from "./lib/vinipel";
+import { esDistribucion, distribucionesDe, repartoPorGasto, textoReparto } from "./lib/distribucion";
 import * as maestrosApi from "./lib/maestrosApi";
 import { readWorkbook as readMaestroWorkbook, parseZonasBarrios, parseProductos, compararProductos } from "./lib/maestrosParsers";
 import { DEPARTAMENTOS_CO, CITIES_BY_DEPARTMENT } from "./lib/colombiaData";
@@ -1976,6 +1977,9 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
     });
     return out;
   }, [db.stockMovements, db.products, L]);
+  // Compras de insumos repartidas por departamento, y la compra que se está distribuyendo.
+  const reparto = useMemo(() => repartoPorGasto(db), [db.stockMovements, db.expenses]);
+  const [distribuir, setDistribuir] = useState(null);
 
   // Con las fechas por «Enviado al banco», los gastos que aún no se envían no salen: se avisa cuántos hay en ese rango (por su fecha de gasto) para que no parezca que faltan.
   const sinEnviarOcultos = useMemo(() => {
@@ -2025,6 +2029,13 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
       next = { ...next, stockMovements: next.stockMovements.map((sm) => sm.id === linkedMov.id
         ? { ...sm, status: "Anulado", annulReason: `Anulado automáticamente: gasto vinculado anulado (${annulReason})`, annulUserId: session.id, annulDate: todayISO() } : sm) };
       next = addAudit(next, { userId: session.id, action: "Anulación automática de compra de inventario vinculada", record: linkedMov.id, oldValue: "Activo", newValue: `Anulado por anulación de gasto ${annulTarget.id}` });
+      // Los envíos a departamentos de esa compra se anulan con ella, para que el stock no quede descuadrado.
+      const envios = distribucionesDe(db, linkedMov.id);
+      if (envios.length) {
+        const ids = new Set(envios.map((x) => x.id));
+        next = { ...next, stockMovements: next.stockMovements.map((sm) => (ids.has(sm.id) ? { ...sm, status: "Anulado", annulReason: `Anulado automáticamente: gasto de la compra anulado (${annulReason})`, annulUserId: session.id, annulDate: todayISO() } : sm)) };
+        envios.forEach((x) => { next = addAudit(next, { userId: session.id, action: "Anulación automática de envío a departamento", record: x.id, oldValue: "Activo", newValue: `Anulado por anulación de gasto ${annulTarget.id}` }); });
+      }
     }
     persist(next);
     setAnnulTarget(null); setAnnulReason("");
@@ -2042,6 +2053,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
     const compras = compraVinculadaAnulada(e);
     if (compras.length) {
       const ids = new Set(compras.map((c) => c.id));
+      // Vuelven también los envíos a departamentos que se anularon solos junto con la compra.
+      (db.stockMovements || []).forEach((sm) => { if (ids.has(sm.relatedMovementId) && esDistribucion(sm) && sm.status === "Anulado" && /^Anulad[oa] automáticamente/.test(sm.annulReason || "")) ids.add(sm.id); });
       next = { ...next, stockMovements: next.stockMovements.map((sm) => (ids.has(sm.id) ? { ...sm, status: "Activo", annulReason: "", annulUserId: "", annulDate: "" } : sm)) };
       compras.forEach((c) => { next = addAudit(next, { userId: session.id, action: "Reactivación automática de compra de inventario vinculada", record: c.id, oldValue: "Anulado", newValue: `Activo por reactivación del gasto ${e.id}` }); });
     }
@@ -2056,7 +2069,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
     const deptoDe = (e) => (e.technicianId ? (L.techById[e.technicianId]?.department || "Sin departamento") : "Todos");
     downloadCSV("historial_gastos.csv",
       ["Fecha", "Registrado (fecha y hora)", "Enviado al banco (fecha y hora)", "Pagado a", "Tipo", "Departamento", "Categoría", "Subcategoría", "Concepto", "Cantidad", "Valor unitario", "Valor total", "Responsable", "Estado", "Observación"],
-      rows.map((e) => [fmtDate(e.date), fmtDateTime(e.createdAt), fmtDateTime(e.bankSentAt), e.technicianId ? L.techById[e.technicianId]?.name : e.supplierId ? (L.supById[e.supplierId]?.name || "Proveedor") : e.bankMovementId ? "Banco" : "Compra de stock", e.technicianId ? "Personal" : e.supplierId ? "Proveedor" : e.bankMovementId ? "Banco" : "Compra de stock", deptoDe(e), L.catById[e.categoryId]?.name, L.subById[e.subcategoryId]?.name, conceptOf(e, L), num(e.quantity), num(e.unitValue), num(e.totalValue), L.userById[e.responsibleUserId]?.name, e.status, e.observation])
+      // Una compra distribuida sale en una fila por departamento (más lo que quede sin distribuir): la suma sigue siendo el valor del gasto.
+      rows.flatMap((e) => (reparto[e.id] || [null]).map((p) => [fmtDate(e.date), fmtDateTime(e.createdAt), fmtDateTime(e.bankSentAt), e.technicianId ? L.techById[e.technicianId]?.name : e.supplierId ? (L.supById[e.supplierId]?.name || "Proveedor") : e.bankMovementId ? "Banco" : "Compra de stock", e.technicianId ? "Personal" : e.supplierId ? "Proveedor" : e.bankMovementId ? "Banco" : "Compra de stock", (p && p.depto) || deptoDe(e), L.catById[e.categoryId]?.name, L.subById[e.subcategoryId]?.name, conceptOf(e, L) + (p ? (p.depto ? " · enviado a " + p.depto : " · sin distribuir") : ""), num(p ? p.cantidad : e.quantity), num(e.unitValue), num(p ? p.valor : e.totalValue), L.userById[e.responsibleUserId]?.name, e.status, e.observation]))
     );
   };
 
@@ -2161,7 +2175,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
                     </div>}</td>
                 <td>{L.catById[e.categoryId]?.name}</td>
                 <td>{L.subById[e.subcategoryId]?.name}</td>
-                <td>{conceptOf(e, L)}</td>
+                <td>{conceptOf(e, L)}
+                  {reparto[e.id] && <div className="amg-reparto" style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>{textoReparto(reparto[e.id])}</div>}</td>
                 <td className="amg-mono">{e.quantity}</td>
                 <td className="amg-mono">{fmtCOP(e.unitValue)}</td>
                 <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(e.totalValue)}</td>
@@ -2172,6 +2187,7 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
                     ? <button className="amg-btn ghost" style={{ padding: 4, opacity: 0.35 }} title="Gasto de una compra de inventario: se corrige en Inventario" disabled><Pencil size={14} /></button>
                     : <button className="amg-btn ghost" style={{ padding: 4 }} title="Editar este gasto (solo administrador)" onClick={() => { setEditMsg(""); setEditTarget(e); }}><Pencil size={14} /></button>)}
                   {canAnnul(e) && e.status === "Activo" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Anular" onClick={() => setAnnulTarget(e)}><Ban size={14} color="var(--red)" /></button>}
+                  {session.role === "admin" && e.status === "Activo" && linkedMovementOf(e)?.type === "Compra" && <button className="amg-btn amg-distribuir" style={{ padding: "2px 8px", fontSize: 11, marginLeft: 4 }} title="Distribuir esta compra por departamentos" onClick={() => setDistribuir(linkedMovementOf(e).id)}>Distribuir</button>}
                   {session.role === "admin" && e.status === "Anulado" && <button className="amg-btn ghost" style={{ padding: 4 }} title="Reactivar este gasto (solo administrador)" onClick={() => setReactTarget(e)}><RotateCcw size={14} color="var(--green)" /></button>}</td>
               </tr>
             ))}
@@ -2180,6 +2196,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
         </table>
       </div>
       <div style={{ marginTop: 10, fontSize: 12.5, color: "var(--text-dim)" }}>{rows.length} movimientos · Total activo: <b className="amg-mono" style={{ color: "var(--accent)" }}>{fmtCOP(totalRows)}</b></div>
+
+      {distribuir && <DistribuirCompraModal db={db} compraId={distribuir} persist={persist} addAudit={addAudit} session={session} onClose={() => setDistribuir(null)} />}
 
       {annulTarget && (
         <ConfirmModal title="Anular movimiento" confirmLabel="Anular" danger onConfirm={confirmAnnul} onClose={() => { setAnnulTarget(null); setAnnulReason(""); }}
@@ -5595,7 +5613,7 @@ function StockActual({ db }) {
     return deptos.map((depto) => {
       const valores = {};
       items.forEach((i) => { valores[labelOf(i)] = 0; });
-      (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.status !== "Anulado" && techDeptoById[m.technicianId] === depto).forEach((m) => {
+      (db.stockMovements || []).filter((m) => m.type === "Entrega" && m.status !== "Anulado" && (m.technicianId ? techDeptoById[m.technicianId] : m.department) === depto).forEach((m) => {
         const label = labelByKey[keyOf(m)];
         if (label) valores[label] = (valores[label] || 0) + m.quantity;
       });
@@ -5872,6 +5890,7 @@ function EntregasActivos({ db, persist, addAudit, session, canWrite }) {
 function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
   const L = useLookups(db);
   const isAdmin = session.role === "admin";
+  const [distribuir, setDistribuir] = useState(null); // compra que se está repartiendo por departamentos
   // En la compra de insumos no se ofrecen las herramientas o activos (subcategorías de tipo "activo"): esas se registran en Activos y herramientas → Registrar compra de herramienta
   // (cada una con su código HER y su gasto). Las compras que ya se hicieron de esas subcategorías se conservan en el historial y en el stock.
   const subTipo = Object.fromEntries((db.subcategories || []).map((s) => [s.id, s.tipo]));
@@ -6014,7 +6033,9 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
       newValue: `${editTarget.consecutive || ""} ${data.quantity} × ${newLabel} — ${fmtCOP(newTotal)}`.trim(),
     });
     // Técnico que recibe: crear, cambiar o quitar la entrega ligada a esta compra.
-    const entActual = (db.stockMovements || []).find((x) => x.relatedMovementId === editTarget.id && x.status === "Activo");
+    // Si cambió el insumo de la compra, sus envíos a departamentos cambian con ella.
+    next = { ...next, stockMovements: next.stockMovements.map((x) => (x.relatedMovementId === editTarget.id && esDistribucion(x) && x.status === "Activo" ? { ...x, subcategoryId: data.subcategoryId, productId: data.productId || null } : x)) };
+    const entActual = (db.stockMovements || []).find((x) => x.relatedMovementId === editTarget.id && x.status === "Activo" && x.technicianId);
     const techObj = techNuevo ? db.technicians.find((tt) => tt.id === techNuevo) : null;
     const nombreTec = (id) => (db.technicians.find((tt) => tt.id === id) || {}).name || "-";
     if (entActual && techNuevo) {
@@ -6037,10 +6058,11 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
   };
 
   const historial = (db.stockMovements || []).filter((m) => m.type === "Compra").sort((a, b) => b.date.localeCompare(a.date) || (b.consecutive || "").localeCompare(a.consecutive || ""));
-  const entregadoDe = (m) => (db.stockMovements || []).filter((x) => x.relatedMovementId === m.id && x.status === "Activo"); // entregas registradas junto con la compra
+  const entregadoDe = (m) => (db.stockMovements || []).filter((x) => x.relatedMovementId === m.id && x.status === "Activo"); // entregas y envíos ligados a la compra
+  const quienRecibe = (x) => (x.technicianId ? L.techById[x.technicianId]?.name || "-" : x.department || "-");
   const exportCSV = () => downloadCSV("compras_stock.csv",
     ["Consecutivo", "Fecha", "Insumo", "Proveedor", "Cantidad", "Costo unitario", "Total", "En gastos", "Entregado a", "Responsable", "Estado"],
-    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), m.supplier, m.quantity, m.unitCost, m.quantity * m.unitCost, m.relatedExpenseId ? "Sí" : "No", entregadoDe(m).map((x) => `${L.techById[x.technicianId]?.name || "-"} (${x.quantity})`).join(", "), L.userById[m.responsibleUserId]?.name, m.status])
+    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), m.supplier, m.quantity, m.unitCost, m.quantity * m.unitCost, m.relatedExpenseId ? "Sí" : "No", entregadoDe(m).map((x) => `${quienRecibe(x)} (${x.quantity})`).join(", "), L.userById[m.responsibleUserId]?.name, m.status])
   );
 
   const modalCrear = crearInsumo && <ProductoModal data={{}} categories={db.categories} subcategories={db.subcategories} fila={null} ventaListo={ventaListo} forzarInventario onSave={guardarNuevoInsumo} onClose={() => setCrearInsumo(false)} />;
@@ -6119,7 +6141,7 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
                 <td className="amg-mono">{m.consecutive || "-"}</td><td className="amg-mono">{fmtDate(m.date)}</td><td>{movementItemLabel(db, m)}</td><td>{m.supplier || "-"}</td>
                 <td className="amg-mono">{m.quantity}</td><td className="amg-mono">{fmtCOP(m.unitCost)}</td>
                 <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(m.quantity * m.unitCost)}{!m.relatedExpenseId && <div><Badge text="Sin gasto" color="gray" /></div>}</td>
-                <td style={{ fontSize: 12 }}>{entregadoDe(m).map((x) => <div key={x.id}>{L.techById[x.technicianId]?.name || "-"} <span className="amg-mono">({x.quantity})</span> <span style={{ color: "var(--text-faint)" }}>{x.consecutive}</span></div>)}</td>
+                <td style={{ fontSize: 12 }}>{entregadoDe(m).map((x) => <div key={x.id}>{quienRecibe(x)} <span className="amg-mono">({x.quantity})</span> <span style={{ color: "var(--text-faint)" }}>{x.consecutive}</span></div>)}</td>
                 <td>{L.userById[m.responsibleUserId]?.name}</td>
                 <td><Badge text={m.status} color={statusColor(m.status)} />{m.status === "Anulado" && <div style={{ fontSize: 10, color: "var(--text-faint)" }}>{m.annulReason}</div>}</td>
                 {isAdmin && (
@@ -6127,6 +6149,7 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
                     {m.status === "Activo" && <>
                       <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setEditTarget(m)}><Pencil size={13} /></button>
                       <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setAnnulTarget(m)}><Ban size={13} color="var(--red)" /></button>
+                      <button className="amg-btn amg-distribuir" style={{ padding: "2px 8px", fontSize: 11 }} title="Distribuir esta compra por departamentos" onClick={() => setDistribuir(m.id)}>Distribuir</button>
                     </>}
                   </td>
                 )}
@@ -6145,6 +6168,8 @@ function MovimientosCompras({ db, persist, addAudit, session, canWrite }) {
         </ConfirmModal>
       )}
 
+      {distribuir && <DistribuirCompraModal db={db} compraId={distribuir} persist={persist} addAudit={addAudit} session={session} onClose={() => setDistribuir(null)} />}
+
       {editTarget && (
         <EditarCompraModal db={db} target={editTarget} onSave={confirmEdit} onClose={() => setEditTarget(null)} />
       )}
@@ -6161,7 +6186,8 @@ function EditarCompraModal({ db, target, onSave, onClose }) {
   const items = inventoryItems(db, true);
   const itemOptions = items.map((i) => ({ value: i.key, label: i.label, sublabel: i.sublabel }));
   // Entrega registrada junto con la compra (técnico que recibe): si existe, se muestra su técnico y cantidad.
-  const entLigada = (db.stockMovements || []).find((x) => x.relatedMovementId === target.id && x.status === "Activo");
+  const entLigada = (db.stockMovements || []).find((x) => x.relatedMovementId === target.id && x.status === "Activo" && x.technicianId);
+  const enviado = distribucionesDe(db, target.id).reduce((s, x) => s + x.quantity, 0); // ya repartido por departamentos
   const gastoLigado = target.relatedExpenseId ? db.expenses.find((x) => x.id === target.relatedExpenseId) : null;
   // Proveedor de la compra: el del gasto ligado o, en compras anteriores donde solo se escribió el nombre, el proveedor registrado con ese mismo nombre.
   const nombreProv = (s) => String(s || "").trim().toLowerCase();
@@ -6175,7 +6201,8 @@ function EditarCompraModal({ db, target, onSave, onClose }) {
   const techOptions = [{ value: "", label: "Sin técnico (solo compra)" }, ...db.technicians.filter((t) => t.status === "Activo" || t.id === form.technicianId).map((t) => ({ value: t.id, label: t.name, sublabel: t.code }))];
   const cantEntrega = form.technicianId ? (form.entregaQty === "" ? parseFloat(form.quantity) || 0 : parseFloat(form.entregaQty) || 0) : 0;
   const entregaValida = !form.technicianId || (cantEntrega > 0 && cantEntrega <= (parseFloat(form.quantity) || 0));
-  const canSave = item && parseFloat(form.quantity) > 0 && form.unitCost !== "" && parseFloat(form.unitCost) >= 0 && entregaValida;
+  const cubreEnvios = !enviado || (parseFloat(form.quantity) || 0) >= enviado + cantEntrega;
+  const canSave = item && parseFloat(form.quantity) > 0 && form.unitCost !== "" && parseFloat(form.unitCost) >= 0 && entregaValida && cubreEnvios;
   const totalCosto = (parseFloat(form.quantity) || 0) * (parseFloat(form.unitCost) || 0);
   const prov = form.supplierId ? (db.suppliers || []).find((s) => s.id === form.supplierId) : null;
   const conservaTexto = form.supplierId === provInicial; // no se tocó el proveedor: se conserva lo anotado (también el nombre escrito a mano de un proveedor no registrado)
@@ -6218,9 +6245,119 @@ function EditarCompraModal({ db, target, onSave, onClose }) {
           </div>
         )}
       </div>
+      {!cubreEnvios && <div className="amg-alert danger" style={{ marginBottom: 12 }}><AlertTriangle size={14} /> De esta compra ya se enviaron {enviado} a departamentos: la cantidad no puede ser menor que {enviado + cantEntrega}. Anula primero algún envío (botón Distribuir).</div>}
       {!target.relatedExpenseId && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>Esta compra <b>no tiene gasto</b>: al editarla no se crea ninguno.{form.technicianId ? " Al técnico solo se le registra la entrega." : ""}</div>}
       {target.relatedExpenseId && !prov && (form.technicianId || (gastoLigado && gastoLigado.technicianId)) && <div style={{ fontSize: 11.5, color: "var(--text-dim)", marginTop: -6, marginBottom: 14 }}>Con técnico,el gasto de la compra queda a su nombre (reembolso, aparece en la Plantilla de pago) y se registra la entrega. {gastoLigado && gastoLigado.bankSentAt ? <b style={{ color: "var(--red)" }}>Este gasto ya se marcó como enviado al banco: cambiar el técnico o el valor no corrige un pago ya hecho.</b> : ""}</div>}
       <div><label className="amg-label">Observación</label><textarea className="amg-textarea" rows={2} value={form.observation} onChange={(e) => setForm({ ...form, observation: e.target.value })} /></div>
+    </Modal>
+  );
+}
+
+// Reparte una compra de insumos entre departamentos. Cada envío sale del inventario y queda ligado a la compra; se puede hacer por tandas.
+function DistribuirCompraModal({ db, compraId, persist, addAudit, session, onClose }) {
+  const L = useLookups(db);
+  const compra = (db.stockMovements || []).find((x) => x.id === compraId);
+  const [cant, setCant] = useState({});
+  const [date, setDate] = useState(todayISO());
+  const [observation, setObservation] = useState("");
+  const [hecho, setHecho] = useState("");
+  const [quitar, setQuitar] = useState(null); // envío que se va a anular
+  const [motivo, setMotivo] = useState("");
+  if (!compra) return null;
+
+  const label = movementItemLabel(db, compra);
+  const envios = distribucionesDe(db, compra.id).sort((a, b) => a.date.localeCompare(b.date) || (a.consecutive || "").localeCompare(b.consecutive || ""));
+  const enviado = envios.reduce((s, x) => s + x.quantity, 0);
+  const aTecnicos = (db.stockMovements || []).filter((x) => x.relatedMovementId === compra.id && x.status === "Activo" && x.technicianId).reduce((s, x) => s + x.quantity, 0);
+  const pendiente = compra.quantity - enviado - aTecnicos;
+  const enBodega = stockOfItem(db, movementItemKeyFn(db)(compra));
+  const maximo = Math.max(0, Math.min(pendiente, enBodega));
+  const deptos = Array.from(new Set([...departamentosConTecnicos(db), ...envios.map((x) => x.department)])).sort((a, b) => a.localeCompare(b, "es"));
+  const nuevos = deptos.map((depto) => ({ depto, cantidad: parseFloat(cant[depto]) || 0 })).filter((x) => x.cantidad !== 0);
+  const total = nuevos.reduce((s, x) => s + x.cantidad, 0);
+  const valida = nuevos.length > 0 && nuevos.every((x) => x.cantidad > 0) && total <= maximo;
+  const costo = compra.unitCost || 0;
+
+  const guardar = () => {
+    if (!valida) return;
+    const creados = [];
+    nuevos.forEach((x) => {
+      creados.push({
+        id: uid("stk"), type: "Entrega", date, subcategoryId: compra.subcategoryId, productId: compra.productId || null, quantity: x.cantidad, technicianId: null, department: x.depto,
+        unitCost: null, supplier: "", observation: observation.trim() || `Envío de la compra ${compra.consecutive || ""}`.trim(), responsibleUserId: session.id, createdAt: new Date().toISOString(),
+        status: "Activo", annulReason: "", annulUserId: "", annulDate: "", relatedExpenseId: null, relatedMovementId: compra.id,
+        consecutive: nextMovementConsecutive([...(db.stockMovements || []), ...creados], "Entrega"),
+      });
+    });
+    let next = { ...db, stockMovements: [...(db.stockMovements || []), ...creados] };
+    creados.forEach((m) => { next = addAudit(next, { userId: session.id, action: "Envío de insumo a departamento", record: m.id, oldValue: "-", newValue: `${m.consecutive}: ${m.quantity} × ${label} → ${m.department} (compra ${compra.consecutive || ""})` }); });
+    persist(next);
+    setCant({}); setObservation("");
+    setHecho(`Enviado: ${creados.map((m) => `${m.department} (${m.quantity})`).join(", ")}.`);
+  };
+
+  const anular = () => {
+    if (!motivo.trim()) return;
+    let next = { ...db, stockMovements: db.stockMovements.map((m) => (m.id === quitar ? { ...m, status: "Anulado", annulReason: motivo.trim(), annulUserId: session.id, annulDate: todayISO() } : m)) };
+    next = addAudit(next, { userId: session.id, action: "Anulación de envío a departamento", record: quitar, oldValue: "Activo", newValue: `Anulado: ${motivo.trim()}` });
+    persist(next);
+    setQuitar(null); setMotivo(""); setHecho("Envío anulado: esa cantidad vuelve al inventario.");
+  };
+
+  return (
+    <Modal title={`Distribuir compra ${compra.consecutive || ""} · ${label}`} onClose={onClose} width={720}
+      footer={<><button className="amg-btn" onClick={onClose}>Cerrar</button><button className="amg-btn primary amg-distribuir-guardar" disabled={!valida} onClick={guardar}>Guardar distribución</button></>}>
+      <div className="amg-distribuir-resumen" style={{ display: "flex", flexWrap: "wrap", gap: 16, fontSize: 12.5, marginBottom: 12 }}>
+        <span>Comprado: <b className="amg-mono">{compra.quantity}</b> · <span className="amg-mono">{fmtCOP(compra.quantity * costo)}</span></span>
+        <span>Ya enviado: <b className="amg-mono">{enviado}</b></span>
+        {aTecnicos > 0 && <span>Entregado a técnico: <b className="amg-mono">{aTecnicos}</b></span>}
+        <span>Por distribuir: <b className="amg-mono" style={{ color: "var(--accent)" }}>{pendiente}</b></span>
+      </div>
+      {enBodega < pendiente && <div className="amg-alert" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> En inventario quedan {enBodega} de este insumo (ya hay otras entregas registradas): no se puede enviar más que eso.</div>}
+      {hecho && <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)", marginBottom: 10 }}><Check size={15} /> {hecho}</div>}
+
+      <table className="amg-table amg-distribuir-tabla">
+        <thead><tr><th>Departamento</th><th>Ya enviado</th><th>Enviar ahora</th><th>Valor total</th></tr></thead>
+        <tbody>
+          {deptos.map((depto) => {
+            const ya = envios.filter((x) => x.department === depto).reduce((s, x) => s + x.quantity, 0);
+            const ahora = parseFloat(cant[depto]) || 0;
+            return (
+              <tr key={depto}>
+                <td>{depto}</td>
+                <td className="amg-mono">{ya || "-"}</td>
+                <td><input type="number" min="0" className="amg-input" data-depto={depto} style={{ width: 110 }} value={cant[depto] || ""} onChange={(e) => { setHecho(""); setCant({ ...cant, [depto]: e.target.value }); }} /></td>
+                <td className="amg-mono">{ya + ahora ? fmtCOP((ya + ahora) * costo) : "-"}</td>
+              </tr>
+            );
+          })}
+          {deptos.length === 0 && <tr><td colSpan={4} style={{ color: "var(--text-faint)" }}>No hay departamentos en las fichas de Personal.</td></tr>}
+        </tbody>
+      </table>
+      {total > maximo && <div className="amg-alert danger" style={{ marginTop: 8 }}><AlertTriangle size={14} /> Estás enviando {total} y solo se pueden enviar {maximo}.</div>}
+
+      <div style={{ display: "grid", gridTemplateColumns: "170px 1fr", gap: 12, marginTop: 12 }}>
+        <div><label className="amg-label">Fecha del envío</label><input type="date" className="amg-input" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div><label className="amg-label">Observación (opcional)</label><input className="amg-input amg-distribuir-obs" value={observation} onChange={(e) => setObservation(e.target.value)} placeholder="Ej. guía de transporte, quién recibe" /></div>
+      </div>
+
+      {envios.length > 0 && (
+        <div className="amg-distribuir-envios" style={{ marginTop: 16 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Envíos registrados</div>
+          {envios.map((x) => (
+            <div key={x.id} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5, padding: "4px 0", borderBottom: "1px solid var(--border)" }}>
+              <span className="amg-mono">{x.consecutive}</span><span className="amg-mono">{fmtDate(x.date)}</span><span>{x.department}</span><b className="amg-mono">{x.quantity}</b>
+              <span style={{ color: "var(--text-faint)" }}>{L.userById[x.responsibleUserId]?.name}{x.observation ? " · " + x.observation : ""}</span>
+              <span style={{ marginLeft: "auto" }}>
+                {quitar === x.id
+                  ? <span style={{ display: "inline-flex", gap: 6 }}><input className="amg-input amg-distribuir-motivo" style={{ width: 200 }} placeholder="Motivo (obligatorio)" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />
+                      <button className="amg-btn" disabled={!motivo.trim()} onClick={anular}>Anular</button><button className="amg-btn ghost" onClick={() => setQuitar(null)}>No</button></span>
+                  : <button className="amg-btn ghost amg-distribuir-anular" style={{ padding: 4 }} title="Anular este envío" onClick={() => { setMotivo(""); setQuitar(x.id); }}><Ban size={13} color="var(--red)" /></button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
@@ -6296,7 +6433,7 @@ function MovimientosEntregas({ db, persist, addAudit, session, canWrite }) {
   const historial = (db.stockMovements || []).filter((m) => m.type === "Entrega").sort((a, b) => b.date.localeCompare(a.date) || (b.consecutive || "").localeCompare(a.consecutive || ""));
   const exportCSV = () => downloadCSV("entregas_stock.csv",
     ["Consecutivo", "Fecha", "Insumo", "Técnico", "Cantidad", "Responsable", "Observación", "Estado"],
-    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), L.techById[m.technicianId]?.name, m.quantity, L.userById[m.responsibleUserId]?.name, m.observation, m.status])
+    historial.map((m) => [m.consecutive, fmtDate(m.date), movementItemLabel(db, m), m.technicianId ? L.techById[m.technicianId]?.name : "Departamento: " + (m.department || "-"), m.quantity, L.userById[m.responsibleUserId]?.name, m.observation, m.status])
   );
 
   if (items.length === 0) {
@@ -6341,13 +6478,13 @@ function MovimientosEntregas({ db, persist, addAudit, session, canWrite }) {
           <tbody>
             {historial.map((m) => (
               <tr key={m.id} style={m.status === "Anulado" ? { opacity: 0.6 } : undefined}>
-                <td className="amg-mono">{m.consecutive || "-"}</td><td className="amg-mono">{fmtDate(m.date)}</td><td>{movementItemLabel(db, m)}</td><td>{L.techById[m.technicianId]?.name}</td>
+                <td className="amg-mono">{m.consecutive || "-"}</td><td className="amg-mono">{fmtDate(m.date)}</td><td>{movementItemLabel(db, m)}</td><td>{m.technicianId ? L.techById[m.technicianId]?.name : <span>{m.department} <Badge text="Departamento" color="blue" /></span>}</td>
                 <td className="amg-mono">{m.quantity}</td><td>{L.userById[m.responsibleUserId]?.name}</td><td>{m.observation}</td>
                 <td><Badge text={m.status} color={statusColor(m.status)} />{m.status === "Anulado" && <div style={{ fontSize: 10, color: "var(--text-faint)" }}>{m.annulReason}</div>}</td>
                 {isAdmin && (
                   <td style={{ display: "flex", gap: 4 }}>
                     {m.status === "Activo" && <>
-                      <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setEditTarget(m)}><Pencil size={13} /></button>
+                      {!esDistribucion(m) && <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setEditTarget(m)}><Pencil size={13} /></button>}
                       <button className="amg-btn ghost" style={{ padding: 4 }} onClick={() => setAnnulTarget(m)}><Ban size={13} color="var(--red)" /></button>
                     </>}
                   </td>
@@ -7599,7 +7736,17 @@ function ReporteGastos({ db }) {
     const enRango = (d) => (!from || (d || "") >= from) && (!to || (d || "") <= to);
     const deptoDe = (id) => (L.techById[id] && L.techById[id].department) || "";
     const okTec = (id) => (!techQ || id === techQ) && (!deptQ || (!!id && deptoDe(id) === deptQ));
-    const gastos = db.expenses.filter((e) => e.status === "Activo" && enRango(e.date) && (!catQ || e.categoryId === catQ) && (!subQ || e.subcategoryId === subQ) && okTec(e.technicianId));
+    // Una compra distribuida reparte su valor entre departamentos; lo que no se ha enviado sigue como estaba (sin técnico o del técnico del reembolso).
+    const nombreDepto = (id) => (id ? deptoDe(id) || "Sin departamento" : GASTOS_SIN_TECNICO);
+    const reparto = repartoPorGasto(db);
+    const gastos = [];
+    db.expenses.filter((e) => e.status === "Activo" && enRango(e.date) && (!catQ || e.categoryId === catQ) && (!subQ || e.subcategoryId === subQ)).forEach((e) => {
+      const partes = techQ ? null : reparto[e.id];
+      if (!partes) { if (okTec(e.technicianId)) gastos.push(e); return; }
+      if (!deptQ) { gastos.push({ ...e, partes }); return; }
+      const suyas = partes.filter((p) => (p.depto || (e.technicianId ? deptoDe(e.technicianId) : "")) === deptQ);
+      if (suyas.length) gastos.push({ ...e, totalValue: suyas.reduce((s, p) => s + p.valor, 0), partes: suyas });
+    });
     const insumos = !catQ && !subQ ? valuedDeliveries(db).filter((m) => enRango(m.date) && okTec(m.technicianId)) : [];
     const suma = (arr, keyFn) => { const m = new Map(); arr.forEach((e) => { const k = keyFn(e); const g = m.get(k) || { k, v: 0, n: 0 }; g.v += e.totalValue; g.n += 1; m.set(k, g); }); return [...m.values()]; };
     const desc = (a, b) => b.v - a.v;
@@ -7613,11 +7760,15 @@ function ReporteGastos({ db }) {
     insumos.forEach((m) => { fila(m.technicianId).insumos += m.value; });
     const porTecnico = [...tec.values()].map((f) => ({ ...f, name: f.id ? (L.techById[f.id]?.name || "Técnico eliminado") : GASTOS_SIN_TECNICO, total: f.directo + f.insumos })).sort((a, b) => b.total - a.total);
     const dep = new Map();
-    porTecnico.forEach((f) => {
-      const d = f.id ? (deptoDe(f.id) || "Sin departamento") : GASTOS_SIN_TECNICO;
+    const sumarDepto = (d, campo, valor, n) => {
       const g = dep.get(d) || { name: d, directo: 0, insumos: 0, n: 0, total: 0 };
-      g.directo += f.directo; g.insumos += f.insumos; g.n += f.n; g.total += f.total; dep.set(d, g);
+      g[campo] += valor; g.n += n; g.total += valor; dep.set(d, g);
+    };
+    gastos.forEach((e) => {
+      if (!e.partes) sumarDepto(nombreDepto(e.technicianId), "directo", e.totalValue, 1);
+      else e.partes.forEach((p) => sumarDepto(p.depto || nombreDepto(e.technicianId), "directo", p.valor, 1));
     });
+    insumos.forEach((m) => sumarDepto(nombreDepto(m.technicianId), "insumos", m.value, 0));
     const porDepto = [...dep.values()].sort((a, b) => b.total - a.total);
 
     const porCategoria = suma(gastos, (e) => e.categoryId || "").map((g) => ({ name: L.catById[g.k]?.name || "Sin categoría", value: g.v, n: g.n })).sort((a, b) => b.value - a.value);
@@ -7654,7 +7805,7 @@ function ReporteGastos({ db }) {
       departamento: {
         label: "Departamento", headers: ["Departamento", "Gastos directos", "Insumos entregados", "Total", "% del total"], fmt: ["txt", "cop", "cop", "cop", "pct"],
         rows: conPct(D.porDepto.map((c) => [c.name, c.directo, c.insumos, c.total]), 3),
-        note: "El departamento sale de la ficha del técnico. Incluye los gastos directos y los insumos entregados a sus técnicos; los gastos sin técnico quedan en \"Sin técnico (gasto general)\".",
+        note: "El departamento sale de la ficha del técnico. Incluye los gastos directos y los insumos entregados a sus técnicos; las compras de insumos distribuidas (botón Distribuir) van al departamento al que se enviaron, y los demás gastos sin técnico quedan en \"Sin técnico (gasto general)\".",
       },
       mes: {
         label: "Mes (comparativo)", headers: ["Mes", "Registros", "Total", "Variación vs mes anterior", "% del total"], fmt: ["txt", "int", "cop", "pct", "pct"],
