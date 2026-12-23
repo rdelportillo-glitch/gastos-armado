@@ -13,6 +13,6 @@ export function serviciosParticulares({ leads, ordenes, vigente = (o) => o.statu
     if (!o || !vigente(o)) return null;
     const tv = itemTv(l.productos), tvValor = tv && tv.tv.quiere === "si" ? num(tv.valor) : 0;
     const venta = Math.max(0, valorCobrar(l) - tvValor - valorInsumos(l.productos));
-    return venta > 0 ? { id: l.id, numero: numeroDe(l), orden_no: o.order_no, fecha: dia(o.scheduled_date), venta, tecnico_id: tecnicoDe(o) || null } : null;
+    return venta > 0 ? { id: l.id, numero: numeroDe(l), orden_no: o.order_no, departamento: o.department || l.departamento || "", fecha: dia(o.scheduled_date), venta, tecnico_id: tecnicoDe(o) || null } : null;
   }).filter(Boolean);
 }

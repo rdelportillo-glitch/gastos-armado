@@ -129,7 +129,7 @@ export function conValorServicio(auditorias, ofertas) {
   const porId = new Map((ofertas || []).map((o) => [o.id, o]));
   return (auditorias || []).map((a) => {
     const o = porId.get(a.offer_id);
-    return { ...a, venta: o && o.ejecucion !== "Realizada" ? valorACobrar(o) : 0 };
+    return { ...a, venta: o && o.ejecucion !== "Realizada" ? valorACobrar(o) : 0, departamento: (o && o.departamento) || "" };
   });
 }
 const ventaAuditoria = (a) => Math.max(num(a.venta), num(a.valor));
@@ -197,6 +197,33 @@ export function porTecnico({ ventas, ofertas, auditorias, particulares, costos, 
   descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const t = a.tecnico_id ? g(a.tecnico_id, nombreDe(a.tecnico_id)) : g(`n:${a.tecnico_nombre || "Sin técnico"}`, a.tecnico_nombre || "Sin técnico"); t.descuentos += num(a.valor); t.ventaDescuentos += ventaAuditoria(a); });
   particularesEn(particulares, { desde, hasta }).forEach((x) => { const t = x.tecnico_id ? g(x.tecnico_id, nombreDe(x.tecnico_id)) : g("n:Sin técnico", "Sin técnico"); t.particulares++; t.ventaParticulares += num(x.venta); t.gananciaParticulares += gananciaParticular(x, costos); });
   return [...m.values()].map((t) => ({ ...t, venta: t.ventaProductos + t.ventaTv + t.ventaDescuentos + t.ventaParticulares, ganancia: t.gananciaProductos + t.gananciaTv + t.descuentos + t.gananciaParticulares })).sort((a, b) => b.ganancia - a.ganancia);
+}
+
+// El mismo departamento llega escrito de varias formas (ATLANTICO, Atlántico, Bogotá D.C.): se agrupa sin tildes ni mayúsculas.
+const sinDc = (t) => String(t || "").replace(/,?\s*\bD\.?\s?C\b\.?/i, "").replace(/\s+/g, " ").trim();
+export const claveDepto = (t) => sinDc(t).normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase();
+export const nombreDepto = (t) => sinDc(t).toLowerCase().split(" ").filter(Boolean).map((p, i) => (i && /^(de|del|la|y)$/.test(p) ? p : p[0].toUpperCase() + p.slice(1))).join(" ") || "Sin departamento";
+const tieneTilde = (t) => /[áéíóúñ]/i.test(t);
+
+// Por departamento. Cada movimiento cuenta en el departamento del servicio; las ventas (deptoDeVenta) y los descuentos sin instalación
+// registrada (deptoDeTecnico) usan el del técnico cuando no hay otro dato.
+export function porDepartamento({ ventas, ofertas, auditorias, particulares, costos, desde, hasta, incluir = INCLUIR_TODOS, deptoDeVenta = () => "", deptoDeTecnico = () => "" }) {
+  const m = new Map();
+  const g = (texto) => {
+    const clave = claveDepto(texto) || "-", nombre = nombreDepto(texto);
+    if (!m.has(clave)) m.set(clave, { clave, nombre, unidades: 0, ventaProductos: 0, gananciaProductos: 0, tvs: 0, ventaTv: 0, gananciaTv: 0, ventaDescuentos: 0, descuentos: 0, particulares: 0, ventaParticulares: 0, gananciaParticulares: 0 });
+    const d = m.get(clave);
+    if (tieneTilde(nombre) && !tieneTilde(d.nombre)) d.nombre = nombre;
+    return d;
+  };
+  (ventas || []).filter((v) => v.estado === "Activa" && enRango(v.fecha, desde, hasta)).forEach((v) => {
+    const d = g(deptoDeVenta(v));
+    (v.items || []).forEach((i) => { d.unidades += num(i.cantidad); d.ventaProductos += num(i.total); d.gananciaProductos += gananciaItem(costos, i); });
+  });
+  ofertasTv(ofertas, { desde, hasta }).forEach((o) => { const d = g(o.departamento || deptoDeTecnico(o.tecnico_id)); d.tvs += televisoresEn(o); d.ventaTv += num(o.valor_cobrado); d.gananciaTv += num(o.valor_facturado); });
+  descuentosVigentes(auditorias, { desde, hasta, incluir }).forEach((a) => { const d = g(a.departamento || deptoDeTecnico(a.tecnico_id)); d.descuentos += num(a.valor); d.ventaDescuentos += ventaAuditoria(a); });
+  particularesEn(particulares, { desde, hasta }).forEach((x) => { const d = g(x.departamento || deptoDeTecnico(x.tecnico_id)); d.particulares++; d.ventaParticulares += num(x.venta); d.gananciaParticulares += gananciaParticular(x, costos); });
+  return [...m.values()].map((d) => ({ ...d, venta: d.ventaProductos + d.ventaTv + d.ventaDescuentos + d.ventaParticulares, ganancia: d.gananciaProductos + d.gananciaTv + d.descuentos + d.gananciaParticulares })).sort((a, b) => b.ganancia - a.ganancia);
 }
 
 // Proyección comercial por volumen (según la presentación del Full Fresh): facturación y ganancia por escenario de unidades.
