@@ -72,7 +72,9 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
   };
   useEffect(() => { recargar(); }, []);
 
-  const queue = useMemo(() => (cfg ? T.buildQueue(db.services, cfg, new Set(offers.map((o) => String(o.servicio)))) : []), [db.services, cfg, offers]);
+  // Incluye los servicios de días ya cerrados (los que nunca se gestionaron, desde hace 30 días).
+  const queue = useMemo(() => (cfg ? T.colaAgenda(db.services, cfg, offers, addDays(ui.todayISO(), -30)) : []), [db.services, cfg, offers]);
+  const [porEjecutar, setPorEjecutar] = useState(null); // instalación que el técnico ya hizo: se abre su registro en Ejecución y cobro
   const offerBy = useMemo(() => new Map(offers.map((o) => [String(o.servicio), o])), [offers]);
 
   // La configuración está en Maestros → Instalación de TV; contactabilidad y concreción/cobro están en el dashboard del grupo Resumen.
@@ -88,14 +90,14 @@ export default function InstalacionTVModule({ db, session, addAudit, persist, ui
 
       {cfg && tab === "agenda" && <Agenda zona={zona} queue={queue} offerBy={offerBy} cfg={cfg} canEdit={canEdit} ui={ui} usuarios={usuarios} onOpen={setSel} onReload={recargar} loading={loading} db={db} persist={persist} addAudit={addAudit} session={session} onMsg={setMsg} onError={setError} />}
       {cfg && tab === "particulares" && !esTecnico && <Particulares cfg={cfg} db={db} session={session} canEdit={canEdit} ui={ui} persist={persist} addAudit={addAudit} onMsg={setMsg} onChanged={recargar} />}
-      {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} />}
+      {cfg && tab === "ejecucion" && <Ejecucion zona={zona} offers={offers} db={db} cfg={cfg} canEdit={canEdit} esTecnico={esTecnico} ui={ui} session={session} onReload={recargar} onMsg={setMsg} abrir={porEjecutar} onAbierto={() => setPorEjecutar(null)} />}
       {cfg && tab === "conciliacion" && isAdmin && <ConciliacionTv db={db} session={session} ui={ui} />}
       {cfg && tab === "tarifa" && isAdmin && <TarifaDelMes cfg={cfg} setCfg={setCfg} session={session} ui={ui} db={db} persist={persist} addAudit={addAudit} />}
       {cfg && tab === "auditorias" && !esTecnico && <AuditoriasTv cfg={cfg} offers={offers} technicians={db.technicians}session={session} canEdit={canEdit} ui={ui} onMsg={setMsg} />}
 
       {sel && (
         <LlamadaModal cand={sel} offer={offerBy.get(String(sel.servicio)) || null} cfg={cfg} session={session} canEdit={canEdit} ui={ui} usuarios={usuarios} db={db} persist={persist} addAudit={addAudit}
-          onClose={() => setSel(null)} onSaved={async (txt) => { setSel(null); setMsg(txt); await recargar(); }} />
+          conEjecucion onClose={() => setSel(null)} onSaved={async (txt, extra) => { setSel(null); setMsg(txt); await recargar(); if (extra && extra.ejecutar) { setPorEjecutar(extra.ejecutar); setTab("ejecucion"); } }} />
       )}
     </div>
   );
@@ -203,7 +205,15 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
     return { nombre: (id && tecName[id]) || "", deHistorico: !!id && !(r.o && r.o.tecnico_id) && !r.c.tecnicoId };
   };
   const devueltoPor = useDevoluciones(db.services, [...new Set(filas.filter((r) => !r.c.tecnicoNombre && !r.c.tecnicoId && !r.c.retirado && !(r.o && r.o.tecnico_id) && (!desde || r.c.fechaProg >= desde) && (!hasta || r.c.fechaProg <= hasta)).map((r) => String(r.c.servicio)))].sort());
-  const estadoDe = (r) => (r.c.retirado ? "Retirado" : r.o ? r.o.estado : "Por llamar");
+  const estadoDe = (r) => (r.c.retirado ? "Retirado" : r.o ? r.o.estado : r.c.cerrado ? "Sin gestionar" : "Por llamar");
+  const [rellamar, setRellamar] = useState(false); // lista de quienes hay que volver a llamar hoy, sin importar la fecha del servicio
+  const paraRellamar = (r) => {
+    if (r.c.retirado || !r.o || r.o.estado !== "Rellamar" || r.c.fechaProg < addDays(hoy, -7)) return false;
+    const finDeHoy = new Date(now); finDeHoy.setHours(23, 59, 59, 999);
+    return !r.o.proxima_llamada || new Date(r.o.proxima_llamada) <= finDeHoy;
+  };
+  const pendientesRellamar = filas.filter((r) => paraRellamar(r) && zona.pasa(r.c.departamento, depto, coord)).length;
+  const verFechas = (a, b) => { setRellamar(false); setDesde(a); setHasta(b); };
   // Deshacer un retiro hecho desde la llamada (o desde Gestión preventiva): el servicio vuelve a la asignación como estaba y se avisa de nuevo a quienes asignan.
   const deshacer = async (c) => {
     setBusyDeshacer(c.servicio); onError(""); onMsg("");
@@ -225,8 +235,10 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
 
   // Los contadores siguen las fechas, el departamento y la búsqueda (no el filtro de estado); la tabla además filtra por estado.
   const enRango = filas.filter((r) => zona.pasa(r.c.departamento, depto, coord)
-    && (!desde || r.c.fechaProg >= desde) && (!hasta || r.c.fechaProg <= hasta)
+    && (rellamar ? paraRellamar(r) : q.trim() ? true : (!desde || r.c.fechaProg >= desde) && (!hasta || r.c.fechaProg <= hasta))
     && (!q.trim() || `${r.c.servicio} ${r.c.cliente} ${r.c.telefonoTxt} ${r.c.direccion} ${(r.c.tipoArmado || []).join(" ")}`.toLowerCase().includes(q.toLowerCase())));
+  // Se buscó un número de servicio que no está en la agenda: se explica por qué.
+  const numeroBuscado = /^\d{5,}$/.test(q.trim()) && !filas.some((r) => String(r.c.servicio).includes(q.trim())) ? q.trim() : "";
   const vis = enRango.filter((r) => !estado || estadoDe(r) === estado)
     .sort((a, b) => {
       const rank = (r) => (r.c.retirado ? 4 : vencida(r) ? 0 : !r.o ? 1 : r.o.estado === "Rellamar" ? 2 : 3);
@@ -252,7 +264,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
         <ObjetivoCard titulo="Concreción" actual={gestiones ? pct1(concPct) : "-"} meta={`${pct1(obj.concrecion)}`} avance={gestiones ? T.avanceObjetivo(concPct, obj.concrecion) : null} sub={`${concretados} (aceptaron + indecisos) de ${gestiones} gestiones`} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px,1fr))", gap: 12, marginBottom: 14 }}>
-        <ui.StatCard label="Por llamar" value={n((r) => !r.o && !r.c.retirado)} accent />
+        <ui.StatCard label="Por llamar" value={n((r) => !r.o && !r.c.retirado && !r.c.cerrado)} accent />
         <ui.StatCard label="Rellamar" value={n((r) => r.o && r.o.estado === "Rellamar")} sub={`${n(vencida)} ya vencidas`} />
         <ui.StatCard label="Aceptaron" value={aceptados.length} sub={T.fmtCOP(aceptados.reduce((s, r) => s + valorACobrar(r.o), 0))} />
         <ui.StatCard label="Indecisos" value={n((r) => r.o && r.o.estado === "Indeciso")} sub="los conversa el técnico" />
@@ -263,17 +275,21 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <input className="amg-input" style={{ width: 230 }} placeholder="Buscar servicio, cliente, teléfono..." value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="amg-select" style={{ width: 160 }} value={estado} onChange={(e) => setEstado(e.target.value)}>
-          <option value="">Todos los estados</option>{["Por llamar", "Rellamar", "Aceptó", "Indeciso", "No aceptó", "No contactado", "Retirado"].map((s) => <option key={s}>{s}</option>)}
+          <option value="">Todos los estados</option>{["Por llamar", "Rellamar", "Aceptó", "Indeciso", "No aceptó", "No contactado", "Retirado", "Sin gestionar"].map((s) => <option key={s}>{s}</option>)}
         </select>
         <FiltrosZona zona={zona} depto={depto} setDepto={setDepto} coord={coord} setCoord={setCoord} deptos={deptos} />
         <label style={{ fontSize: 12.5 }}>Servicio desde <input type="date" className="amg-input" style={{ width: 145 }} value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input" style={{ width: 145 }} value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
-        <button className="amg-btn" onClick={() => { setDesde(hoy); setHasta(hoy); }}>Hoy</button>
-        <button className="amg-btn" onClick={() => { const m = addDays(hoy, 1); setDesde(m); setHasta(m); }}>Mañana</button>
-        <button className="amg-btn" onClick={() => { setDesde(""); setHasta(""); }}>Todas las fechas</button>
+        <button className="amg-btn" onClick={() => verFechas(addDays(hoy, -1), addDays(hoy, -1))}>Ayer</button>
+        <button className="amg-btn" onClick={() => verFechas(hoy, hoy)}>Hoy</button>
+        <button className="amg-btn" onClick={() => verFechas(addDays(hoy, 1), addDays(hoy, 1))}>Mañana</button>
+        <button className="amg-btn" onClick={() => verFechas("", "")}>Todas las fechas</button>
+        <button className={`amg-btn amg-tv-rellamar ${rellamar ? "primary" : ""}`} title="Clientes que no contestaron y hay que volver a llamar hoy (servicios de la última semana en adelante)" style={!rellamar && pendientesRellamar ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : undefined} onClick={() => { setEstado(""); setRellamar(!rellamar); }}><Phone size={12} /> Para rellamar ({pendientesRellamar})</button>
         <button className="amg-btn" onClick={onReload} disabled={loading}>{loading ? "Actualizando..." : "Actualizar"}</button>
       </div>
 
+      {q.trim() && !rellamar && <div style={{ fontSize: 11.5, color: "var(--text-faint)", margin: "-6px 0 8px" }}>Al buscar se muestran todas las fechas.</div>}
+      {numeroBuscado && <div className="amg-alert danger amg-tv-no-esta" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> El servicio <b>{numeroBuscado}</b> no está en la agenda: {T.porQueNoEsta(db.services, cfg, numeroBuscado)}</div>}
       <div className="amg-card" style={{ overflowX: "auto" }}>
         <table className="amg-table" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Servicio</th><th>Cliente</th><th>Teléfonos</th><th>Ciudad</th><th>Panel / centro</th><th title="TIPOARMADO de la base de Jamar">TIPOARMADO</th><th>Fecha serv.</th><th>Técnico</th><th>Estado</th><th>Int.</th><th>Próxima llamada</th><th>Valor</th><th></th></tr></thead>
@@ -288,7 +304,7 @@ function Agenda({ zona, queue, offerBy, cfg, canEdit, ui, usuarios, onOpen, onRe
                 <td style={{ fontSize: 11.5 }}>{(r.c.tipoArmado || []).join(" · ") || <span style={{ color: "var(--text-faint)" }}>-</span>}</td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(r.c.fechaProg)}</td>
                 <td>{(() => { const t = tecnicoDe(r); return t.nombre ? <span title={t.deHistorico ? "Según el histórico de asignación (el servicio sigue sin técnico en Asignación)" : undefined}>{t.nombre}</span> : <><span style={{ color: "var(--text-faint)" }}>sin asignar</span><Devuelto ui={ui} motivo={devueltoPor(r.c.servicio)} /></>; })()}</td>
-                <td><ui.Badge text={estadoDe(r)} color={ESTADO_COLOR[estadoDe(r)]} />{vencida(r) && <div style={{ fontSize: 10.5, color: "var(--red)" }}>rellamada vencida</div>}{r.c.retirado && <div style={{ fontSize: 10.5, color: "var(--red)" }}>{P.TEXTO_RESULTADO[r.c.retirado.resultado] || r.c.retirado.resultado} · fuera de la asignación</div>}</td>
+                <td><ui.Badge text={estadoDe(r)} color={ESTADO_COLOR[estadoDe(r)] || "gray"} />{r.o && r.o.gestion_en_casa && <div style={{ fontSize: 10.5, color: "var(--accent)" }}>gestionado en casa</div>}{r.c.cerrado && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>servicio cerrado</div>}{vencida(r) && <div style={{ fontSize: 10.5, color: "var(--red)" }}>rellamada vencida</div>}{r.c.retirado && <div style={{ fontSize: 10.5, color: "var(--red)" }}>{P.TEXTO_RESULTADO[r.c.retirado.resultado] || r.c.retirado.resultado} · fuera de la asignación</div>}</td>
                 <td className="amg-mono">{r.o ? r.o.intentos : 0}</td>
                 <td className="amg-mono" style={{ fontSize: 11.5 }}>{r.o && r.o.proxima_llamada ? fmtHora(r.o.proxima_llamada) : "-"}</td>
                 <td className="amg-mono">{r.o && r.o.valor_total ? <>{T.fmtCOP(valorACobrar(r.o))}{r.o.descuento_cliente ? <div style={{ fontSize: 10.5, color: "var(--accent)" }}>con descuento</div> : null}</> : sinValor(r) ? <span style={{ color: "var(--red)" }}>Falta valor</span> : "-"}</td>
@@ -351,7 +367,7 @@ function ValorModal({ offer, zona, departamento, cfg: cfgBase, ui, onClose, onSa
 
 /* ------------------------------ Llamada guiada ------------------------------ */
 
-export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved }) {
+export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, usuarios, db, persist, addAudit, onClose, onSaved, conEjecucion = false }) {
   const est = useEstrato(cand.zona, offer, cand.departamento, cfgBase);
   const cfg = T.cfgEstrato(cfgBase, est.estrato); // tarifas del estrato del barrio: precio, guion y lo que se guarda
   const vacio = { telefono: cand.telefonos[0] || "", resultado: "", decision: "", tvs: T.tvsDeOferta(offer),
@@ -371,12 +387,18 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
   const sub = (t) => String(t || "").replace(/\{cliente\}/g, cand.cliente || "cliente").replace(/\{valorMenor\}/g, T.fmtCOP(cfg.valorMenor)).replace(/\{valorMayor\}/g, T.fmtCOP(cfg.valorMayor)).replace(/\{umbral\}/g, cfg.umbralPulgadas);
   const PASOS = [{ t: "1 · Apertura", txt: sub(cfg.guion.apertura) }, { t: "2 · Oferta del servicio", txt: sub(cfg.guion.oferta) }, { t: "3 · Cierre y pago", txt: sub(cfg.guion.cierre) + (cfg.cuenta ? `\n\nCuenta para transferencia: ${cfg.cuenta}` : "") }];
   const contacto = f.resultado === "Contactado";
+  // La gestión puede ser una llamada o el técnico en casa del cliente (que también puede haberla instalado de una vez).
+  const [enCasa, setEnCasa] = useState(false);
+  const [tecCasa, setTecCasa] = useState(() => (offer && offer.tecnico_id) || cand.tecnicoId || "");
+  const [yaInstalada, setYaInstalada] = useState(true);
+  const tecnicosCampo = (db.technicians || []).filter((t) => (t.category !== "Administrativo" && t.status === "Activo") || t.id === tecCasa).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const cambiarCanal = (casa) => { setEnCasa(casa); setError(""); set(casa ? { resultado: "Contactado", decision: f.decision === "Indeciso" ? "" : f.decision, proxima: "" } : { resultado: "", decision: "" }); };
   const respuesta = (cfg.objeciones.find((o) => o.objecion === f.objecion) || {}).respuesta;
   // A quien no acepta porque lo hace por su cuenta se le pregunta cuánto pagaría (sql/113).
   const preguntaPagaria = contacto && f.decision === "No aceptó" && plano(f.objecion) === "LO HAGO YO MISMO";
 
   const retira = RETIRA_TV[f.resultado] || ""; // Cliente cancela / Cliente arma: retiran el servicio de la asignación
-  const setResultado = (r) => set({ resultado: r, decision: r === "Contactado" ? f.decision : "", proxima: r !== "Contactado" && !RETIRA_TV[r] && !f.proxima ? toLocalInput(Date.now() + cfg.horasRellamada * 3600e3) : (RETIRA_TV[r] ? "" : f.proxima) });
+  const setResultado = (r) => set({ resultado: r, decision: r === "Contactado" ? f.decision : "", proxima: r !== "Contactado" && !RETIRA_TV[r] && !f.proxima ? toLocalInput(T.proximaPorDefecto(cfg)) : (RETIRA_TV[r] ? "" : f.proxima) });
 
   // Cliente cancela / Cliente arma: igual que en Gestión preventiva, el servicio sale de la asignación (sus registros de Carga quedan cancelados con la causal PREVENTIVA) y se avisa a quienes asignan.
   const retirar = async () => {
@@ -402,6 +424,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
     setError("");
     if (!f.resultado) return setError("Elige el resultado de la llamada.");
     if (retira) return retirar();
+    if (enCasa && !tecCasa) return setError("Elige el técnico que gestionó en casa del cliente.");
     if (contacto && !f.decision) return setError("Elige qué respondió el cliente: Aceptó, Indeciso o No aceptó.");
     if (contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") && avisoEstrato(est)) return setError(avisoEstrato(est));
     const falta = (f.decision === "Aceptó" || f.decision === "Indeciso") ? T.tvSinPulgadas(f.tvs) : 0;
@@ -420,12 +443,13 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
     }
     setBusy(true);
     try {
-      await T.registrarLlamada({
+      const nombreTec = (tecnicosCampo.find((t) => t.id === tecCasa) || {}).name || "";
+      const guardada = await T.registrarLlamada({
         cand, offer, cfg, session,
-        llamada: { telefono: f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null, dispuesto },
+        llamada: { telefono: enCasa ? "" : f.telefono, resultado: f.resultado, decision: contacto ? f.decision : null, objecion: f.objecion, nota: enCasa ? `Gestionado por el técnico en casa del cliente (${nombreTec})${f.nota.trim() ? ` · ${f.nota.trim()}` : ""}` : f.nota.trim(), proxima: f.proxima ? new Date(f.proxima).toISOString() : null, dispuesto, ...(enCasa ? { enCasa: { tecnicoId: tecCasa } } : {}) },
         datos: contacto && (f.decision === "Aceptó" || f.decision === "Indeciso") ? { tvs: f.tvs, valorTotal: valor, formaPago: f.decision === "Aceptó" ? "Transferencia" : null, descuentoCliente: f.descuento, ...(est.fijo ? {} : { estrato: est.estrato }) } : null,
       });
-      onSaved(`Llamada registrada: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`);
+      onSaved(`${enCasa ? "Gestión en casa registrada" : "Llamada registrada"}: ${cand.cliente} · ${contacto ? f.decision : f.resultado}.`, enCasa && conEjecucion && yaInstalada && f.decision === "Aceptó" ? { ejecutar: guardada } : undefined);
     } catch (e) { setError(e.message); setBusy(false); }
   };
 
@@ -436,7 +460,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
   return (
     <ui.Modal title={`Gestión de llamada · Servicio ${cand.servicio}`} onClose={busy ? () => {} : onClose} width={980}
       footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cerrar</button>
-        <button className="amg-btn primary" disabled={busy || !canEdit} onClick={guardar}><Save size={14} /> {busy ? "Guardando..." : "Guardar llamada"}</button></>}>
+        <button className="amg-btn primary" disabled={busy || !canEdit} onClick={guardar}><Save size={14} /> {busy ? "Guardando..." : enCasa ? "Guardar gestión" : "Guardar llamada"}</button></>}>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 1fr) minmax(360px, 1.3fr)", gap: 16, fontSize: 13 }}>
         {/* Cliente */}
         <div>
@@ -487,16 +511,25 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
           </div>
 
           <div className="amg-card" style={{ padding: 12 }}>
-            <div style={{ fontWeight: 600, marginBottom: 8 }}>Resultado de la llamada</div>
-            {cand.telefonos.length > 1 && (
+            <div style={{ fontWeight: 600, marginBottom: 8 }}>Resultado de la gestión</div>
+            <label className="amg-label">¿Cómo se gestionó?</label>
+            <div className="amg-tv-canal" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+              <button type="button" className={`amg-btn ${!enCasa ? "primary" : ""}`} onClick={() => enCasa && cambiarCanal(false)}><Phone size={12} /> Llamada telefónica</button>
+              <button type="button" className={`amg-btn ${enCasa ? "primary" : ""}`} onClick={() => !enCasa && cambiarCanal(true)}>Técnico en casa del cliente</button>
+            </div>
+            {enCasa && (
+              <div style={{ marginBottom: 10 }}><label className="amg-label">Técnico que lo gestionó *</label>
+                <select className="amg-select amg-tv-tec-casa" style={{ width: 280 }} value={tecCasa} onChange={(e) => setTecCasa(e.target.value)}><option value="">Seleccionar...</option>{tecnicosCampo.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+            )}
+            {!enCasa && cand.telefonos.length > 1 && (
               <div style={{ marginBottom: 8 }}><label className="amg-label">Teléfono marcado</label>
                 <select className="amg-select" style={{ width: 200 }} value={f.telefono} onChange={(e) => set({ telefono: e.target.value })}>{cand.telefonos.map((t) => <option key={t}>{t}</option>)}</select></div>
             )}
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+            {!enCasa && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
               {[...RESULTADOS_NO_CONTACTO, "Contactado"].map((r) => <button key={r} className={`amg-btn ${f.resultado === r ? "primary" : ""}`} onClick={() => setResultado(r)}>{r}</button>)}
-              <span style={{ borderLeft: "1px solid var(--border)", margin: "0 4px" }} />
-              {Object.keys(RETIRA_TV).map((r) => <button key={r} className={`amg-btn ${f.resultado === r ? "primary" : ""}`} style={f.resultado === r ? undefined : { color: "var(--red)", borderColor: "var(--red)" }} title="Retira el servicio de la asignación y avisa a quienes asignan (como en Gestión preventiva)" onClick={() => setResultado(r)}>{r}</button>)}
-            </div>
+              {!cand.cerrado && <span style={{ borderLeft: "1px solid var(--border)", margin: "0 4px" }} />}
+              {!cand.cerrado && Object.keys(RETIRA_TV).map((r) => <button key={r} className={`amg-btn ${f.resultado === r ? "primary" : ""}`} style={f.resultado === r ? undefined : { color: "var(--red)", borderColor: "var(--red)" }} title="Retira el servicio de la asignación y avisa a quienes asignan (como en Gestión preventiva)" onClick={() => setResultado(r)}>{r}</button>)}
+            </div>}
 
             {retira && (
               <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> Al guardar, el servicio sale de la asignación del {ui.fmtDate(cand.fechaProg)} (queda cancelado en Carga con la causal <b>{P.CAUSAL_PREVENTIVA[retira]}</b>), no se registra oferta de TV y se avisa a quienes asignan. Lo puedes deshacer desde la agenda.</div>
@@ -514,7 +547,7 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
               <div>
                 <label className="amg-label">¿Qué respondió el cliente?</label>
                 <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
-                  {[["Aceptó", "green"], ["Indeciso", "blue"], ["No aceptó", "red"]].map(([d]) => <button key={d} className={`amg-btn ${f.decision === d ? "primary" : ""}`} onClick={() => set({ decision: d })}>{d === "Indeciso" ? "Indeciso (lo conversa el técnico en casa)" : d}</button>)}
+                  {[["Aceptó", "green"], ["Indeciso", "blue"], ["No aceptó", "red"]].filter(([d]) => !enCasa || d !== "Indeciso").map(([d]) => <button key={d} className={`amg-btn ${f.decision === d ? "primary" : ""}`} onClick={() => set({ decision: d })}>{d === "Indeciso" ? "Indeciso (lo conversa el técnico en casa)" : d}</button>)}
                 </div>
 
                 {(f.decision === "Aceptó" || f.decision === "Indeciso") && (
@@ -562,7 +595,13 @@ export function LlamadaModal({ cand, offer, cfg: cfgBase, session, canEdit, ui, 
               </div>
             )}
 
-            {respuestaWsp && (
+            {enCasa && conEjecucion && f.decision === "Aceptó" && (
+              <label className="amg-tv-ya-instalada" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+                <input type="checkbox" checked={yaInstalada} onChange={(e) => setYaInstalada(e.target.checked)} /> Ya quedó instalada: registrar el resultado y el cobro al guardar
+              </label>
+            )}
+
+            {!enCasa && respuestaWsp && (
               <WhatsappCliente key={respuestaWsp} respuesta={respuestaWsp} cfg={cfg} ui={ui} cliente={cand.cliente} telefono={f.telefono || cand.telefonos[0]}
                 valor={valorCliente ? T.fmtCOP(valorCliente) : ""} fecha={cand.fechaProg ? ui.fmtDate(cand.fechaProg) : ""} />
             )}
@@ -613,16 +652,17 @@ const SIN_TECNICO_TV = "__sin_tecnico"; // opción "Sin técnico" al registrar (
 
 const EJEC_COLOR = { Realizada: "green", "No realizada": "red", Reprogramada: "amber", Pendiente: "gray" };
 
-function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onReload, onMsg }) {
+function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onReload, onMsg, abrir, onAbierto }) {
   const hoy = ui.todayISO();
-  const [desde, setDesde] = useState(esTecnico ? addDays(hoy, -7) : hoy); // el técnico ve por defecto la última semana y lo que viene
-  const [hasta, setHasta] = useState(esTecnico ? "" : hoy);
+  const [desde, setDesde] = useState(abrir ? abrir.fecha_prog || "" : esTecnico ? addDays(hoy, -7) : hoy); // el técnico ve por defecto la última semana y lo que viene
+  const [hasta, setHasta] = useState(abrir ? abrir.fecha_prog || "" : esTecnico ? "" : hoy);
   const [estadoE, setEstadoE] = useState("");
   const [tec, setTec] = useState("");
   const [depto, setDepto] = useState("");
   const [coord, setCoord] = useState("");
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState(null);
+  const [sel, setSel] = useState(abrir || null);
+  useEffect(() => { if (abrir && onAbierto) onAbierto(); }, []);
   const [error, setError] = useState("");
   // Auditoría de las realizadas y las no realizadas (el técnico no la ve): llamada al cliente, descuento, valor y comentarios.
   const [auditorias, setAuditorias] = useState(new Map());
@@ -792,6 +832,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <span className="amg-mono" style={{ fontWeight: 600 }}>{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}Cobrar {T.fmtCOP(valorACobrar(o))}</span>
                 {o.descuento_cliente && <ui.Badge text="Con descuento" color="amber" />}
                 <span>Pago: {o.forma_pago || "-"}</span>
+                {o.gestion_en_casa && <ui.Badge text="Gestionado en casa" color="blue" />}
               </div>
               {o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
               {o.reclamo && <div style={{ fontSize: 11, color: "var(--red)", marginTop: 4 }}>reclamo</div>}
@@ -818,7 +859,7 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                 <td>{o.cliente}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{o.ciudad}</div></td>
                 <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(o.fecha_prog)}</td>
                 <td>{o.sin_tecnico ? <ui.Badge text="Sin técnico" color="gray" /> : tecName[tecDe(o)] || <span style={{ color: "var(--text-faint)" }}>sin técnico</span>}<Devuelto ui={ui} motivo={motivoDevuelto(o)} /></td>
-                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} /><div style={{ fontSize: 11 }} className="amg-mono">{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
+                <td><ui.Badge text={o.estado} color={ESTADO_COLOR[o.estado]} />{o.gestion_en_casa && <div className="amg-tv-en-casa" style={{ fontSize: 10.5, color: "var(--accent)" }}>gestionado en casa</div>}<div style={{ fontSize: 11 }} className="amg-mono">{T.textoPulgadas(o) ? `${T.textoPulgadas(o)} · ` : ""}{T.fmtCOP(valorACobrar(o))}</div>{descuentoDe(o)}</td>
                 <td>{o.forma_pago || "-"}</td>
                 <td><ui.Badge text={ejecDe(o)} color={EJEC_COLOR[ejecDe(o)]} />{o.estado === "Indeciso" && o.convertido_en_casa !== null && o.convertido_en_casa !== undefined && <div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{o.convertido_en_casa ? "aceptó en casa" : "no aceptó en casa"}</div>}
                   {o.reclamo && <div style={{ fontSize: 10.5, color: "var(--red)" }}>reclamo</div>}</td>

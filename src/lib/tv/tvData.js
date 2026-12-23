@@ -10,7 +10,7 @@ import { DATOS_PAGO, TEXTO_CUENTA, conCuentaVigente } from "./cuentaComercial.js
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
 
 export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
-const errorOferta = (e) => new Error(/televisores/i.test(e.message) ? FALTA_SQL_TVS : e.message);
+const errorOferta = (e) => new Error(/televisores/i.test(e.message) ? FALTA_SQL_TVS : /en_casa/i.test(e.message) ? "Para registrar la gestión del técnico en casa falta correr el SQL 120 en Supabase." : e.message);
 
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toUpperCase();
 
@@ -207,10 +207,14 @@ export const telefonosDe = (txt) => [...new Set(String(txt || "").match(/\d{7,}/
 
 // Servicios con panel/centro de TV cargados en Asignación y todavía no finalizados: una entrada por servicio (cliente).
 // No entran los que no son un armado (desarme, empaque, recogida, garantía, cambio de pieza): no hay TV que instalar. Si el servicio ya tiene una oferta (conOferta) se sigue mostrando, para no perder esa gestión.
-export function buildQueue(services, cfg, conOferta = new Set()) {
+export function buildQueue(services, cfg, conOferta = new Set(), { cerrados = false } = {}) {
   const m = new Map();
-  (services || []).forEach((s) => {
-    if (!s.servicioExterno || s.finalizedAt || !s.asig || !["Pendiente", "En gestión"].includes(s.estadoGestion)) return;
+  // En los cerrados manda el día más reciente del servicio.
+  const lista = cerrados ? [...(services || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))) : services || [];
+  lista.forEach((s) => {
+    if (!s.servicioExterno || !s.asig || (cerrados && s.asig.anulada)) return;
+    const abierto = !s.finalizedAt && ["Pendiente", "En gestión"].includes(s.estadoGestion);
+    if (cerrados ? abierto : !abierto) return;
     // A un cliente particular ya se le preguntó por la instalación al cotizar (Comercial → Leads): no entra a la agenda de llamadas.
     const tv = esProductoTv(s.asig, cfg) && (conOferta.has(String(s.servicioExterno)) || (!sinMontajeTv(s.asig) && plain(s.asig.empresa) !== "PARTICULAR"));
     const g = m.get(s.servicioExterno) || { servicio: s.servicioExterno, cliente: s.clienteNombre || "", telefonos: telefonosDe(s.asig.telefono), telefonoTxt: s.asig.telefono || "",
@@ -227,6 +231,46 @@ export function buildQueue(services, cfg, conOferta = new Set()) {
     m.set(s.servicioExterno, g);
   });
   return [...m.values()].filter((g) => g.hayTv);
+}
+
+// La agenda completa: los servicios abiertos y, además, los de días anteriores (al cerrar el día en Carga salen de la cola), para poder
+// seguir gestionándolos. Los cerrados sin ninguna gestión se muestran desde `desdeSinGestion`; los que ya tienen gestión, siempre.
+export function colaAgenda(services, cfg, offers, desdeSinGestion) {
+  const conOferta = new Set((offers || []).map((o) => String(o.servicio)));
+  const abiertos = buildQueue(services, cfg, conOferta);
+  const vistos = new Set(abiertos.map((g) => String(g.servicio)));
+  const cerrados = buildQueue(services, cfg, conOferta, { cerrados: true })
+    .filter((g) => !vistos.has(String(g.servicio)) && (conOferta.has(String(g.servicio)) || String(g.fechaProg) >= desdeSinGestion));
+  cerrados.forEach((g) => vistos.add(String(g.servicio)));
+  // Gestiones cuyo servicio ya no está en Carga: se arman con lo que guardó la gestión.
+  const soloOferta = (offers || []).filter((o) => o.fecha_prog && !esParticular(o.servicio) && !vistos.has(String(o.servicio))).map((o) => ({
+    servicio: o.servicio, cliente: o.cliente || "", telefonos: telefonosDe(o.telefonos), telefonoTxt: o.telefonos || "", direccion: o.direccion || "", ciudad: o.ciudad || "", barrio: "", zona: "",
+    departamento: o.departamento || "", region: o.region ?? null, fechaProg: o.fecha_prog, createdAt: o.created_at, productos: String(o.productos || "").split(" · ").filter(Boolean),
+    tipoArmado: [], registros: [], retirado: null, tecnicoId: o.tecnico_id || null, tecnicoNombre: "", hayTv: true,
+  }));
+  return [...abiertos, ...[...cerrados, ...soloOferta].map((g) => ({ ...g, cerrado: true }))];
+}
+
+// Por qué un número de servicio no sale en la agenda (se muestra al buscarlo).
+export function porQueNoEsta(services, cfg, numero) {
+  const regs = (services || []).filter((s) => String(s.servicioExterno) === String(numero)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (!regs.length) return "no está en la base de Carga. Revisa el número; si es un servicio particular, búscalo en la pestaña Particulares.";
+  const vivos = regs.filter((s) => s.asig && !s.asig.anulada);
+  if (!vivos.length) {
+    const anulado = regs.find((s) => s.asig && s.asig.anulada);
+    return anulado ? `sus registros están anulados en Carga (${anulado.asig.anulada.motivo || "sin motivo"}).` : "no tiene datos de la asignación.";
+  }
+  const deTv = vivos.filter((s) => esProductoTv(s.asig, cfg));
+  if (!deTv.length) return `su producto no está clasificado como de TV: ${vivos[0].asig.producto || "sin producto"} (línea ${vivos[0].asig.linea || "-"}, sublínea ${vivos[0].asig.sublinea || "-"}).`;
+  if (deTv.every((s) => sinMontajeTv(s.asig) || plain(s.asig.empresa) === "PARTICULAR")) return "su producto no lleva montaje de TV o es de un cliente particular.";
+  return `es del ${String(deTv[0].date).split("-").reverse().join("/")}: los servicios cerrados sin ninguna gestión solo se muestran 30 días.`;
+}
+
+// Cuándo volver a llamar a quien no contesta: en la tarde (desde el mediodía) queda para el día siguiente a las 8:00; en la mañana, unas horas después.
+export function proximaPorDefecto(cfg, ahora = new Date()) {
+  if (ahora.getHours() < 12) return new Date(ahora.getTime() + cfg.horasRellamada * 3600e3);
+  const d = new Date(ahora); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0);
+  return d;
 }
 
 /* ------------------------------ Ofertas y llamadas ------------------------------ */
@@ -298,6 +342,9 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
     objecion: llamada.decision === "No aceptó" ? (llamada.objecion || null) : (offer ? offer.objecion : null),
     observacion: llamada.nota || (offer ? offer.observacion : null),
   };
+  // Gestión del técnico en casa del cliente (sql/120): queda con su nombre.
+  if (llamada.enCasa) Object.assign(row, { gestion_en_casa: true, tecnico_id: llamada.enCasa.tecnicoId, sin_tecnico: false });
+  else if (offer && offer.gestion_en_casa) row.gestion_en_casa = false; // una llamada posterior reemplaza la gestión en casa
   if (!offer) {
     Object.assign(row, {
       fecha_prog: cand.fechaProg || null, cliente: cand.cliente, telefonos: cand.telefonoTxt, direccion: cand.direccion, ciudad: cand.ciudad,
@@ -324,6 +371,7 @@ export async function registrarLlamada({ cand, offer, cfg, llamada, datos, sessi
   const { error: e2 } = await supabase.from("tv_calls").insert({
     offer_id: saved.id, servicio: String(cand.servicio), gestor_id: session.id, telefono: llamada.telefono || null, resultado: llamada.resultado,
     decision: llamada.resultado === "Contactado" ? llamada.decision : null, objecion: llamada.objecion || null, nota: llamada.nota || null, proxima_llamada: llamada.proxima || null,
+    ...(llamada.enCasa ? { en_casa: true } : {}),
     // Cuánto pagaría quien responde "Lo hago yo mismo" (sql/113).
     ...(llamada.dispuesto ? { dispuesto_respuesta: llamada.dispuesto.respuesta, dispuesto_pagar: llamada.dispuesto.valor } : {}),
   });
@@ -666,7 +714,8 @@ export function tendenciaConcrecion(offers, { por = "dia", hoy, dias = 30, meses
 /* ------------------------------- Indicadores ------------------------------- */
 
 // Indicadores a partir de las llamadas y ofertas de un rango. Una oferta cuenta una vez, con su última decisión del rango.
-export function calcIndicadores(calls, offers, usuarios = {}) {
+export function calcIndicadores(todas, offers, usuarios = {}) {
+  const calls = todas.filter((c) => !c.en_casa); // los indicadores son de llamadas: lo gestionado por el técnico en casa no cuenta
   const offerById = new Map(offers.map((o) => [o.id, o]));
   const porOferta = new Map();
   [...calls].sort((a, b) => String(a.called_at).localeCompare(String(b.called_at))).forEach((c) => {

@@ -73,7 +73,7 @@ export default function GestionTelefonica({ db, session, persist, addAudit, ui, 
 
   const usuarios = useMemo(() => Object.fromEntries((db.users || []).map((u) => [u.id, u.name])), [db.users]);
   const offerBy = useMemo(() => new Map(tv.offers.map((o) => [String(o.servicio), o])), [tv.offers]);
-  const queueTv = useMemo(() => (tv.cfg ? T.buildQueue(db.services, tv.cfg, new Set(tv.offers.map((o) => String(o.servicio)))) : []), [db.services, tv.cfg, tv.offers]);
+  const queueTv = useMemo(() => (tv.cfg ? T.colaAgenda(db.services, tv.cfg, tv.offers, hoy) : []), [db.services, tv.cfg, tv.offers, hoy]);
   const cancelados = useMemo(() => A.completarCancelados(A.agruparCancelados(soloBiver(cancel.filas, db.technicians).filas), cancel.clientes, cancel.auditorias), [cancel, db.technicians]);
   // Técnico de una instalación: el registrado en la oferta; si no, el del servicio en Carga o el del histórico. "Sin técnico" no se le atribuye a nadie.
   const tecnicoDe = useMemo(() => {
