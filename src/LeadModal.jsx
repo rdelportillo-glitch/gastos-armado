@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { AlertTriangle, Ban, Check, Plus, X, CalendarPlus, Copy, MessageCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import * as T from "./lib/tarifas";
 import * as G from "./lib/leads";
@@ -47,7 +47,7 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
             : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono o @usuario para abrir WhatsApp</span>}
         </span>
       </div>
-      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
+      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(clave === "gracias" ? 16 : 7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
       {usuario && <div className="amg-guion-usuario" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Si el enlace no abre el chat, busca @{usuario} en WhatsApp y pega el mensaje: al abrir queda copiado.</div>}
     </div>
   );
@@ -126,7 +126,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     departamento: f.departamento || "tu departamento",
     direccion: [orden?.address || f.direccion, orden?.neighborhood || f.barrio, orden?.city || f.ciudad].map((x) => String(x || "").trim()).filter(Boolean).join(", "),
     recibe: String(orden?.customer_name || f.nombre || "").trim(), cuentas: cuentasDePago(guiones, tvCfg.datosPago),
-    valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
+    valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), pagado: G.cop(G.cobrado(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
   const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
 
@@ -408,7 +408,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 
       {!aparte && paso === "cobro" && (
         lead && G.seCobra({ ...ficha, resultado: lead.resultado })
-          ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 && <>{guion("cobro", "Cobro")}{faltanCuentas}</>}</Cobro>
+          ? <Cobro lead={{ ...lead, ...cobro }} session={session} ui={ui} onCobro={async (cambios, detalle) => { const out = await onCobro(lead, cambios, detalle); setCobro({ pagos: out.pagos || [], valor_cobrar: out.valor_cobrar ?? null }); }}>{G.saldo(ficha) > 0 ? <>{guion("cobro", "Cobro")}{faltanCuentas}</> : G.cobrado(ficha) > 0 && <div className="amg-c-gracias"><div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--green)", marginTop: 10 }}>Pago completo: envíale el agradecimiento para cerrar la conversación.</div>{guion("gracias", "Agradecimiento por el pago")}</div>}</Cobro>
           : <div className="amg-m-sincobro" style={{ fontSize: 12.5, color: "var(--text-faint)" }}>El cobro se habilita cuando la conversación queda guardada como <b>Efectiva</b> o con el servicio programado.</div>
       )}
     </ui.Modal>
@@ -424,6 +424,11 @@ function Cobro({ lead, session, ui, onCobro, children }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const total = G.valorCobrar(lead), pagado = G.cobrado(lead), pendiente = G.saldo(lead), estado = G.estadoCobro(lead);
+  const pie = useRef(null), saldoAntes = useRef(pendiente);
+  useEffect(() => {
+    if (saldoAntes.current > 0 && pendiente === 0) pie.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    saldoAntes.current = pendiente;
+  }, [pendiente]);
 
   const hacer = async (cambios, detalle) => {
     setBusy(true); setError("");
@@ -483,7 +488,7 @@ function Cobro({ lead, session, ui, onCobro, children }) {
           ))}</tbody>
         </table>
       )}
-      {children}
+      <div ref={pie}>{children}</div>
     </div>
   );
 }
