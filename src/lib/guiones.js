@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const CLAVE = "guiones_leads";
 
-// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {web} {catalogo}
+// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {pagado} {web} {catalogo}
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
@@ -12,7 +12,7 @@ export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las p
 const RENGLON_WEB = "\nConoce nuestros servicios en nuestra página web: {web}";
 const RENGLON_CATALOGO = "\nTe compartimos nuestro catálogo: {catalogo}";
 const ENLACES = RENGLON_WEB + RENGLON_CATALOGO;
-const DE_CIERRE = ["programado", "sinCobertura", "despedida", "inactividad", "fabricacion", "sinDepartamento"];
+const DE_CIERRE = ["gracias", "programado", "sinCobertura", "despedida", "inactividad", "fabricacion", "sinDepartamento"];
 // También cuando el texto guardado en la pestaña Guiones es anterior y no los trae.
 function conEnlaces(pasos) {
   const out = { ...pasos };
@@ -31,6 +31,7 @@ export const PASOS_GUION = [
   { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, un número de teléfono de contacto, la dirección completa y la fecha que prefieres." },
   { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
   { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
+  { key: "gracias", titulo: "Pago recibido · agradecimiento y catálogo", texto: "{nombre}, ¡recibimos tu pago de {pagado}! 🎉 Muchísimas gracias.\n\nPara nosotros no eres un cliente más: desde hoy haces parte de la familia Biver 🧡 Gracias por abrirnos las puertas de tu hogar.\n\nCon *Biver Home* queremos acompañarte a tener la casa que sueñas: armado, desarme, instalación de TV y más, con gente de confianza. 🏡\n\n✨ Antójate con nuestro catálogo: {catalogo}\n🌐 Conoce más de nosotros: {web}\n\n¿Un familiar o un amigo necesita una mano en casa? Recomiéndanos: en la familia Biver siempre hay espacio para uno más. 🙌\n\nAquí estamos para lo que necesites. ¡Un abrazo!" },
   { key: "sinCobertura", titulo: "Sin cobertura", texto: "Gracias por escribirnos, {nombre}. Por ahora no tenemos cobertura en {ciudad}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
   { key: "seguimiento", titulo: "Seguimiento", texto: "Hola {nombre}, soy {asesor} de Biver. ¿Pudiste revisar la cotización de {valor}? Quedo atento para programarte el servicio cuando quieras." },
   { key: "recordatorio1", titulo: "Sin respuesta · recordatorio 1", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Quedamos pendientes de tu respuesta. ¿Te ayudo con la cotización de tu armado?" },
