@@ -81,6 +81,15 @@ export default function TableroVentas({ db, ui }) {
   const serie = useMemo(() => (rangoOk ? X.serieTiempo({ ...base, desde: f.desde, hasta: f.hasta }) : []), [datos, auditorias, particulares, costos, f]);
   const nombreTec = useMemo(() => Object.fromEntries((db.technicians || []).map((t) => [t.id, t.name])), [db.technicians]);
   const tecnicos = useMemo(() => (rangoOk ? X.porTecnico({ ...base, desde: f.desde, hasta: f.hasta, nombreDe: (id) => nombreTec[id] || "Sin técnico" }) : []), [datos, auditorias, particulares, costos, f, nombreTec]);
+  // Por departamento: el del servicio; una venta sin servicio registrado cuenta en el departamento del técnico.
+  const departamentos = useMemo(() => {
+    if (!rangoOk) return { filas: [], antes: new Map() };
+    const deServicio = new Map((db.services || []).filter((s) => s.servicioExterno && s.departamentoExterno).map((s) => [String(s.servicioExterno), s.departamentoExterno]));
+    const deTecnico = Object.fromEntries((db.technicians || []).map((t) => [t.id, t.department || ""]));
+    const datosDe = (desde, hasta) => X.porDepartamento({ ...base, desde, hasta, deptoDeVenta: (v) => (v.servicio && deServicio.get(String(v.servicio).trim())) || deTecnico[v.technicianId] || "", deptoDeTecnico: (id) => deTecnico[id] || "" });
+    return { filas: datosDe(f.desde, f.hasta), antes: new Map(datosDe(previo.desde, previo.hasta).map((d) => [d.clave, d])) };
+  }, [datos, auditorias, particulares, costos, f, db.services, db.technicians]);
+  const sumaDeptos = (k) => departamentos.filas.reduce((s, d) => s + d[k], 0);
   const productosAnt = useMemo(() => new Map(((ant && ant.productos) || []).map((p) => [p.productId, p])), [ant]);
 
   // Proyección del Full Fresh diluido con el precio y el costo reales (o los de la presentación si todavía no hay ventas).
@@ -109,6 +118,8 @@ export default function TableroVentas({ db, ui }) {
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
     add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
       ...act.productos.map((p) => [p.nombre, p.unidades, p.venta, p.costoUnidad, p.costo, p.comision, p.comisionRestada, p.ganancia, p.venta > 0 ? p.ganancia / p.venta : ""])], [36, 10, 14, 14, 14, 18, 22, 14, 10]);
+    add("Por departamento", [["Departamento", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Servicios particulares", "Venta particulares", "Ganancia particulares", "Venta total", "Ganancia Biver"],
+      ...departamentos.filas.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.ventaDescuentos, t.descuentos, t.particulares, t.ventaParticulares, t.gananciaParticulares, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 16, 14, 14, 16, 16, 16, 16]);
     add("Por técnico", [["Técnico", "Productos vendidos (uds)", "Venta productos", "Ganancia productos", "Televisores instalados", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Servicios particulares", "Venta particulares", "Ganancia particulares", "Venta total", "Ganancia Biver"],
       ...tecnicos.map((t) => [t.nombre, t.unidades, t.ventaProductos, t.gananciaProductos, t.tvs, t.ventaTv, t.gananciaTv, t.ventaDescuentos, t.descuentos, t.particulares, t.ventaParticulares, t.gananciaParticulares, t.venta, t.ganancia])], [30, 14, 16, 16, 14, 14, 16, 16, 14, 14, 16, 16, 16, 16]);
     add("Tendencia", [["Período", "Unidades de producto", "Venta productos", "Ganancia productos", "Cobrado TV", "Enviado a Biver TV", "Venta auditorías", "Descuentos", "Venta particulares", "Ganancia particulares", "Venta total", "Ganancia Biver"],
@@ -128,7 +139,7 @@ export default function TableroVentas({ db, ui }) {
         <select className="amg-select amg-tab-incluir" style={{ width: 300 }} value={f.incluir} onChange={(e) => setF({ ...f, incluir: e.target.value })} title="Los descuentos que el técnico no aceptó («No aplica») nunca se cuentan">
           <option value={X.INCLUIR_VALIDADOS}>Descuentos: solo los que aplicaron</option><option value={X.INCLUIR_TODOS}>Descuentos: incluir también por validar</option>
         </select>
-        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!act} items={[{ label: "Excel (resumen, producto, técnico y tendencia)", onClick: exportarExcel }]} /></span>
+        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!act} items={[{ label: "Excel (resumen, producto, departamento, técnico y tendencia)", onClick: exportarExcel }]} /></span>
       </div>
       {!rangoOk && <div className="amg-alert warn"><AlertTriangle size={14} /> Elige un período válido (la fecha «desde» no puede ser posterior a «hasta»).</div>}
       {rangoOk && cargando && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando...</div>}
@@ -203,6 +214,23 @@ export default function TableroVentas({ db, ui }) {
               {act.productos.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay ventas de productos en este período.</td></tr>}
             </tbody>
           </TablaOrdenable>
+        </div>
+
+        <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
+          <div style={{ padding: "12px 14px 0", fontWeight: 600 }}>Por departamento</div>
+          <TablaOrdenable className="amg-table amg-tab-departamentos" style={{ fontSize: 12.5 }}>
+            <thead><tr><th>Departamento</th><th style={th}>Productos (uds)</th><th style={th}>Venta productos</th><th style={th}>TV instalados</th><th style={th}>Enviado a Biver (TV)</th><th style={th}>Descuentos</th><th style={th}>Particulares</th><th style={th}>Venta total</th><th style={th}>Ganancia Biver</th><th style={th}>% de la ganancia</th><th>Ganancia vs período anterior</th></tr></thead>
+            <tbody>
+              {departamentos.filas.map((t) => (
+                <tr key={t.clave}><td>{t.nombre}</td><td className="amg-mono" style={th}>{t.unidades || "-"}</td><td className="amg-mono" style={th}>{t.ventaProductos ? fmtCOP(t.ventaProductos) : "-"}</td><td className="amg-mono" style={th}>{t.tvs || "-"}</td>
+                  <td className="amg-mono" style={th}>{t.gananciaTv ? fmtCOP(t.gananciaTv) : "-"}</td><td className="amg-mono" style={th}>{t.descuentos ? fmtCOP(t.descuentos) : "-"}</td><td className="amg-mono" style={th}>{t.particulares ? `${t.particulares} · ${fmtCOP(t.gananciaParticulares)}` : "-"}</td><td className="amg-mono" style={th}>{fmtCOP(t.venta)}</td><td className="amg-mono" style={{ ...th, fontWeight: 700 }}>{fmtCOP(t.ganancia)}</td>
+                  <td className="amg-mono" style={th}>{act.total.ganancia > 0 ? pct(t.ganancia / act.total.ganancia) : "-"}</td><td style={{ fontSize: 12 }}><Delta v={X.variacion(t.ganancia, (departamentos.antes.get(t.clave) || {}).ganancia)} sufijo="" /></td></tr>
+              ))}
+              {departamentos.filas.length > 0 && <tr style={{ fontWeight: 700 }}><td>TOTAL</td><td className="amg-mono" style={th}>{sumaDeptos("unidades") || "-"}</td><td className="amg-mono" style={th}>{fmtCOP(sumaDeptos("ventaProductos"))}</td><td className="amg-mono" style={th}>{sumaDeptos("tvs") || "-"}</td><td className="amg-mono" style={th}>{fmtCOP(sumaDeptos("gananciaTv"))}</td><td className="amg-mono" style={th}>{fmtCOP(sumaDeptos("descuentos"))}</td><td className="amg-mono" style={th}>{sumaDeptos("particulares") ? `${sumaDeptos("particulares")} · ${fmtCOP(sumaDeptos("gananciaParticulares"))}` : "-"}</td><td className="amg-mono" style={th}>{fmtCOP(sumaDeptos("venta"))}</td><td className="amg-mono" style={th}>{fmtCOP(sumaDeptos("ganancia"))}</td><td className="amg-mono" style={th}>100%</td><td style={{ fontSize: 12 }}><Delta v={X.variacion(act.total.ganancia, ant.total.ganancia)} sufijo="" /></td></tr>}
+              {departamentos.filas.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Sin movimientos en este período.</td></tr>}
+            </tbody>
+          </TablaOrdenable>
+          <div style={{ padding: "0 14px 12px", fontSize: 11.5, color: "var(--text-faint)", lineHeight: 1.6 }}>Cada venta, instalación o descuento cuenta en el departamento del servicio. Las ventas sin número de servicio (y los descuentos sin instalación registrada) cuentan en el departamento del técnico.</div>
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
