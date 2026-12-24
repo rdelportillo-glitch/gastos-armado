@@ -107,6 +107,13 @@ export async function restaurarHistoryRow(id) {
   return data;
 }
 
+// Todos los registros de un número de servicio (sus otros productos y los de otros días), para corregir el número en todos.
+export async function filasDeServicio(servicio) {
+  const { data, error } = await supabase.from("assignment_history").select("*").eq("servicio", String(servicio));
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
 // Edición de un registro del histórico (solo administrador; la política de la tabla ya permite actualizar a admin y operador).
 export async function updateHistoryRow(id, patch) {
   const { data, error } = await supabase.from("assignment_history").update(patch).eq("id", id).select().single();

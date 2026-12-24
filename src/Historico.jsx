@@ -3,8 +3,8 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import { Download, AlertTriangle, Pencil, History, Ban, RotateCcw, CalendarClock, Check } from "lucide-react";
 import { gestionDeCausal } from "./lib/asignacion/cierreColumnas";
 import CambiosRegistros from "./CambiosRegistros";
-import { fetchHistory, aggregateHistory, loadRegionInfo, updateHistoryRow, anularHistoryRow, restaurarHistoryRow } from "./lib/asignacion/history";
-import { CSV_CARGA_HEADERS, filasCsvDeHistorico, camposCierreDeHistorico, parcharFilaCsv, causalDelHistorico } from "./lib/asignacion/csvCarga";
+import { fetchHistory, aggregateHistory, loadRegionInfo, updateHistoryRow, filasDeServicio, anularHistoryRow, restaurarHistoryRow } from "./lib/asignacion/history";
+import { CSV_CARGA_HEADERS, filasCsvDeHistorico, camposCierreDeHistorico, parcharFilaCsv, filaCsvConServicio, causalDelHistorico } from "./lib/asignacion/csvCarga";
 import { ddmmyyyy } from "./lib/asignacion/outputs";
 import { fechasDeArmado, pqrPorSolicitud, solicitudDeServicio } from "./lib/armados/armadosHistorico";
 import { useZonaCoord } from "./lib/useCoordinadores";
@@ -32,38 +32,58 @@ function Panel({ title, children }) {
   return <div className="amg-card" style={{ padding: 14 }}><div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>{title}</div>{children}</div>;
 }
 
-// Editar un registro del histórico (solo administrador). Corrige lo que se cerró mal: técnico, resultado, causales, diagnóstico, datos del cliente y notas.
+// Editar un registro del histórico (solo administrador). Corrige lo que se cerró mal: número de servicio, técnico, resultado, causales, diagnóstico, datos del cliente y notas.
 // Recalcula las columnas de cierre y la fila guardada del CSV, y deja la edición en la auditoría.
 function EditarHistoricoModal({ ui, db, row, onClose, onSave }) {
   const apoyoMatch = row.helper_name ? db.technicians.find((t) => t.name === row.helper_name) : null;
   const [f, setF] = useState({
     technician_id: row.technician_id || "", apoyoId: apoyoMatch ? apoyoMatch.id : "", resultado: row.resultado, estado_extreme: row.estado_extreme || "", causal_extreme: row.causal_extreme || "",
     causal_auditada: row.causal_auditada || "", diagnostico: row.diagnostico || "", cliente: row.cliente || "", direccion: row.direccion || "", ciudad: row.ciudad || "", barrio: row.barrio || "",
-    notas: row.notas || "", solucion: row.solucion || "", primer_piso: row.primer_piso || "",
+    notas: row.notas || "", solucion: row.solucion || "", primer_piso: row.primer_piso || "", servicio: String(row.servicio || ""),
   });
+  // Número de servicio. Los códigos internos (instalaciones de TV de particulares y solicitudes de armado en almacén) no se cambian: de ellos cuelga su gestión.
+  const esCodigoInterno = (n) => esParticular(n) || !!solicitudDeServicio(n);
+  const numeroFijo = esCodigoInterno(row.servicio);
+  const numero = f.servicio.trim();
+  const cambiaNumero = !numeroFijo && numero !== String(row.servicio);
+  const [otros, setOtros] = useState([]); // otros registros del mismo servicio y cliente (más productos u otros días)
+  const [enTodos, setEnTodos] = useState(true);
+  useEffect(() => {
+    if (numeroFijo) return undefined;
+    let alive = true;
+    filasDeServicio(row.servicio).then((rs) => { if (alive) setOtros(rs.filter((x) => x.id !== row.id && plano(x.cliente) === plano(row.cliente))); }).catch(() => {});
+    return () => { alive = false; };
+  }, [row.id]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const techOpts = db.technicians.map((t) => ({ value: t.id, label: t.name, sublabel: `${t.code} · ${t.status}` }));
   const causales = [...new Set([...(db.causales || []).filter((c) => c.active).map((c) => c.name), ...(f.causal_auditada ? [f.causal_auditada] : [])])].sort((a, b) => a.localeCompare(b, "es"));
   const guardar = async () => {
+    if (cambiaNumero && !numero) { setError("Escribe el número de servicio."); return; }
+    if (cambiaNumero && esCodigoInterno(numero)) { setError("Ese número es un código interno de la plataforma; escribe el número del servicio."); return; }
     setBusy(true); setError("");
     try {
       const tec = db.technicians.find((t) => t.id === f.technician_id);
       const apoyo = db.technicians.find((t) => t.id === f.apoyoId);
       const nuevo = {
-        ...row, technician_id: tec ? tec.id : null, technician_name: tec ? tec.name : (f.technician_id === (row.technician_id || "") ? row.technician_name : null), helper_name: apoyo ? apoyo.name : null,
+        ...row, servicio: cambiaNumero ? numero : row.servicio, technician_id: tec ? tec.id : null, technician_name: tec ? tec.name : (f.technician_id === (row.technician_id || "") ? row.technician_name : null), helper_name: apoyo ? apoyo.name : null,
         resultado: f.resultado, estado_extreme: f.estado_extreme || null, causal_extreme: f.causal_extreme.trim() || null, causal_auditada: causalDelHistorico({ ...row, causal_auditada: f.causal_auditada }) || null, diagnostico: f.diagnostico.trim() || null,
         cliente: f.cliente.trim() || null, direccion: f.direccion.trim() || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null,
         notas: f.notas.trim() || null, solucion: f.solucion.trim() || null, primer_piso: f.primer_piso || null,
       };
       const patch = {
-        technician_id: nuevo.technician_id, technician_name: nuevo.technician_name, helper_name: nuevo.helper_name, resultado: nuevo.resultado, estado_extreme: nuevo.estado_extreme,
+        ...(cambiaNumero ? { servicio: numero } : {}), technician_id: nuevo.technician_id, technician_name: nuevo.technician_name, helper_name: nuevo.helper_name, resultado: nuevo.resultado, estado_extreme: nuevo.estado_extreme,
         causal_extreme: nuevo.causal_extreme, causal_auditada: nuevo.causal_auditada, diagnostico: nuevo.diagnostico, cliente: nuevo.cliente, direccion: nuevo.direccion, ciudad: nuevo.ciudad, barrio: nuevo.barrio,
         notas: nuevo.notas, solucion: nuevo.solucion, primer_piso: nuevo.primer_piso, ...camposCierreDeHistorico(nuevo, row),
       };
       if (Array.isArray(row.fila_csv)) patch.fila_csv = parcharFilaCsv(row.fila_csv, { ...nuevo, ...patch }, row, { technicians: db.technicians, causales: db.causales });
+      if (cambiaNumero && patch.fila_csv) patch.fila_csv = filaCsvConServicio(patch.fila_csv, numero);
+      const demas = [];
+      if (cambiaNumero && enTodos) {
+        for (const o of otros) demas.push(await updateHistoryRow(o.id, { servicio: numero, ...(Array.isArray(o.fila_csv) ? { fila_csv: filaCsvConServicio(o.fila_csv, numero) } : {}) }));
+      }
       const guardado = await updateHistoryRow(row.id, patch);
-      onSave(guardado, row);
+      onSave(guardado, row, demas, cambiaNumero && enTodos);
     } catch (e) { setError(e.message || String(e)); setBusy(false); }
   };
   const lbl = (t) => <label className="amg-label">{t}</label>;
@@ -72,6 +92,12 @@ function EditarHistoricoModal({ ui, db, row, onClose, onSave }) {
       footer={<><button className="amg-btn" disabled={busy} onClick={onClose}>Cancelar</button><button className="amg-btn primary" disabled={busy} onClick={guardar}>{busy ? "Guardando..." : "Guardar"}</button></>}>
       <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 10 }}>{ui.fmtDate(row.day)} · {row.producto || "-"}. Corrige lo que se cerró mal; las columnas de cierre y el CSV del histórico se actualizan. Queda registrado en la auditoría.</div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div>{lbl("Número de servicio")}<input className="amg-input amg-mono amg-hist-numero" value={f.servicio} disabled={numeroFijo} onChange={(e) => setF({ ...f, servicio: e.target.value })} />
+          {numeroFijo && <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>Es un código interno de la plataforma: no se cambia.</div>}</div>
+        <div style={{ alignSelf: "end", fontSize: 12, color: "var(--text-dim)", paddingBottom: 6 }}>
+          {cambiaNumero && otros.length > 0 && <label style={{ display: "flex", gap: 6, alignItems: "flex-start" }}><input type="checkbox" checked={enTodos} onChange={(e) => setEnTodos(e.target.checked)} />
+            <span>Cambiarlo también en {otros.length === 1 ? "el otro registro" : `los otros ${otros.length} registros`} del {row.servicio} de este cliente</span></label>}
+        </div>
         <div>{lbl("Técnico")}<ui.SearchSelect options={[{ value: "", label: "Sin técnico" }, ...techOpts]} value={f.technician_id} onChange={(v) => setF({ ...f, technician_id: v })} placeholder="Buscar técnico..." /></div>
         <div>{lbl("Apoyo")}<ui.SearchSelect options={[{ value: "", label: "Sin apoyo" }, ...techOpts]} value={f.apoyoId} onChange={(v) => setF({ ...f, apoyoId: v })} placeholder="Buscar técnico..." /></div>
         <div>{lbl("Resultado")}<select className="amg-select" value={f.resultado} onChange={(e) => setF({ ...f, resultado: e.target.value })}><option>Realizado</option><option>No realizado</option></select></div>
@@ -553,12 +579,20 @@ export default function HistoricoModule({ db, ui, session, persist, addAudit }) 
             </ui.Modal>
           )}
           {cambiosOpen && <CambiosRegistros db={db} ui={ui} modulo="historico" initialQ={servicioQ} onClose={() => setCambiosOpen(false)} />}
-          {editando && <EditarHistoricoModal ui={ui} db={db} row={editando} onClose={() => setEditando(null)} onSave={(guardado, antes) => {
-            setRows((rs) => rs.map((x) => (x.id === guardado.id ? guardado : x)));
+          {editando && <EditarHistoricoModal ui={ui} db={db} row={editando} onClose={() => setEditando(null)} onSave={(guardado, antes, demas, todosDelServicio) => {
+            const nuevas = new Map([guardado, ...demas].map((x) => [x.id, x]));
+            setRows((rs) => rs.map((x) => nuevas.get(x.id) || x));
             setEditando(null);
-            const cambios = ["technician_name", "helper_name", "resultado", "estado_extreme", "causal_extreme", "causal_auditada", "diagnostico", "cliente", "direccion", "ciudad", "barrio", "notas", "solucion", "primer_piso"]
+            // Si cambió el número, también cambia en Carga (mismos registros; con la casilla marcada, todos los del servicio de ese cliente).
+            let services = db.services;
+            if (String(antes.servicio) !== String(guardado.servicio)) {
+              const ids = new Set([guardado, ...demas].map((x) => x.service_id));
+              services = (db.services || []).map((s) => (String(s.servicioExterno) === String(antes.servicio) && (ids.has(s.id) || (todosDelServicio && plano(s.clienteNombre) === plano(antes.cliente)))
+                ? { ...s, servicioExterno: String(guardado.servicio) } : s));
+            }
+            const cambios = ["servicio", "technician_name", "helper_name", "resultado", "estado_extreme", "causal_extreme", "causal_auditada", "diagnostico", "cliente", "direccion", "ciudad", "barrio", "notas", "solucion", "primer_piso"]
               .filter((k) => (antes[k] || "") !== (guardado[k] || "")).map((k) => `${k}: ${antes[k] || "-"} → ${guardado[k] || "-"}`).join("; ");
-            if (persist && addAudit) persist(addAudit(db, { userId: session.id, action: "Edición de histórico de asignación", record: `${antes.servicio} · ${antes.day}`, oldValue: antes.producto || "-", newValue: cambios.slice(0, 480) || "sin cambios" }));
+            if (persist && addAudit) persist(addAudit({ ...db, services }, { userId: session.id, action: "Edición de histórico de asignación", record: `${antes.servicio} · ${antes.day}`, oldValue: antes.producto || "-", newValue: cambios.slice(0, 480) || "sin cambios" }));
           }} />}
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 10 }}>Efectividad = productos realizados sobre productos asignados. Movimientos = direcciones distintas atendidas el mismo día. Lo no realizado vuelve a pendientes para reasignarse; este histórico conserva el resultado de cada día tal como se cerró. Las «TV efectiva» salen de Instalación de TV: suman en productividad, no cuentan como producto ni van en el CSV del detalle.</div>
         </>

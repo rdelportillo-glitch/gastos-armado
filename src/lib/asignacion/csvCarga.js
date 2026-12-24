@@ -86,6 +86,12 @@ export function camposCierreDeHistorico(r, antes) {
   return { armado: x.armado || null, causales: x.causales || null, subcausales: x.subcausales || null, garantia: x.garantia || null, auditoria: pendienteSinAuditar(r, antes) ? null : x.auditoria || null };
 }
 
+// La fila guardada del CSV con otro número de servicio (cuando se corrige el número en el histórico).
+export function filaCsvConServicio(fila, numero) {
+  const i = CSV_CARGA_HEADERS.indexOf("SERVICIO");
+  return Array.isArray(fila) ? fila.map((v, k) => (k === i ? numOrText(numero) : v)) : fila;
+}
+
 // Pone en la fila guardada del CSV (fila_csv) lo que se editó del registro, por nombre de columna. antes = el registro antes de editar.
 export function parcharFilaCsv(fila, r, antes, { technicians, causales }) {
   if (!Array.isArray(fila)) return fila;
