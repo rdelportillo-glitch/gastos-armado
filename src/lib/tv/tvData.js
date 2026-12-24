@@ -425,6 +425,36 @@ export async function loadOffersRange({ from, to }) {
   return out;
 }
 
+// Instalaciones donde a Biver le llegó la tarifa completa: de ahí salen las partes por pagar al técnico (Gastos → Pagos).
+export async function cargarPartesTv({ desde, hasta }) {
+  const out = [];
+  for (let start = 0; ; start += 1000) {
+    const { data, error } = await supabase.from("tv_offers").select("*").eq("ejecucion", "Realizada").eq("envio_monto", "Completa")
+      .gte("fecha_prog", desde).lt("fecha_prog", hasta).order("fecha_prog").order("id").range(start, start + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+// Liga cada instalación con el gasto que la paga. Solo cambia la que sigue como se veía (otra persona no la marcó entretanto).
+export async function marcarParteTv(instalaciones, gastoId) {
+  const hechas = [];
+  for (const { id, anterior } of instalaciones) {
+    let q = supabase.from("tv_offers").update({ parte_gasto_id: gastoId }).eq("id", id);
+    q = anterior ? q.eq("parte_gasto_id", anterior) : q.is("parte_gasto_id", null);
+    const { data, error } = await q.select("id");
+    if (error || !data || !data.length) {
+      await desmarcarParteTv(hechas, gastoId);
+      throw new Error(error ? (/parte_gasto_id/.test(error.message) ? "Falta correr el SQL sql/122 en Supabase." : error.message) : "Alguna instalación ya la había marcado otra persona. Se actualizó la lista: revísala y vuelve a intentarlo.");
+    }
+    hechas.push({ id, anterior });
+  }
+}
+export async function desmarcarParteTv(instalaciones, gastoId) {
+  for (const { id, anterior } of instalaciones) await supabase.from("tv_offers").update({ parte_gasto_id: anterior }).eq("id", id).eq("parte_gasto_id", gastoId);
+}
+
 // Auditoría de las instalaciones (sql/80): se llama al cliente. En las no realizadas, para saber si el técnico la hizo por aparte; en las realizadas (sql/100),
 // para confirmar que quedó bien y que le cobraron lo registrado. El técnico no puede leerla.
 export const RESULTADOS_AUDITORIA = ["Lo realizó por aparte", "No lo realizó", "No contesta"];

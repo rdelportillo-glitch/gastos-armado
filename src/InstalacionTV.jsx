@@ -753,6 +753,12 @@ function Ejecucion({ zona, offers, db, cfg, canEdit, esTecnico, ui, session, onR
                     {parteTecnico(o) !== null && <div className="amg-tv-parte-tecnico" style={{ color: "var(--accent)", fontWeight: 600 }}>Parte del técnico: {T.fmtCOP(parteTecnico(o))}</div>}
                   </div>
                 )}
+                {o.ejecucion === "Realizada" && canEdit && (() => {
+                  // ¿La parte del técnico ya se pagó? (Gastos → Pagos)
+                  const g = o.parte_gasto_id && (db.expenses || []).find((e) => e.id === o.parte_gasto_id && e.status === "Activo");
+                  if (g) return <div className="amg-tv-parte-estado" style={{ marginBottom: 3, color: "var(--green)" }}>Parte del técnico pagada ({ui.fmtDate(g.date)})</div>;
+                  return parteTecnico(o) > 0 ? <div className="amg-tv-parte-estado" style={{ marginBottom: 3, color: "var(--text-dim)" }}>Por pagar en Gastos → Pagos</div> : null;
+                })()}
                 {o.ejecucion === "Realizada" && !canEdit && (o.envio_quien || o.envio_monto) && (
                   <div style={{ marginBottom: 3, color: "var(--text-dim)" }}>{o.envio_quien ? `Envió el ${o.envio_quien.toLowerCase()}` : "Envío"}{o.envio_monto ? ` · ${o.envio_monto === "Completa" ? "tarifa completa" : "solo ganancia Biver"}` : ""}</div>
                 )}

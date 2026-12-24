@@ -36,7 +36,7 @@ export const VIATICOS_DEFAULT = {
   excluidos: [], // ids de personal que no reciben viático (por ejemplo, quien vive en la misma ciudad de trabajo)
   adicionalDefault: 10000, adicionalPorDepto: { CUNDINAMARCA: 20000, ANTIOQUIA: 20000 }, // por cada ciudad adicional el mismo día
   tiposDesplazamiento: ["Desplazamiento", "Diagnóstico"], // causales con estos tipos de pago cuentan como desplazamiento aunque el servicio no se haya realizado
-  subViatico: "", subPyp: "", // subcategorías de los gastos que se crean al marcar el pago
+  subViatico: "", subPyp: "", subParteTv: "", // subcategorías de los gastos que se crean al marcar el pago (subParteTv: parte del técnico en instalaciones de TV)
   planesDatos: { valor: 31000, subcategoria: "", personas: [] }, // auxilio mensual de planes de datos: valor, subcategoría del gasto y a quién se le paga (se recuerda cada mes)
   cumpleanos: CUMPLE_DEFAULT, // bono de cumpleaños: matriz por perfil y antigüedad (técnicos) y por cargo (administrativos), y la subcategoría del gasto (Maestros → Bono de cumpleaños)
 };
