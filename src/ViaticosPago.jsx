@@ -12,6 +12,8 @@ import {
   plano, VIATICOS_DEFAULT, loadViaticosConfig, saveViaticosConfig, loadMunicipiosViatico, loadPagosViatico, calcularViaticos, lineasDePago, adicionalesDeVisitaAnterior,
   COLUMNAS_PAGO, beneficiariosDelDia, filaPlantilla, diaHabilAnterior, diasDeCumpleParaPago,
 } from "./lib/viaticos";
+import { lineasParteTv } from "./lib/tv/tvCobro";
+import { cargarPartesTv, marcarParteTv, desmarcarParteTv } from "./lib/tv/tvData";
 
 /* ============================================================================
    PAGO DE VIÁTICOS Y PLANTILLA DE PAGO (pestañas de Histórico de asignación) + configuración (Maestros → Viáticos por municipio)
@@ -20,6 +22,8 @@ import {
 const uid = () => crypto.randomUUID();
 const fmtCOP = (n) => `$${Math.round(Number(n) || 0).toLocaleString("es-CO")}`;
 const sumarDias = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+// Hasta cuántos días atrás se sigue ofreciendo una parte de TV sin pagar (la oficina puede definir el envío después del día de la instalación).
+const DIAS_PARTE_TV = 30;
 
 /* ------------------------------- Pago de viáticos ------------------------------- */
 
@@ -124,6 +128,7 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
   const [hist, setHist] = useState([]);
   const [almacenDia, setAlmacenDia] = useState([]); // armados en almacén del día vencido hábil (se pagan al día siguiente de armar)
   const [pagos, setPagos] = useState([]);
+  const [partesTv, setPartesTv] = useState([]); // instalaciones de TV con la tarifa completa recibida: la parte del técnico
   const [sel, setSel] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -144,6 +149,7 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
     setSel(new Set());
     fetchHistory({ from: diaHabilAnterior(diaViatico), to: fecha }).then((r) => { if (alive) setHist(r); }).catch((e) => { if (alive) setError(e.message); });
     cargarArmadosAlmacen({ from: diaViatico, to: diaViatico }).then((r) => { if (alive) setAlmacenDia(r); }).catch(() => { if (alive) setAlmacenDia([]); });
+    cargarPartesTv({ desde: sumarDias(fecha, -DIAS_PARTE_TV), hasta: fecha }).then((r) => { if (alive) setPartesTv(r); }).catch((e) => { if (alive) { setPartesTv([]); setError(`No se pudieron leer las instalaciones de TV: ${e.message}`); } });
     loadPagosViatico(desdePagos, fecha).then((r) => { if (alive) setPagos(r); }).catch((e) => { if (alive) setError(`${e.message}. Si es la primera vez, falta correr el SQL sql/44.`); });
     return () => { alive = false; };
   }, [fecha, diaViatico, desdePagos, recarga]);
@@ -174,8 +180,10 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
     const cumple = lineasCumpleanos({ technicians: db.technicians, fecha, dias: diasCumple, cfg: cfg.cumpleanos });
     // Armado en almacén en su día de pico y placa: se paga al día siguiente (el del día vencido hábil), con el valor fijo de Maestros → Auxilio de movilidad.
     const rowsAlmacen = calcularPicoPlaca({ hist: [], services: [], technicians: db.technicians, from: diaViatico, to: diaViatico, rules, auxCfg, almacen: almacenDia });
-    return lineasDePago({ viaticos, rowsPyp, rowsAlmacen, cumple });
-  }, [hist, sinViatico, municipios, db.causales, db.services, db.technicians, cfg, fecha, diaViatico, diasCumple, rules, auxCfg, almacenDia]);
+    // Parte del técnico en instalaciones de TV de días anteriores (a Biver le llegó la tarifa completa).
+    const tv = lineasParteTv({ ofertas: partesTv, gastos: db.expenses, tecnicos: db.technicians, fecha, visibleDesde: diaViatico });
+    return [...lineasDePago({ viaticos, rowsPyp, rowsAlmacen, cumple }), ...tv].sort((a, b) => a.departamento.localeCompare(b.departamento, "es") || a.nombre.localeCompare(b.nombre, "es") || a.kind.localeCompare(b.kind) || a.day.localeCompare(b.day));
+  }, [hist, sinViatico, municipios, db.causales, db.services, db.technicians, db.expenses, partesTv, cfg, fecha, diaViatico, diasCumple, rules, auxCfg, almacenDia]);
   const histAyer = hist.filter((r) => r.day === diaViatico).length;
 
   // Gastos registrados para la fecha de pago (Registrar gasto, a una persona de Personal o a un proveedor), incluidos los que se crean al marcar un viático como pagado.
@@ -204,9 +212,9 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
     else setMsg("Gasto anulado: " + quien + " por " + fmtCOP(e0.totalValue) + ". Ya no sale en la plantilla de pagos ni suma en el historial.");
   };
 
-  const clave = (l) => `${l.day}|${l.technicianId}|${l.kind}`;
+  const clave = (l) => `${l.day}|${l.technicianId}|${l.kind}|${l.gastoId || ""}`;
   // Pagado = hay un pago marcado cuyo gasto sigue activo (si se anuló el gasto, la línea vuelve a pendiente).
-  const pagoDe = (l) => pagos.find((p) => p.day === l.day && p.technician_id === l.technicianId && p.kind === l.kind && p.status === "Pagado" && (db.expenses || []).some((e) => e.id === p.expense_id && e.status === "Activo"));
+  const pagoDe = (l) => l.kind === "Parte TV" ? (l.gastoId ? { amount: l.valor } : undefined) : pagos.find((p) => p.day === l.day && p.technician_id === l.technicianId && p.kind === l.kind && p.status === "Pagado" && (db.expenses || []).some((e) => e.id === p.expense_id && e.status === "Activo"));
   const pendientes = lineas.filter((l) => !pagoDe(l));
   const marcados = pendientes.filter((l) => sel.has(clave(l)));
   const total = (list) => list.reduce((s, l) => s + l.valor, 0);
@@ -214,32 +222,45 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
   const marcarPagados = async () => {
     setError(""); setMsg("");
     const subDe = (id) => db.subcategories.find((s) => s.id === id);
-    const subV = subDe(cfg.subViatico), subP = subDe(cfg.subPyp), subC = subDe((cfg.cumpleanos || {}).subcategoria);
+    const subV = subDe(cfg.subViatico), subP = subDe(cfg.subPyp), subC = subDe((cfg.cumpleanos || {}).subcategoria), subT = subDe(cfg.subParteTv);
     if (marcados.some((l) => l.kind === "Viático") && !subV) { setError("Falta configurar la categoría y subcategoría del gasto de viático en Maestros → Viáticos por municipio."); return; }
     if (marcados.some((l) => l.kind === "Pico y placa") && !subP) { setError("Falta configurar la categoría y subcategoría del gasto de pico y placa en Maestros → Viáticos por municipio."); return; }
     if (marcados.some((l) => l.kind === "Cumpleaños") && !subC) { setError("Falta configurar la categoría y subcategoría del gasto del bono de cumpleaños en Maestros → Bono de cumpleaños."); return; }
+    if (marcados.some((l) => l.kind === "Parte TV") && !subT) { setError("Falta configurar la categoría y subcategoría del gasto de la parte del técnico en TV en Maestros → Viáticos por municipio."); return; }
     setBusy(true);
+    const ligadas = []; // instalaciones de TV ya ligadas a su gasto, para soltarlas si algo falla
     try {
       const ahora = new Date().toISOString();
       const exps = marcados.map((l) => {
-        const sub = l.kind === "Viático" ? subV : l.kind === "Cumpleaños" ? subC : subP;
+        const sub = l.kind === "Viático" ? subV : l.kind === "Cumpleaños" ? subC : l.kind === "Parte TV" ? subT : subP;
         return {
           // La fecha del gasto es la de pago (la plantilla de pago toma los gastos de esa fecha); el concepto dice de qué día es el servicio.
-          id: uid(), date: fecha, technicianId: l.technicianId, supplierId: null, categoryId: sub.categoryId, subcategoryId: sub.id, productId: null, conceptManual: l.kind === "Cumpleaños" ? "Bono de cumpleaños" : `${l.kind} del ${ui.fmtDate(l.day)}`,
+          id: uid(), date: fecha, technicianId: l.technicianId, supplierId: null, categoryId: sub.categoryId, subcategoryId: sub.id, productId: null, conceptManual: l.kind === "Cumpleaños" ? "Bono de cumpleaños" : l.kind === "Parte TV" ? `Parte del técnico instalación TV del ${ui.fmtDate(l.day)}` : `${l.kind} del ${ui.fmtDate(l.day)}`,
           quantity: 1, unitValue: l.valor, totalValue: l.valor, observation: l.detalle, responsibleUserId: session.id, status: "Activo", annulReason: "", annulUserId: "", annulDate: "", createdAt: ahora, attachmentName: "",
         };
       });
       // 1) se registran los pagos (uno por día, persona y tipo); 2) se crean los gastos. Si los gastos no se guardan, los pagos se anulan.
-      const filas = marcados.map((l, i) => ({ day: l.day, technician_id: l.technicianId, kind: l.kind, amount: l.valor, detail: l.detalle, expense_id: exps[i].id, status: "Pagado", paid_by: session.id, paid_at: ahora }));
-      const { error: e1 } = await supabase.from("viatico_pagos").upsert(filas, { onConflict: "day,technician_id,kind" });
-      if (e1) throw new Error(e1.message);
+      // La parte de TV no va en viatico_pagos: cada instalación queda ligada a su gasto (sql/122).
+      for (let i = 0; i < marcados.length; i++) if (marcados[i].kind === "Parte TV") {
+        await marcarParteTv(marcados[i].instalaciones, exps[i].id);
+        ligadas.push({ instalaciones: marcados[i].instalaciones, gastoId: exps[i].id });
+      }
+      const filas = marcados.map((l, i) => ({ day: l.day, technician_id: l.technicianId, kind: l.kind, amount: l.valor, detail: l.detalle, expense_id: exps[i].id, status: "Pagado", paid_by: session.id, paid_at: ahora })).filter((x) => x.kind !== "Parte TV");
+      if (filas.length) {
+        const { error: e1 } = await supabase.from("viatico_pagos").upsert(filas, { onConflict: "day,technician_id,kind" });
+        if (e1) throw new Error(e1.message);
+      }
       const ok = await persist(addAudit({ ...db, expenses: [...exps, ...db.expenses] }, { userId: session.id, action: "Pago de viáticos marcado", record: `pago ${fecha}`, oldValue: "-", newValue: `${exps.length} gastos (${fmtCOP(total(marcados))}): ${marcados.map((l) => `${l.nombre} ${l.kind}`).join(", ").slice(0, 300)}` }));
       if (!ok) {
+        for (const x of ligadas) await desmarcarParteTv(x.instalaciones, x.gastoId);
         await supabase.from("viatico_pagos").update({ status: "Anulado" }).in("expense_id", exps.map((x) => x.id));
         setError("No se pudieron crear los gastos; los pagos no quedaron marcados. Vuelve a intentarlo.");
       } else setMsg(`Se marcaron ${exps.length} pago(s) y se crearon sus gastos (${fmtCOP(total(marcados))}).`);
       setSel(new Set()); setRecarga((n) => n + 1);
-    } catch (e) { setError(e.message || String(e)); }
+    } catch (e) {
+      for (const x of ligadas) await desmarcarParteTv(x.instalaciones, x.gastoId);
+      setError(e.message || String(e)); setRecarga((n) => n + 1);
+    }
     setBusy(false);
   };
 
@@ -275,13 +296,13 @@ export function PagoViaticos({ db, persist, addAudit, session, ui }) {
               return (
                 <tr key={clave(l)} style={pagado ? { opacity: 0.65 } : undefined}>
                   {canEdit && <td><input type="checkbox" disabled={pagado} checked={pagado || sel.has(clave(l))} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(clave(l))) n.delete(clave(l)); else n.add(clave(l)); return n; })} /></td>}
-                  <td>{l.nombre}</td><td>{l.departamento || "-"}</td><td><ui.Badge text={l.kind} color={l.kind === "Viático" ? "blue" : l.kind === "Cumpleaños" ? "green" : "amber"} /></td><td className="amg-mono">{ui.fmtDate(l.day)}</td>
+                  <td>{l.nombre}</td><td>{l.departamento || "-"}</td><td><ui.Badge text={l.kind} color={l.kind === "Viático" ? "blue" : l.kind === "Cumpleaños" || l.kind === "Parte TV" ? "green" : "amber"} /></td><td className="amg-mono">{ui.fmtDate(l.day)}</td>
                   <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(l.valor)}</td><td style={{ maxWidth: 360, whiteSpace: "normal", wordBreak: "break-word" }}>{l.detalle}</td>
                   <td><ui.Badge text={pagado ? "Pagado" : "Pendiente"} color={pagado ? "green" : "gray"} /></td>
                 </tr>
               );
             })}
-            {lineas.length === 0 && <tr><td colSpan={canEdit ? 8 : 7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay viáticos, pico y placa ni cumpleaños por pagar para esta fecha de pago.{histAyer === 0 ? ` El histórico del ${ui.fmtDate(diaViatico)} está vacío: finaliza ese día en Carga para ver sus viáticos.` : ""}</td></tr>}
+            {lineas.length === 0 && <tr><td colSpan={canEdit ? 8 : 7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay viáticos, pico y placa, partes de TV ni cumpleaños por pagar para esta fecha de pago.{histAyer === 0 ? ` El histórico del ${ui.fmtDate(diaViatico)} está vacío: finaliza ese día en Carga para ver sus viáticos.` : ""}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -494,6 +515,9 @@ export function ViaticosConfigPanel({ db, session, ui }) {
           <div style={{ height: 8 }} />
           {lbl("Gasto del pico y placa (categoría › subcategoría)")}
           <select className="amg-select" disabled={!esAdmin} value={cfg.subPyp} onChange={(e) => set("subPyp", e.target.value)}><option value="">Seleccionar...</option>{subOpts.map((o) => <option key={o.id} value={o.id}>{o.txt}</option>)}</select>
+          <div style={{ height: 8 }} />
+          {lbl("Gasto de la parte del técnico en instalación de TV (categoría › subcategoría)")}
+          <select className="amg-select amg-cfg-parte-tv" disabled={!esAdmin} value={cfg.subParteTv || ""} onChange={(e) => set("subParteTv", e.target.value)}><option value="">Seleccionar...</option>{subOpts.map((o) => <option key={o.id} value={o.id}>{o.txt}</option>)}</select>
         </div>
       </div>
       {error && <div className="amg-alert danger" style={{ marginTop: 10 }}><AlertTriangle size={14} /> {error}</div>}

@@ -68,5 +68,28 @@ export function parteTecnico(o) {
   return biver && cobrado > 0 ? Math.max(0, cobrado - biver) : null;
 }
 
+// Líneas de Pagos con la parte del técnico: una por técnico y día de instalación. Pagada = su gasto (parte_gasto_id) sigue activo; si se anula, vuelve a pendiente.
+// De lo pagado solo se muestra lo del día vencido (desde visibleDesde) y lo que se pagó en esta fecha de pago.
+export function lineasParteTv({ ofertas, gastos, tecnicos, fecha, visibleDesde }) {
+  const activos = new Map((gastos || []).filter((e) => e.status === "Activo").map((e) => [e.id, e]));
+  const personas = new Map((tecnicos || []).map((t) => [t.id, t]));
+  const grupos = new Map();
+  (ofertas || []).forEach((o) => {
+    const valor = parteTecnico(o), dia = String(o.fecha_prog || "").slice(0, 10);
+    if (!(valor > 0) || !o.tecnico_id || !dia || dia >= fecha) return;
+    const gasto = o.parte_gasto_id ? activos.get(o.parte_gasto_id) : null;
+    if (gasto && dia < visibleDesde && gasto.date !== fecha) return;
+    const clave = `${dia}|${o.tecnico_id}|${gasto ? gasto.id : ""}`;
+    const t = personas.get(o.tecnico_id) || {};
+    const l = grupos.get(clave) || { kind: "Parte TV", technicianId: o.tecnico_id, nombre: t.name || "(sin ficha)", departamento: t.department || "", day: dia, valor: 0, gastoId: gasto ? gasto.id : "", instalaciones: [], partes: [] };
+    const biver = Number(o.valor_cobrado) - valor;
+    l.valor += valor;
+    l.instalaciones.push({ id: o.id, anterior: o.parte_gasto_id || null });
+    l.partes.push(`servicio ${o.servicio}: cobrado $${Number(o.valor_cobrado).toLocaleString("es-CO")} − Biver $${biver.toLocaleString("es-CO")} = $${valor.toLocaleString("es-CO")}${o.envio_quien ? ` (envió el ${o.envio_quien.toLowerCase()})` : ""}`);
+    grupos.set(clave, l);
+  });
+  return [...grupos.values()].map((l) => ({ ...l, detalle: `Parte de instalación de TV · ${l.partes.join(" · ")}` }));
+}
+
 // Lo acordado por encima (+) o por debajo (−) de la tarifa que entró en ese cálculo (para explicarlo en pantalla).
 export const sobreTarifa = (o) => (o ? repartoDe(o).sobre : 0);
