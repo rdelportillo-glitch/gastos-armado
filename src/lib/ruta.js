@@ -76,12 +76,14 @@ export function posicionActual(timeoutMs = 12000) {
 }
 
 // Marca (o desmarca) un servicio como realizado. Al marcar guarda la hora y la ubicación; es una fila por (día, servicio, técnico).
-export async function guardarReporte({ day, servicio, technicianId, userId, done, posicion }) {
+// cierre = lo que definió el cierre guiado (sql/123). Sin él (particulares) no se toca esa columna; con null se borra.
+export async function guardarReporte({ day, servicio, technicianId, userId, done, posicion, cierre }) {
   const ahora = new Date().toISOString();
   const fila = { day, servicio, technician_id: technicianId, done, created_by: userId, updated_at: ahora };
   if (done) Object.assign(fila, { done_at: ahora, lat: posicion && posicion.lat != null ? posicion.lat : null, lng: posicion && posicion.lng != null ? posicion.lng : null, accuracy: posicion && posicion.accuracy != null ? Math.round(posicion.accuracy) : null, location_status: (posicion && posicion.status) || "no_disponible" });
+  if (cierre !== undefined) fila.cierre = cierre;
   const { data, error } = await supabase.from("route_reports").upsert(fila, { onConflict: "day,servicio,technician_id" }).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(/cierre/.test(error.message) ? "Falta correr el SQL sql/123 en Supabase." : error.message);
   return data;
 }
 
