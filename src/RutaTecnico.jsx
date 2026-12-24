@@ -3,12 +3,12 @@ import { Phone, MessageCircle, MapPin, Check, RotateCcw, AlertTriangle, RefreshC
 import * as R from "./lib/ruta";
 import { loadOffersByServicio } from "./lib/tv/tvData";
 import { tvTexto, esParticular } from "./lib/tv/tvText";
-import { CierreGuiado, DatosExtreme } from "./CierreGuiado";
+import { CierreGuiado, ResultadoCierre, hayBorrador } from "./CierreGuiado";
 
 /* ============================================================================
    MI RUTA DEL DÍA (técnico)
    La carga de un día agrupada por servicio, con el detalle de sus productos, los teléfonos del cliente separados (llamar y WhatsApp por número) y el cierre guiado
-   (preguntas → causal de Extreme; en los particulares, la marca de realizado), que guarda la hora y la ubicación del celular. La asignación se hace el día anterior: por eso están Hoy y Mañana. Cada técnico ve solo su ruta (lo garantiza la base de datos);
+   (preguntas y fotos → causal; en los particulares, la marca de realizado), que guarda la hora y la ubicación del celular. La asignación se hace el día anterior: por eso están Hoy y Mañana. Cada técnico ve solo su ruta (lo garantiza la base de datos);
    administrador, operador y consulta la ven por técnico, sin poder marcar.
 ============================================================================ */
 
@@ -65,15 +65,19 @@ export default function RutaTecnico({ db, session, ui }) {
   const marcar = async (g, done, cierre) => {
     setBusy(g.servicio); setError(""); setMsg(""); setConfirmar(null);
     const previo = reportes.find((r) => r.servicio === g.servicio);
+    let guardado = false;
     try {
       const pos = done ? await R.posicionActual() : null;
-      const r = await R.guardarReporte({ day: fecha, servicio: g.servicio, technicianId: techId, userId: session.id, done, posicion: pos, cierre: done ? cierre : previo && previo.cierre ? null : undefined });
+      // Al deshacer no se toca el cierre guardado: sus respuestas y fotos sirven para volver a cerrar.
+      const r = await R.guardarReporte({ day: fecha, servicio: g.servicio, technicianId: techId, userId: session.id, done, posicion: pos, cierre: done ? cierre : undefined });
+      guardado = true;
       setReportes((rs) => [...rs.filter((x) => x.servicio !== g.servicio), r]);
       setCerrando(null);
       const que = cierre ? "cerrado" : "marcado como realizado";
-      setMsg(!done ? `Servicio ${g.servicio} desmarcado.` : pos.status === "ok" ? `Servicio ${g.servicio} ${que}, con tu ubicación.${cierre ? " Ahora pásalo a Extreme con los datos de abajo." : ""}` : `Servicio ${g.servicio} ${que}, pero sin ubicación: ${MOTIVO[pos.status]}.`);
-    } catch (e) { setCerrando(null); setError(`No se pudo guardar: ${e.message}`); }
+      setMsg(!done ? `Servicio ${g.servicio} desmarcado.` : pos.status === "ok" ? `Servicio ${g.servicio} ${que}, con tu ubicación.` : `Servicio ${g.servicio} ${que}, pero sin ubicación: ${MOTIVO[pos.status]}.`);
+    } catch (e) { setCerrando(null); setError(`No se pudo guardar: ${e.message}${cierre ? " Lo que llevas quedó en el celular: toca «Continuar cierre»." : ""}`); }
     setBusy("");
+    return guardado;
   };
 
   return (
@@ -165,7 +169,7 @@ export default function RutaTecnico({ db, session, ui }) {
                   })}
                 </div>
 
-                {rep && rep.cierre && <DatosExtreme cierre={rep.cierre} />}
+                {rep && rep.cierre && <ResultadoCierre servicio={g.servicio} cierre={rep.cierre} ui={ui} />}
 
                 <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   {rep ? (
@@ -177,7 +181,7 @@ export default function RutaTecnico({ db, session, ui }) {
                     </>
                   ) : (
                     esTecnico
-                      ? <button className="amg-btn primary amg-ruta-cerrar" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 14px" }} disabled={busy === g.servicio} onClick={() => (esParticular(g.servicio) ? setConfirmar(g) : setCerrando(g))}><Check size={15} /> {busy === g.servicio ? "Guardando ubicación..." : esParticular(g.servicio) ? "Marcar servicio como realizado" : "Cerrar servicio"}</button>
+                      ? <button className="amg-btn primary amg-ruta-cerrar" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 14px" }} disabled={busy === g.servicio} onClick={() => (esParticular(g.servicio) ? setConfirmar(g) : setCerrando(g))}><Check size={15} /> {busy === g.servicio ? "Guardando ubicación..." : esParticular(g.servicio) ? "Marcar servicio como realizado" : hayBorrador(session.id, fecha, g.servicio, reportes.find((r) => r.servicio === g.servicio)) ? "Continuar cierre" : "Cerrar servicio"}</button>
                       : <span style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Aún sin cerrar por el técnico.</span>
                   )}
                 </div>
@@ -187,7 +191,8 @@ export default function RutaTecnico({ db, session, ui }) {
         </>
       )}
 
-      {cerrando && <CierreGuiado grupo={cerrando} causales={db.causales} ui={ui} guardando={busy === cerrando.servicio} onGuardar={(c) => marcar(cerrando, true, c)} onClose={() => setCerrando(null)} />}
+      {cerrando && <CierreGuiado key={cerrando.servicio} grupo={cerrando} causales={db.causales} ui={ui} day={fecha} userId={session.id} technicianId={techId} previo={reportes.find((r) => r.servicio === cerrando.servicio)}
+        guardando={busy === cerrando.servicio} onGuardar={(c) => marcar(cerrando, true, c)} onClose={() => setCerrando(null)} />}
 
       {confirmar && (
         <ui.ConfirmModal title={`Servicio ${confirmar.servicio} realizado`} confirmLabel="Sí, realizado" onConfirm={() => marcar(confirmar, true)} onClose={() => setConfirmar(null)}
