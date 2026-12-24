@@ -3,11 +3,12 @@ import { Phone, MessageCircle, MapPin, Check, RotateCcw, AlertTriangle, RefreshC
 import * as R from "./lib/ruta";
 import { loadOffersByServicio } from "./lib/tv/tvData";
 import { tvTexto, esParticular } from "./lib/tv/tvText";
+import { CierreGuiado, DatosExtreme } from "./CierreGuiado";
 
 /* ============================================================================
    MI RUTA DEL DÍA (técnico)
-   La carga de un día agrupada por servicio, con el detalle de sus productos, los teléfonos del cliente separados (llamar y WhatsApp por número) y la marca de realizado,
-   que guarda la hora y la ubicación del celular. La asignación se hace el día anterior: por eso están Hoy y Mañana. Cada técnico ve solo su ruta (lo garantiza la base de datos);
+   La carga de un día agrupada por servicio, con el detalle de sus productos, los teléfonos del cliente separados (llamar y WhatsApp por número) y el cierre guiado
+   (preguntas → causal de Extreme; en los particulares, la marca de realizado), que guarda la hora y la ubicación del celular. La asignación se hace el día anterior: por eso están Hoy y Mañana. Cada técnico ve solo su ruta (lo garantiza la base de datos);
    administrador, operador y consulta la ven por técnico, sin poder marcar.
 ============================================================================ */
 
@@ -26,6 +27,7 @@ export default function RutaTecnico({ db, session, ui }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
   const [confirmar, setConfirmar] = useState(null);
+  const [cerrando, setCerrando] = useState(null); // servicio con el cierre guiado abierto
   const [recarga, setRecarga] = useState(0);
 
   const tecnicos = useMemo(() => (db.technicians || []).filter((t) => t.category !== "Administrativo" && t.status === "Activo").sort((a, b) => a.name.localeCompare(b.name, "es")), [db.technicians]);
@@ -55,17 +57,22 @@ export default function RutaTecnico({ db, session, ui }) {
   }, [particulares, recarga]);
   const repDe = (servicio) => reportes.find((r) => r.servicio === servicio && r.done);
   const hechos = grupos.filter((g) => repDe(g.servicio)).length;
+  // Un cierre guiado puede terminar sin ejecutar el servicio (inmueble cerrado, no quiso...): la causal dice qué pasó.
+  const causalesDe = (rep) => [...new Set(((rep && rep.cierre && rep.cierre.items) || []).map((x) => x.causal))];
   const productos = grupos.reduce((s, g) => s + g.productos.reduce((x, p) => x + p.n, 0), 0);
   const fechaTexto = fecha === hoy ? "Hoy" : fecha === manana ? "Mañana" : `El ${ui.fmtDate(fecha)}`;
 
-  const marcar = async (g, done) => {
+  const marcar = async (g, done, cierre) => {
     setBusy(g.servicio); setError(""); setMsg(""); setConfirmar(null);
+    const previo = reportes.find((r) => r.servicio === g.servicio);
     try {
       const pos = done ? await R.posicionActual() : null;
-      const r = await R.guardarReporte({ day: fecha, servicio: g.servicio, technicianId: techId, userId: session.id, done, posicion: pos });
+      const r = await R.guardarReporte({ day: fecha, servicio: g.servicio, technicianId: techId, userId: session.id, done, posicion: pos, cierre: done ? cierre : previo && previo.cierre ? null : undefined });
       setReportes((rs) => [...rs.filter((x) => x.servicio !== g.servicio), r]);
-      setMsg(!done ? `Servicio ${g.servicio} desmarcado.` : pos.status === "ok" ? `Servicio ${g.servicio} marcado como realizado, con tu ubicación.` : `Servicio ${g.servicio} marcado como realizado, pero sin ubicación: ${MOTIVO[pos.status]}.`);
-    } catch (e) { setError(`No se pudo guardar: ${e.message}`); }
+      setCerrando(null);
+      const que = cierre ? "cerrado" : "marcado como realizado";
+      setMsg(!done ? `Servicio ${g.servicio} desmarcado.` : pos.status === "ok" ? `Servicio ${g.servicio} ${que}, con tu ubicación.${cierre ? " Ahora pásalo a Extreme con los datos de abajo." : ""}` : `Servicio ${g.servicio} ${que}, pero sin ubicación: ${MOTIVO[pos.status]}.`);
+    } catch (e) { setCerrando(null); setError(`No se pudo guardar: ${e.message}`); }
     setBusy("");
   };
 
@@ -94,7 +101,7 @@ export default function RutaTecnico({ db, session, ui }) {
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, marginBottom: 10 }}>
             <span><b>{ui.fmtDate(fecha)}</b> · {fechaTexto}</span>
             <span><b>{grupos.length}</b> servicio(s)</span><span><b>{productos}</b> producto(s)</span>
-            <span style={{ color: "var(--green)" }}><b>{hechos}</b> realizado(s)</span>
+            <span style={{ color: "var(--green)" }}><b>{hechos}</b> cerrado(s)</span>
           </div>
           {loading && <div style={{ color: "var(--text-faint)", marginBottom: 10 }}>Cargando la ruta...</div>}
           {!loading && !error && grupos.length === 0 && (
@@ -106,13 +113,14 @@ export default function RutaTecnico({ db, session, ui }) {
           {grupos.map((g, i) => {
             const rep = repDe(g.servicio);
             const mapa = R.enlaceMapa(rep);
+            const causas = causalesDe(rep);
             const cuando = [g.direccion, g.barrio, g.ciudad].filter(Boolean).join(", ");
             return (
               <div key={g.servicio} className="amg-card" style={{ padding: 14, marginBottom: 12, borderLeft: `4px solid ${rep ? "var(--green)" : "var(--accent)"}` }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                   <span style={{ fontWeight: 700, fontSize: 15 }}>{i + 1}. Servicio <span className="amg-mono">{g.servicio}</span></span>
                   {g.pqr && <span className="amg-mono" style={{ fontSize: 11.5, color: "var(--text-faint)" }}>PQR {g.pqr}</span>}
-                  <span style={{ marginLeft: "auto" }}>{rep ? <ui.Badge text={`Realizado ${hora(rep.done_at)}`} color="green" /> : <ui.Badge text="Pendiente" color="amber" />}</span>
+                  <span style={{ marginLeft: "auto" }}>{rep ? <ui.Badge text={`${causas.length ? "Cerrado" : "Realizado"} ${hora(rep.done_at)}`} color="green" /> : <ui.Badge text="Pendiente" color="amber" />}</span>
                 </div>
 
                 <div style={{ fontSize: 13.5, lineHeight: 1.65 }}>
@@ -157,18 +165,20 @@ export default function RutaTecnico({ db, session, ui }) {
                   })}
                 </div>
 
+                {rep && rep.cierre && <DatosExtreme cierre={rep.cierre} />}
+
                 <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   {rep ? (
                     <>
-                      <span style={{ fontSize: 12.5, color: "var(--green)" }}><Check size={13} /> Realizado a las {hora(rep.done_at)}</span>
+                      <span style={{ fontSize: 12.5, color: "var(--green)" }}><Check size={13} /> {causas.length ? "Cerrado" : "Realizado"} a las {hora(rep.done_at)}</span>
                       {mapa ? <a href={mapa} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5 }}><MapPin size={12} /> Ubicación guardada{rep.accuracy ? ` (±${rep.accuracy} m)` : ""}</a>
                         : <span style={{ fontSize: 12.5, color: "var(--red)" }}>Sin ubicación: {MOTIVO[rep.location_status] || "no se pudo tomar"}</span>}
                       {esTecnico && <button className="amg-btn ghost" disabled={busy === g.servicio} onClick={() => marcar(g, false)}><RotateCcw size={13} /> Deshacer</button>}
                     </>
                   ) : (
                     esTecnico
-                      ? <button className="amg-btn primary" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 14px" }} disabled={busy === g.servicio} onClick={() => setConfirmar(g)}><Check size={15} /> {busy === g.servicio ? "Guardando ubicación..." : "Marcar servicio como realizado"}</button>
-                      : <span style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Aún sin marcar por el técnico.</span>
+                      ? <button className="amg-btn primary amg-ruta-cerrar" style={{ flex: "1 1 220px", justifyContent: "center", padding: "10px 14px" }} disabled={busy === g.servicio} onClick={() => (esParticular(g.servicio) ? setConfirmar(g) : setCerrando(g))}><Check size={15} /> {busy === g.servicio ? "Guardando ubicación..." : esParticular(g.servicio) ? "Marcar servicio como realizado" : "Cerrar servicio"}</button>
+                      : <span style={{ fontSize: 12.5, color: "var(--text-faint)" }}>Aún sin cerrar por el técnico.</span>
                   )}
                 </div>
               </div>
@@ -176,6 +186,8 @@ export default function RutaTecnico({ db, session, ui }) {
           })}
         </>
       )}
+
+      {cerrando && <CierreGuiado grupo={cerrando} causales={db.causales} ui={ui} guardando={busy === cerrando.servicio} onGuardar={(c) => marcar(cerrando, true, c)} onClose={() => setCerrando(null)} />}
 
       {confirmar && (
         <ui.ConfirmModal title={`Servicio ${confirmar.servicio} realizado`} confirmLabel="Sí, realizado" onConfirm={() => marcar(confirmar, true)} onClose={() => setConfirmar(null)}
