@@ -309,6 +309,12 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const R = useMemo(() => V.resumirVentas(filas), [filas]);
   const tecnicosConVentas = useMemo(() => [...new Set((ventas || []).map((v) => v.technicianId))].map((id) => ({ id, name: nombreTec(id) })).sort((a, b) => a.name.localeCompare(b.name, "es")), [ventas, db.technicians]);
   const misProductos = (inv || []).filter((r) => r.enVenta || r.stock > 0);
+  // Filtros de Inventario por técnico: por departamento (el de su ficha de Personal) y por técnico.
+  const [fInv, setFInv] = useState({ depto: "", tec: "" });
+  const deptoDe = (id) => V.plano(((db.technicians || []).find((t) => t.id === id) || {}).department) || "SIN DEPARTAMENTO";
+  const deptosInv = [...new Set((inv || []).map((r) => deptoDe(r.technicianId)))].sort((a, b) => a.localeCompare(b, "es"));
+  const tecnicosInv = [...new Set((inv || []).filter((r) => !fInv.depto || deptoDe(r.technicianId) === fInv.depto).map((r) => r.technicianId))].map((id) => ({ id, name: nombreTec(id) })).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const invVisible = (inv || []).filter((r) => (!fInv.depto || deptoDe(r.technicianId) === fInv.depto) && (!fInv.tec || r.technicianId === fInv.tec));
   const deudas = useMemo(() => {
     const m = new Map();
     pendientes.forEach((v) => { const t = m.get(v.technicianId) || { id: v.technicianId, ventas: [], total: 0 }; t.ventas.push(v); t.total += v.total; m.set(v.technicianId, t); });
@@ -344,7 +350,7 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
     ["Consecutivo", "Fecha", "Técnico", "Origen", "Servicio", "Cliente", "Tipo doc.", "Documento", "Producto", "Cantidad", "Precio unitario", "Total línea", "Comisión línea", "Forma de pago", "Referencia de la transferencia", "Soporte adjunto", "Control del cobro", "Estado", "Observación"],
     filas.flatMap((v) => v.items.map((i) => [v.consecutivo, v.fecha, nombreTec(v.technicianId), v.origen === "servicio" ? "Servicio" : "Particular", v.servicio, v.cliente, v.tipoDoc, v.documento, i.nombre, i.cantidad, i.precio, i.total, i.comisionTotal, v.pago, v.referencia, v.soportePath ? "Sí" : "No", V.estadoCobro(v), v.estado, v.nota])));
   const exportarInventario = () => ui.downloadCSV(`inventario_ventas_por_tecnico.csv`, ["Técnico", "Producto", "Entregado", "Vendido", "De baja", "Stock", "Precio", "Comisión por unidad", "En venta"],
-    (inv || []).map((r) => [nombreTec(r.technicianId), r.nombre, r.entregado, r.vendido, r.baja, r.stock, r.precio, r.comision, r.enVenta ? "Sí" : "No"]));
+    invVisible.map((r) => [nombreTec(r.technicianId), r.nombre, r.entregado, r.vendido, r.baja, r.stock, r.precio, r.comision, r.enVenta ? "Sí" : "No"]));
   const exportarResumen = () => ui.downloadCSV(`resumen_ventas_${from}_${to}.csv`, ["Técnico", "Ventas", "Unidades", "Valor vendido", "Comisión"],
     [...R.porTec.map((t) => [nombreTec(t.technicianId), t.ventas, t.unidades, t.valor, t.comision]), ["TOTAL", R.total.ventas, R.total.unidades, R.total.valor, R.total.comision]]);
 
@@ -490,12 +496,17 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
         <div className="amg-card" style={{ overflowX: "auto" }}>
           <div style={{ padding: 10, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>Lo entregado a cada técnico (Inventario → Entrega) menos lo que ha vendido y lo dado de baja (Inventario → Bajas de técnicos), de los productos que están en venta.</span>
-            <button className="amg-btn" disabled={!(inv || []).length} onClick={exportarInventario}>Exportar CSV</button>
+            <button className="amg-btn" disabled={!invVisible.length} onClick={exportarInventario}>Exportar CSV</button>
+          </div>
+          <div style={{ padding: "0 10px 10px", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <select className="amg-select amg-inv-depto" style={{ width: 210 }} value={fInv.depto} onChange={(e) => setFInv({ depto: e.target.value, tec: "" })}><option value="">Todos los departamentos</option>{deptosInv.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+            <select className="amg-select amg-inv-tecnico" style={{ width: 260 }} value={fInv.tec} onChange={(e) => setFInv({ ...fInv, tec: e.target.value })}><option value="">Todos los técnicos</option>{tecnicosInv.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+            {(fInv.depto || fInv.tec) && <button className="amg-btn ghost" onClick={() => setFInv({ depto: "", tec: "" })}>Quitar filtros</button>}
           </div>
           <table className="amg-table compact" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Técnico</th><th>Producto</th><th>Entregado</th><th>Vendido</th><th>De baja</th><th>Stock del técnico</th><th>Precio</th></tr></thead>
             <tbody>
-              {(inv || []).slice().sort((a, b) => nombreTec(a.technicianId).localeCompare(nombreTec(b.technicianId), "es") || a.nombre.localeCompare(b.nombre, "es")).map((r) => (
+              {invVisible.slice().sort((a, b) => nombreTec(a.technicianId).localeCompare(nombreTec(b.technicianId), "es") || a.nombre.localeCompare(b.nombre, "es")).map((r) => (
                 <tr key={`${r.technicianId}|${r.productId}`}>
                   <td style={{ fontWeight: 600 }}>{nombreTec(r.technicianId)}</td><td>{r.nombre}{!r.enVenta && <span style={{ marginLeft: 6 }}><ui.Badge text="Fuera de venta" color="amber" /></span>}</td>
                   <td className="amg-mono">{fmtInt(r.entregado)}</td><td className="amg-mono">{fmtInt(r.vendido)}</td><td className="amg-mono">{r.baja ? fmtInt(r.baja) : "-"}</td><td className="amg-mono" style={{ fontWeight: 700, color: r.stock > 0 ? "var(--green)" : "var(--text-faint)" }}>{fmtInt(r.stock)}</td><td className="amg-mono">{V.fmtCOP(r.precio)}</td>
