@@ -309,12 +309,13 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
   const R = useMemo(() => V.resumirVentas(filas), [filas]);
   const tecnicosConVentas = useMemo(() => [...new Set((ventas || []).map((v) => v.technicianId))].map((id) => ({ id, name: nombreTec(id) })).sort((a, b) => a.name.localeCompare(b.name, "es")), [ventas, db.technicians]);
   const misProductos = (inv || []).filter((r) => r.enVenta || r.stock > 0);
-  // Filtros de Inventario por técnico: por departamento (el de su ficha de Personal) y por técnico.
-  const [fInv, setFInv] = useState({ depto: "", tec: "" });
+  // Filtros de Inventario por técnico: por departamento (el de su ficha de Personal), por técnico y por producto.
+  const [fInv, setFInv] = useState({ depto: "", tec: "", prod: "" });
+  const productosInv = [...new Map((inv || []).map((r) => [r.productId, r.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
   const deptoDe = (id) => V.plano(((db.technicians || []).find((t) => t.id === id) || {}).department) || "SIN DEPARTAMENTO";
   const deptosInv = [...new Set((inv || []).map((r) => deptoDe(r.technicianId)))].sort((a, b) => a.localeCompare(b, "es"));
   const tecnicosInv = [...new Set((inv || []).filter((r) => !fInv.depto || deptoDe(r.technicianId) === fInv.depto).map((r) => r.technicianId))].map((id) => ({ id, name: nombreTec(id) })).sort((a, b) => a.name.localeCompare(b.name, "es"));
-  const invVisible = (inv || []).filter((r) => (!fInv.depto || deptoDe(r.technicianId) === fInv.depto) && (!fInv.tec || r.technicianId === fInv.tec));
+  const invVisible = (inv || []).filter((r) => (!fInv.depto || deptoDe(r.technicianId) === fInv.depto) && (!fInv.tec || r.technicianId === fInv.tec) && (!fInv.prod || r.productId === fInv.prod));
   const deudas = useMemo(() => {
     const m = new Map();
     pendientes.forEach((v) => { const t = m.get(v.technicianId) || { id: v.technicianId, ventas: [], total: 0 }; t.ventas.push(v); t.total += v.total; m.set(v.technicianId, t); });
@@ -499,9 +500,10 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
             <button className="amg-btn" disabled={!invVisible.length} onClick={exportarInventario}>Exportar CSV</button>
           </div>
           <div style={{ padding: "0 10px 10px", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <select className="amg-select amg-inv-depto" style={{ width: 210 }} value={fInv.depto} onChange={(e) => setFInv({ depto: e.target.value, tec: "" })}><option value="">Todos los departamentos</option>{deptosInv.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+            <select className="amg-select amg-inv-depto" style={{ width: 210 }} value={fInv.depto} onChange={(e) => setFInv({ ...fInv, depto: e.target.value, tec: "" })}><option value="">Todos los departamentos</option>{deptosInv.map((d) => <option key={d} value={d}>{d}</option>)}</select>
             <select className="amg-select amg-inv-tecnico" style={{ width: 260 }} value={fInv.tec} onChange={(e) => setFInv({ ...fInv, tec: e.target.value })}><option value="">Todos los técnicos</option>{tecnicosInv.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-            {(fInv.depto || fInv.tec) && <button className="amg-btn ghost" onClick={() => setFInv({ depto: "", tec: "" })}>Quitar filtros</button>}
+            <select className="amg-select amg-inv-producto" style={{ width: 240 }} value={fInv.prod} onChange={(e) => setFInv({ ...fInv, prod: e.target.value })}><option value="">Todos los productos</option>{productosInv.map(([id, nombre]) => <option key={id} value={id}>{nombre}</option>)}</select>
+            {(fInv.depto || fInv.tec || fInv.prod) && <button className="amg-btn ghost" onClick={() => setFInv({ depto: "", tec: "", prod: "" })}>Quitar filtros</button>}
           </div>
           <table className="amg-table compact" style={{ fontSize: 12.5 }}>
             <thead><tr><th>Técnico</th><th>Producto</th><th>Entregado</th><th>Vendido</th><th>De baja</th><th>Stock del técnico</th><th>Precio</th></tr></thead>
@@ -512,6 +514,7 @@ export default function Ventas({ db, session, ui, persist, addAudit }) {
                   <td className="amg-mono">{fmtInt(r.entregado)}</td><td className="amg-mono">{fmtInt(r.vendido)}</td><td className="amg-mono">{r.baja ? fmtInt(r.baja) : "-"}</td><td className="amg-mono" style={{ fontWeight: 700, color: r.stock > 0 ? "var(--green)" : "var(--text-faint)" }}>{fmtInt(r.stock)}</td><td className="amg-mono">{V.fmtCOP(r.precio)}</td>
                 </tr>
               ))}
+              {inv !== null && inv.length > 0 && invVisible.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>No hay registros con esos filtros.</td></tr>}
               {inv !== null && inv.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "var(--text-faint)", padding: 20 }}>Ningún técnico tiene productos en venta en su inventario. Pon un producto en venta en «Precios y comisiones» y entrégalo a los técnicos en Inventario.</td></tr>}
             </tbody>
           </table>
