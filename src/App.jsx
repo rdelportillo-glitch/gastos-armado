@@ -90,6 +90,7 @@ import MiDesempeno from "./MiDesempeno";
 import { aplicarAsignacionCsv } from "./lib/asignacionCsv";
 import { registrosParaCarga, numerosEnCarga, anularPendientesReprogramados } from "./lib/cargaMasiva";
 import { cargarReportes as cargarReportesRuta, enlaceMapa as enlaceMapaRuta } from "./lib/ruta";
+import { FotosCierre } from "./CierreGuiado";
 import ProveedoresModule from "./Proveedores";
 import PermisosRoles from "./PermisosRoles";
 import { ReporteInformeJamar, MaestroInformeJamar } from "./InformeJamar";
@@ -4446,6 +4447,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     return () => { alive = false; };
   }, [dateFrom, dateTo]);
   const reporteRutaDe = useMemo(() => new Map(reportesRuta.map((r) => [`${r.day}|${r.servicio}|${r.technician_id}`, r])), [reportesRuta]);
+  const [fotosDe, setFotosDe] = useState(null); // reporte del técnico cuyas fotos de cierre se están viendo
   const [editing, setEditing] = useState(null);
   const [regionInfo, setRegionInfo] = useState({ byDept: {}, nameOf: {} });
   const [finalizar, setFinalizar] = useState(false);
@@ -5038,7 +5040,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td className="amg-mono">{s.asig?.idzona ?? "-"}</td>
                 <td style={{ maxWidth: 130 }}>{s.technicianId ? <span style={{ cursor: "pointer", color: "var(--accent)" }} title={L.techById[s.technicianId]?.name} onClick={() => onGoTech(s.technicianId)}>{recortar(L.techById[s.technicianId]?.name, 16)}</span> : <span title={s.tecnico2Nombre}>{recortar(s.tecnico2Nombre, 16) || "-"}</span>}
                   {!s.technicianId && !s.tecnico2Nombre && s.asig?.motivoSinTecnico && <div className="amg-motivo-sin-tecnico" title={s.asig.motivoSinTecnico} style={{ fontSize: 10.5, color: "var(--text-faint)", whiteSpace: "normal" }}>{recortar(s.asig.motivoSinTecnico, 40)}</div>}
-                  {(() => { const rr = reporteRutaDe.get(`${s.date}|${s.servicioExterno}|${s.technicianId}`); if (!rr) return null; const mp = enlaceMapaRuta(rr); const it = rr.cierre && (rr.cierre.items || []).find((x) => x.codigo === String(s.productoExternoCodigo || "")) || (rr.cierre && rr.cierre.items && rr.cierre.items[0]); return <div className="amg-ruta-marca" style={{ fontSize: 10.5, color: "var(--green)", whiteSpace: "normal" }} title={it ? `Cierre del técnico en su ruta · Diagnóstico: ${it.diagnostico} · Solución: ${it.solucion}` : "El técnico lo marcó como realizado desde su ruta"}>Técnico: {it ? it.causal : "realizado"} {new Date(rr.done_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })} {mp ? <a href={mp} target="_blank" rel="noopener noreferrer">ubicación</a> : <span style={{ color: "var(--red)" }}>sin ubicación</span>}</div>; })()}</td>
+                  {(() => { const rr = reporteRutaDe.get(`${s.date}|${s.servicioExterno}|${s.technicianId}`); if (!rr) return null; const mp = enlaceMapaRuta(rr); const it = rr.cierre && (rr.cierre.items || []).find((x) => x.codigo === String(s.productoExternoCodigo || "")) || (rr.cierre && rr.cierre.items && rr.cierre.items[0]); return <div className="amg-ruta-marca" style={{ fontSize: 10.5, color: "var(--green)", whiteSpace: "normal" }} title={it ? `Cierre del técnico en su ruta · Diagnóstico: ${it.diagnostico} · Solución: ${it.solucion}` : "El técnico lo marcó como realizado desde su ruta"}>Técnico: {it ? it.causal : "realizado"} {new Date(rr.done_at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })} {mp ? <a href={mp} target="_blank" rel="noopener noreferrer">ubicación</a> : <span style={{ color: "var(--red)" }}>sin ubicación</span>}{rr.cierre && rr.cierre.fotos && rr.cierre.fotos.length > 0 && <> <button className="amg-btn ghost amg-carga-fotos" style={{ padding: "0 6px", fontSize: 10.5 }} onClick={() => setFotosDe(rr)}>Fotos ({rr.cierre.fotos.length})</button></>}</div>; })()}</td>
                 <td style={{ maxWidth: 110 }}><span title={s.tecnico3Nombre}>{recortar(s.tecnico3Nombre, 14) || "-"}</span></td>
                 <td><HoverText text={s.estadoExtreme} maxChars={16} /></td>
                 <td><HoverText text={s.causalExtreme} maxChars={22} /></td>
@@ -5090,6 +5092,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
       {cancelarOpen && <CancelarMasivoModal Modal={Modal} db={db} registros={registros} causalActiva={causalEsActiva(CAUSAL_CANCELA)} deptoDe={deptoAtiende} onConfirm={cancelarMasivo} onClose={() => setCancelarOpen(false)} />}
       {cambioFecha && <CambioTecnicoCargaModal ui={{ Modal, fmtDate }} db={db} fecha={cambioFecha} onFecha={setCambioFecha} onClose={() => setCambioFecha(null)} />}
       {editing !== null && <EditarServicioCargaModal db={db} data={editing} region={editing.id ? regionOf(editing) : null} onSave={saveEdit} onClose={() => setEditing(null)} />}
+      {fotosDe && <FotosCierre servicio={fotosDe.servicio} cierre={fotosDe.cierre} ui={ASIGNACION_UI} onClose={() => setFotosDe(null)} />}
       {finalizar && esAdmin && <FinalizarDiaModal datosFrescos={datosFrescos} db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} regionOfService={regionOf} regionLabel={regionLabel} coordDe={coordDeRegistro} onClose={() => setFinalizar(false)} />}
       {devolver !== null && <DevolverCargaModal db={db} persist={persist} addAudit={addAudit} session={session} defaultDay={dateTo || dateFrom || todayISO()} ids={devolver.ids} onClose={() => setDevolver(null)} />}
     </div>
