@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
+import { Fragment, useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import TablaOrdenable from "./TablaOrdenable";
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
@@ -1410,7 +1410,7 @@ export default function App() {
         <EmergenteAviso av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />
         <EmergenteAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} />
         <CierreAutomaticoCarga session={session} getDb={() => dbRef.current} getFresh={datosFrescos} persist={persist} addAudit={addAudit} puedeCorrer={() => modalStack.length === 0 && persistando.current === 0} ui={ASIGNACION_UI} />
-        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel", "gestiontelefonica"].includes(view) ? "wide" : ""}`}>
+        <div className={`amg-content ${["carga", "programacion", "asignacion", "preventiva", "historico", "instalaciontv", "ventas", "clientes", "armados", "armadosinforme", "disciplinarios", "monitoreodigital", "monitoreopresencial", "monitoreocronograma", "monitoreosdash", "auditoriacancel", "gestiontelefonica", "historial"].includes(view) ? "wide" : ""}`}>
           {["asignacion", "carga", "preventiva"].includes(view) && <FranjaAvisos av={avisosPrev} ui={ASIGNACION_UI} onIr={setView} />}
           {["asignacion", "carga", "auditoriacancel"].includes(view) && <FranjaAuditoria al={alertasAud} ui={ASIGNACION_UI} onIr={setView} enModulo={view === "auditoriacancel"} />}
           {view === "auditoriacancel" && <AuditoriasCancelacion db={db} session={session} ui={ASIGNACION_UI} onGuardado={alertasAud.recargar} />}
@@ -1943,6 +1943,8 @@ function filtrosHistorialRecientes() {
   return { ...FILTROS_HISTORIAL, dateFrom: desde, dateTo: hoy };
 }
 
+// Fecha y hora que, si no caben en una línea, se parten entre las dos (nunca en mitad de la hora).
+const fechaYHora = (iso) => fmtDateTime(iso).split(", ").map((t, i, l) => <Fragment key={i}>{i ? " " : ""}<span style={{ whiteSpace: "nowrap" }}>{t}{i < l.length - 1 ? "," : ""}</span></Fragment>);
 function Historial({ db, persist, addAudit, session, onGoTech }) {
   const L = useLookups(db);
   const [filters, setFilters] = useState(filtrosHistorialRecientes);
@@ -2145,7 +2147,7 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
       {pdfError && <div className="amg-alert danger"><AlertTriangle size={14} /> {pdfError}</div>}
       {editMsg && <div className="amg-alert" style={{ background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" }}><Check size={15} /> {editMsg}</div>}
       <div className="amg-card" style={{ overflowX: "auto" }}>
-        <table className="amg-table">
+        <table className="amg-table compact amg-historial">
           <thead><tr>
             <SortableTh label="Fecha" field="date" sort={sort} setSort={setSort} />
             <SortableTh label="Registrado" field="createdAt" sort={sort} setSort={setSort} />
@@ -2160,8 +2162,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
             {rows.map((e) => (
               <tr key={e.id}>
                 <td className="amg-mono">{fmtDate(e.date)}</td>
-                <td className="amg-mono" style={{ whiteSpace: "nowrap", fontSize: 12 }}>{e.createdAt ? fmtDateTime(e.createdAt) : "-"}</td>
-                <td className="amg-mono" style={{ whiteSpace: "nowrap", fontSize: 12 }}>{e.bankSentAt ? fmtDateTime(e.bankSentAt) : <span style={{ color: "var(--text-faint)" }}>{e.bankMovementId || e.status === "Anulado" ? "-" : "Sin enviar"}</span>}</td>
+                <td className="amg-mono" style={{ fontSize: 11.5 }}>{e.createdAt ? fechaYHora(e.createdAt) : "-"}</td>
+                <td className="amg-mono" style={{ fontSize: 11.5 }}>{e.bankSentAt ? fechaYHora(e.bankSentAt) : <span style={{ color: "var(--text-faint)" }}>{e.bankMovementId || e.status === "Anulado" ? "-" : "Sin enviar"}</span>}</td>
                 <td>{e.technicianId
                   ? <span style={{ cursor: "pointer", color: "var(--accent)" }} onClick={() => onGoTech(e.technicianId)}>{L.techById[e.technicianId]?.name}</span>
                   : e.supplierId
@@ -2179,8 +2181,8 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
                 <td>{conceptOf(e, L)}
                   {reparto[e.id] && <div className="amg-reparto" style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 2 }}>{textoReparto(reparto[e.id])}</div>}</td>
                 <td className="amg-mono">{e.quantity}</td>
-                <td className="amg-mono">{fmtCOP(e.unitValue)}</td>
-                <td className="amg-mono" style={{ fontWeight: 600 }}>{fmtCOP(e.totalValue)}</td>
+                <td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{fmtCOP(e.unitValue)}</td>
+                <td className="amg-mono" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{fmtCOP(e.totalValue)}</td>
                 <td>{L.userById[e.responsibleUserId]?.name}</td>
                 <td><Badge text={e.status} color={statusColor(e.status)} />{e.status === "Anulado" && <div style={{ fontSize: 10, color: "var(--text-faint)" }}>{e.annulReason}</div>}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
