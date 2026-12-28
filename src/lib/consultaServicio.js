@@ -1,5 +1,7 @@
-// Leads → «Consulta su servicio»: el cliente de Jamar pregunta por la ruta o la hora. Busca en los servicios ya cargados (no lee ni guarda nada más).
+// Leads → «Consulta su servicio»: el cliente de Jamar pregunta por la ruta o la hora. Busca en los servicios ya cargados; para la causal y el diagnóstico
+// de uno que ya pasó, lee además su registro del histórico (no guarda nada).
 import { normDoc } from "./cliente";
+import { supabase } from "./supabaseClient";
 
 const digitos = (s) => String(s ?? "").replace(/\D/g, "");
 const fechaDe = (s) => String(s.date || "").slice(0, 10);
@@ -21,6 +23,29 @@ function enRuta(services, s) {
     .forEach((x) => orden.set(String(x.servicioExterno), Math.min(orden.get(String(x.servicioExterno)) ?? 9999, x.rutaOrden ?? 9999)));
   const lista = [...orden.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).map(([k]) => k);
   return { n: lista.indexOf(String(s.servicioExterno)) + 1, total: lista.length };
+}
+
+// Causales y diagnósticos de unos registros, sin repetir. PENDIENTE no es una causal que se le diga al cliente (es lo que está sin auditar).
+const unicos = (lista) => [...new Set(lista.map((x) => String(x || "").replace(/\s*[\r\n]+\s*/g, " ").trim()).filter(Boolean))];
+const cierreDe = (registros, causalDe, diagDe) => ({
+  causal: unicos(registros.map(causalDe)).filter((c) => c.toUpperCase() !== "PENDIENTE").join(" / "),
+  diagnostico: unicos(registros.map(diagDe)).join(" / "),
+});
+
+// Lo que dice el mensaje de un servicio que ya pasó: la causal y el diagnóstico; si no tiene ninguno, su estado.
+export function detalleCierre({ causal, diagnostico, etiqueta }) {
+  const diag = String(diagnostico || "").replace(/[\s.]+$/, "");
+  const partes = [causal && `causal «${causal}»`, diag && `diagnóstico: ${diag}`].filter(Boolean);
+  return `con ${partes.length ? partes.join(" y ") : `estado «${etiqueta}»`}`;
+}
+
+// El histórico es el registro oficial del cierre (ahí quedan las correcciones, y el de lo que volvió a pendientes). El del día consultado; si no hay, el último.
+export async function cierreDelHistorico(servicio, fecha) {
+  const { data, error } = await supabase.from("assignment_history").select("day,causal_auditada,causal_extreme,diagnostico,anulado").eq("servicio", String(servicio));
+  if (error) throw new Error(error.message);
+  const vivos = (data || []).filter((r) => !r.anulado);
+  const dia = vivos.some((r) => r.day === fecha) ? fecha : vivos.map((r) => r.day).sort().at(-1);
+  return cierreDe(vivos.filter((r) => r.day === dia), (r) => r.causal_auditada || r.causal_extreme, (r) => r.diagnostico);
 }
 
 // tipo: "programado" (con técnico, hoy o después), "pendiente" (sin técnico todavía) u "otro" (pasado, realizado, cancelado...).
@@ -58,6 +83,7 @@ export function buscarServicios(services, texto, technicians = [], hoy) {
       empresa: a.empresa || "JAMAR", ciudad: base.ciudadExterna || a.ciudad || "", depto: base.departamentoExterno || a.depto || "",
       productos: [...productos.entries()].map(([nombre, n]) => (n > 1 ? `${n}x ${nombre}` : nombre)).join(", "),
       tecnico: nombreTec[base.technicianId] || "", ruta: enRuta(todos, base),
+      ...cierreDe(vivos.length ? vivos : registros, (s) => s.causalAuditada || s.causalExtreme, (s) => s.diagnostico),
     };
   }).sort((x, y) => (x.fecha >= hoy) !== (y.fecha >= hoy) ? (x.fecha >= hoy ? -1 : 1) : x.fecha >= hoy ? x.fecha.localeCompare(y.fecha) : y.fecha.localeCompare(x.fecha));
 }

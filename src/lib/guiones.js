@@ -43,7 +43,7 @@ export const PASOS_GUION = [
   { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
   { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
-  { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." },
+  { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha}, {detalle}. Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." },
   { key: "jamarNoEsta", titulo: "Consulta de servicio · no está registrado", texto: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar." },
   { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" + ENLACES },
 ];
@@ -60,8 +60,9 @@ export const OBJECIONES_INICIALES = [
   { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
 ];
 
-// Textos anteriores de «cierre» (no pedía el teléfono), «programado» y «cobro» (el de cobro pedía pagarle al técnico). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
+// Textos anteriores de «cierre» (no pedía el teléfono), «programado», «cobro» (pedía pagarle al técnico) y «jamarOtro» (decía el estado, no la causal). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
 const ANTERIORES = {
+  jamarOtro: "{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar.",
   cierre: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres.",
   programado: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!",
   cobro: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!",
