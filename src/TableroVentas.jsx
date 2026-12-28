@@ -9,6 +9,7 @@ import { cargarOfertasRealizadas, cargarCostos, cargarOfertasDeAuditorias, carga
 import { estadoOrden, esDeOrden } from "./lib/programacion/progData";
 import * as X from "./lib/tablero/tableroVentas";
 import { serviciosParticulares } from "./lib/tablero/particulares";
+import { festivosColombia } from "./lib/monitoreos/cronogramaData";
 
 /* ============================================================================
    TABLERO DE VENTAS Y GANANCIA (Reportes → Clientes y comercial)
@@ -107,13 +108,28 @@ export default function TableroVentas({ db, ui }) {
     const aplican = X.resumenDescuentos(auditorias, { desde: f.desde, hasta: f.hasta, incluir: X.INCLUIR_VALIDADOS });
     return { n: todos.n - aplican.n, valor: todos.ganancia - aplican.ganancia };
   }, [auditorias, f]);
+  // Promedios por día hábil, del período y del que se compara.
+  const habiles = useMemo(() => {
+    if (!rangoOk) return null;
+    const deRango = (desde, hasta) => {
+      const festivos = new Set();
+      for (let y = Number(desde.slice(0, 4)); y <= Number(hasta.slice(0, 4)); y++) festivosColombia(y).forEach((d) => festivos.add(d));
+      return X.diasHabilesDe(desde, hasta, { festivos, hoy: hoyLocal() });
+    };
+    return { act: deRango(f.desde, f.hasta), ant: deRango(previo.desde, previo.hasta) };
+  }, [f.desde, f.hasta]);
+  const porDia = act && habiles ? {
+    venta: X.promedioPorDia(act.total.venta, habiles.act), ganancia: X.promedioPorDia(act.total.ganancia, habiles.act),
+    ventaAnt: X.promedioPorDia(ant.total.venta, habiles.ant), gananciaAnt: X.promedioPorDia(ant.total.ganancia, habiles.ant),
+  } : null;
   const periodo = rangoOk ? `${ui.fmtDate(f.desde)} al ${ui.fmtDate(f.hasta)}` : "";
   const archivo = `tablero_ventas_${f.desde}_${f.hasta}`;
   const exportarExcel = async () => {
     const XL = await import("xlsx");
     const libro = XL.utils.book_new();
     const add = (nombre, filas, anchos) => { const h = XL.utils.aoa_to_sheet(filas); if (anchos) h["!cols"] = anchos.map((wch) => ({ wch })); XL.utils.book_append_sheet(libro, h, nombre); };
-    add("Resumen", [["Período", periodo], ["Descuentos por auditoría", f.incluir === X.INCLUIR_TODOS ? "Validados y por validar" : "Solo los que aplicaron"], [],
+    add("Resumen", [["Período", periodo], ["Descuentos por auditoría", f.incluir === X.INCLUIR_TODOS ? "Validados y por validar" : "Solo los que aplicaron"],
+      ["Días hábiles (lunes a sábado, sin festivos, hasta hoy)", habiles.act], ["Venta promedio por día hábil", porDia.venta ?? ""], ["Ganancia Biver promedio por día hábil", porDia.ganancia ?? ""], [],
       ["Fuente", "Unidades", "Venta", "Ganancia Biver", "Margen"],
       ...act.lineas.map((l) => [l.nombre, l.unidades, l.venta, l.ganancia, l.venta > 0 ? l.ganancia / l.venta : ""]), ["TOTAL", "", act.total.venta, act.total.ganancia, act.total.margen ?? ""]], [40, 12, 16, 16, 10]);
     add("Por producto", [["Producto", "Unidades", "Venta", "Costo por unidad", "Costo total", "Comisión técnicos", "Comisión restada aparte", "Ganancia", "Margen"],
@@ -154,6 +170,9 @@ export default function TableroVentas({ db, ui }) {
           <Tarjeta label="Televisores instalados" valor={act.lineas[1].unidades.toLocaleString("es-CO")} delta={X.variacion(act.lineas[1].unidades, ant.lineas[1].unidades)} />
           <Tarjeta label="Descuentos por auditoría" valor={fmtCOP(act.lineas[2].ganancia)} nota={`${act.lineas[2].unidades} descuento(s) · venta ${fmtCOP(act.lineas[2].venta)}${porValidar.n > 0 ? ` · ${fmtCOP(porValidar.valor)} por validar, no suman` : ""}`} delta={X.variacion(act.lineas[2].ganancia, ant.lineas[2].ganancia)} />
           <Tarjeta label="Servicios particulares" valor={fmtCOP(act.lineas[3].ganancia)} nota={`${act.lineas[3].unidades} servicio(s) · venta ${fmtCOP(act.lineas[3].venta)} · ${X.porcentajeParticulares(costos)}% de ganancia`} delta={X.variacion(act.lineas[3].ganancia, ant.lineas[3].ganancia)} />
+          <Tarjeta label="Días hábiles" valor={habiles.act.toLocaleString("es-CO")} nota={`Lunes a sábado, sin festivos, hasta hoy · período anterior: ${habiles.ant}`} />
+          <Tarjeta label="Venta promedio por día hábil" valor={porDia.venta === null ? "-" : fmtCOP(porDia.venta)} delta={X.variacion(porDia.venta, porDia.ventaAnt)} accent />
+          <Tarjeta label="Ganancia Biver promedio por día hábil" valor={porDia.ganancia === null ? "-" : fmtCOP(porDia.ganancia)} delta={X.variacion(porDia.ganancia, porDia.gananciaAnt)} accent />
         </div>
 
         <div className="amg-card" style={{ overflowX: "auto", marginBottom: 14 }}>
