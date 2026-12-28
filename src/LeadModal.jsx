@@ -47,7 +47,7 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
             : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono o @usuario para abrir WhatsApp</span>}
         </span>
       </div>
-      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(clave === "gracias" ? 16 : 7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
+      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(["gracias", "jamarOtro", "jamarNoEsta"].includes(clave) ? 18 : 7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
       {usuario && <div className="amg-guion-usuario" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Si el enlace no abre el chat, busca @{usuario} en WhatsApp y pega el mensaje: al abrir queda copiado.</div>}
     </div>
   );

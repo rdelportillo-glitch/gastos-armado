@@ -22,6 +22,9 @@ function conEnlaces(pasos) {
   });
   return out;
 }
+// Contactos de Jamar, para los mensajes que remiten al cliente allá.
+const CONTACTO_JAMAR = "\n\nContactos de Jamar:\n📞 Línea nacional: +573009108162\nHorario de llamadas:\n• Lun a vie: 8:00 am a 6:00 pm\n• Sáb: 8:00 am a 1:00 pm\n• Dom y festivos: 9:00 am a 1:00 pm\n\n💬 WhatsApp: +573123683461\nHorario de WhatsApp:\n• Lun a vie: 8:00 am a 7:00 pm\n• Sáb: 8:00 am a 6:00 pm\n• Dom y festivos: servicio al cliente 9:00 am a 12:00 pm · ventas 9:00 am a 3:00 pm";
+
 export const PASOS_GUION = [
   { key: "saludo", titulo: "Saludo", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Con gusto te ayudamos con el armado e instalación de tus muebles. ¿Qué necesitas armar?" },
   { key: "ubicacion", titulo: "Pedir la ubicación", texto: "Para confirmar que llegamos hasta donde estás, ¿me indicas la ciudad o municipio, el barrio y la dirección, por favor?" },
@@ -43,8 +46,8 @@ export const PASOS_GUION = [
   { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
   { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
-  { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha}, {detalle}. Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." },
-  { key: "jamarNoEsta", titulo: "Consulta de servicio · no está registrado", texto: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar." },
+  { key: "jamarOtro", titulo: "Consulta de servicio · pasado, realizado o cancelado", texto: "{nombre}, el servicio {servicio} aparece con fecha {fecha}, {detalle}. Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar." + CONTACTO_JAMAR },
+  { key: "jamarNoEsta", titulo: "Consulta de servicio · no está registrado", texto: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar." + CONTACTO_JAMAR },
   { key: "despedida", titulo: "Despedida sin venta", texto: "Entendido, {nombre}. Gracias por tu tiempo. Cuando necesites armar o instalar un mueble, aquí estamos para ayudarte. ¡Que estés muy bien!" + ENLACES },
 ];
 
@@ -60,9 +63,11 @@ export const OBJECIONES_INICIALES = [
   { id: "otro", titulo: "Otro motivo", texto: "Gracias por contarme, {nombre}. ¿Qué tendríamos que ajustar para poder ayudarte?" },
 ];
 
-// Textos anteriores de «cierre» (no pedía el teléfono), «programado», «cobro» (pedía pagarle al técnico) y «jamarOtro» (decía el estado, no la causal). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
+// Textos anteriores de «cierre» (no pedía el teléfono), «programado», «cobro» (pedía pagarle al técnico) y los que remiten a Jamar (sin sus contactos; «jamarOtro» además decía el estado, no la causal). Si lo guardado es uno de ellos, sin cambios propios, se usa el texto nuevo.
 const ANTERIORES = {
-  jamarOtro: "{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar.",
+  jamarOtro: ["{nombre}, el servicio {servicio} aparece con fecha {fecha} y estado «{estado}». Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar.",
+    "{nombre}, el servicio {servicio} aparece con fecha {fecha}, {detalle}. Para reprogramar o aclarar cualquier novedad, por favor comunícate directamente con Jamar."],
+  jamarNoEsta: "{nombre}, no tenemos registrado ese servicio con nosotros. Debe tenerlo otro proveedor de servicio; por favor valida directamente con Jamar.",
   cierre: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, la dirección completa y la fecha que prefieres.",
   programado: "Listo {nombre}, tu servicio quedó programado con la orden {orden} para el {fecha}, por {valor}. El técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!",
   cobro: "{nombre}, el saldo de tu servicio {orden} es {saldo}. Puedes pagarlo en efectivo al técnico o por transferencia; si pagas por transferencia, envíanos el comprobante por este chat. ¡Gracias!",
@@ -72,7 +77,7 @@ const FRASE_PAGO_ANTERIOR = "Puedes pagar ahora o cuando el técnico llegue a tu
 const FRASE_PAGO = "Puedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico.";
 const alDia = (pasos) => Object.fromEntries(Object.entries(pasos).map(([k, v]) => [k, String(v).split(FRASE_PAGO_ANTERIOR).join(FRASE_PAGO)]));
 const sinEnlaces = (s) => String(s || "").split("\n").filter((l) => !/\{(web|catalogo)\}/.test(l)).join("\n").trim();
-const vigentes = (pasos) => Object.fromEntries(Object.entries(pasos || {}).filter(([k, v]) => !ANTERIORES[k] || sinEnlaces(v) !== ANTERIORES[k]));
+const vigentes = (pasos) => Object.fromEntries(Object.entries(pasos || {}).filter(([k, v]) => ![].concat(ANTERIORES[k] || []).includes(sinEnlaces(v))));
 
 export const porDefecto = () => ({ web: WEB_BIVER, catalogo: "", cuentas: "", pasos: Object.fromEntries(PASOS_GUION.map((p) => [p.key, p.texto])), objeciones: OBJECIONES_INICIALES.map((o) => ({ ...o, activo: true })) });
 
