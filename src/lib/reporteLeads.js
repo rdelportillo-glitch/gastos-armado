@@ -88,6 +88,31 @@ export function movimientos(leads, { desde, hasta }) {
   return m;
 }
 
+// ------------------------------- Detalle de una tarjeta -------------------------------
+// Cada fila es una conversación; suman lo mismo que la tarjeta porque salen de la misma lista.
+const filaDe = (l) => ({
+  id: l.id, fecha: l.fecha, numero: G.numeroDe(l), cliente: l.nombre || "", ciudad: l.ciudad || "", departamento: l.departamento || "", canal: l.canal || "",
+  estado: G.estadoDe(l), motivo: l.motivo || "", productos: G.resumenProductos(l.productos), valor: Number(l.valor_cotizado) || 0, atendio: atendio(l),
+});
+const recientes = (a, b) => String(b.fecha).localeCompare(String(a.fecha)) || b.numero.localeCompare(a.numero);
+function sumar(filas, claveDeFila) {
+  const m = new Map();
+  filas.forEach((x) => { const nombre = claveDeFila(x) || "Sin dato"; const g = m.get(nombre) || { nombre, total: 0, valor: 0 }; g.total++; g.valor += x.valor; m.set(nombre, g); });
+  return [...m.values()].sort((a, b) => b.valor - a.valor || b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+// Lo cotizado: en qué quedó cada cotización.
+export function detalleCotizado(lista) {
+  const filas = G.comerciales(lista).map(filaDe).filter((x) => x.valor > 0).sort(recientes);
+  return { filas, total: filas.reduce((s, x) => s + x.valor, 0), porEstado: sumar(filas, (x) => x.estado) };
+}
+
+// Sin cobertura o piden algo que no prestamos: por qué y desde dónde.
+export function detalleNoAtendibles(lista) {
+  const filas = G.comerciales(lista).filter((l) => ["Sin cobertura", "No prestamos el servicio"].includes(l.resultado)).map(filaDe).sort(recientes);
+  return { filas, porMotivo: sumar(filas, (x) => (x.motivo ? `${x.estado}: ${x.motivo}` : x.estado)), porCiudad: sumar(filas, (x) => [x.ciudad, x.departamento].filter(Boolean).join(", ")) };
+}
+
 // Indicadores del comparativo: [clave, nombre, tipo, ¿que suba es malo?]
 export const INDICADORES = [
   ["gestiones", "Gestiones (conversaciones)", "n"], ["efectivas", "Efectivas", "n"], ["seguimiento", "En seguimiento", "n"], ["abandonos", "Abandonadas", "n", true],

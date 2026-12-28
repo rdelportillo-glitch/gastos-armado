@@ -128,6 +128,20 @@ export async function reporteLeadsPdf({ datos, desde, hasta, previo, canal, depa
   campo("Por ciudad", "Ciudad", ciudades);
   campo("Por quien atendió", "Usuario", usuarios, { titulo: "Movimientos", valor: (n) => movs.get(n) || 0 });
   tabla("Productos que piden", ["Línea", "Sublínea", "Unidades", "Contactos", "Efectivas", "Valor efectivo"], productos.map((x) => [x.linea, x.sublinea, num(x.unidades), num(x.contactos), num(x.efectivas), G.cop(x.valor)]), { texto: 2, vacio: "Sin productos cotizados en este período." });
+  // Detalle de las dos tarjetas que se pueden abrir en pantalla. El PDF se puede enviar: va el número del registro, sin nombre ni teléfono del cliente.
+  const cot = R.detalleCotizado(datos.lista);
+  tabla("Lo cotizado: en qué quedó", ["Resultado", "Conversaciones", "Cotizado", "Del total"],
+    cot.porEstado.length ? [...cot.porEstado.map((g) => [g.nombre, num(g.total), G.cop(g.valor), pct(g.valor / cot.total)]), ["TOTAL", num(cot.filas.length), G.cop(cot.total), "100%"]] : [], { vacio: "No se cotizó nada en este período." });
+  if (cot.filas.length) tabla("Detalle de lo cotizado", ["Fecha", "Registro", "Ciudad", "Canal", "Productos", "Resultado", "Atendió", "Cotizado"],
+    cot.filas.map((x) => [fmtDate(x.fecha), x.numero, x.ciudad || x.departamento || "-", x.canal || "-", x.productos || "-", x.estado, x.atendio || "-", G.cop(x.valor)]),
+    { texto: 7 });
+  const no = R.detalleNoAtendibles(datos.lista);
+  tabla("Sin cobertura o no prestamos: por qué", ["Motivo", "Conversaciones"], no.porMotivo.map((g) => [g.nombre, num(g.total)]), { vacio: "No hubo en este período." });
+  if (no.filas.length) {
+    tabla("Sin cobertura o no prestamos: desde dónde", ["Ciudad", "Conversaciones"], no.porCiudad.map((g) => [g.nombre, num(g.total)]));
+    tabla("Detalle de sin cobertura o no prestamos", ["Fecha", "Registro", "Ciudad", "Departamento", "Canal", "Resultado", "Motivo", "Atendió"],
+      no.filas.map((x) => [fmtDate(x.fecha), x.numero, x.ciudad || "-", x.departamento || "-", x.canal || "-", x.estado, x.motivo || "-", x.atendio || "-"]), { texto: 8 });
+  }
   nota("Todo se cuenta por la fecha de la conversación; los registros anulados no cuentan. Las de vacantes y las consultas de Jamar no son venta y no entran en la efectividad, las gráficas ni las ciudades. Cobrado y por cobrar son de las conversaciones del período, aunque el pago se haya recibido después.");
 
   /* ---------- Encabezado corrido y pie ---------- */
