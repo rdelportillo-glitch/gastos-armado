@@ -37,14 +37,55 @@ function Delta({ actual, previo, malo, tipo }) {
   return <span className="amg-delta" style={{ color: v === 0 ? "var(--text-faint)" : (v > 0) === !malo ? "var(--green)" : "var(--red)", fontWeight: 600 }}>{v > 0 ? "▲" : v < 0 ? "▼" : "="} {pct(Math.abs(v))}</span>;
 }
 
-function Tarjeta({ label, valor, nota, children }) {
+function Tarjeta({ label, valor, nota, children, onDetalle }) {
+  const abrir = onDetalle ? { role: "button", tabIndex: 0, title: "Ver el detalle", onClick: onDetalle, onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onDetalle(); } } } : {};
   return (
-    <div className="amg-card amg-kpi" style={{ padding: "12px 14px" }}>
+    <div className="amg-card amg-kpi" style={{ padding: "12px 14px", cursor: onDetalle ? "pointer" : undefined }} {...abrir}>
       <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 4 }}>{label}</div>
       <div className="amg-kpi-value" style={{ color: "var(--text)" }}>{valor}</div>
       <div style={{ fontSize: 11.5, marginTop: 4 }}>{children}</div>
       {nota && <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 3 }}>{nota}</div>}
+      {onDetalle && <div style={{ fontSize: 11.5, color: "var(--accent)", fontWeight: 600, marginTop: 6 }}>Ver detalle ›</div>}
     </div>
+  );
+}
+
+// Lo que hay detrás de una tarjeta: el resumen y cada conversación.
+const DETALLES = { valorCotizado: "Detalle de lo cotizado", noAtendibles: "Sin cobertura o no prestamos" };
+function Detalle({ ui, cual, lista, periodo, onClose }) {
+  const cotizado = cual === "valorCotizado";
+  const x = cotizado ? R.detalleCotizado(lista) : R.detalleNoAtendibles(lista);
+  const resumen = (titulo, columna, filas, clase) => (
+    <div style={{ overflowX: "auto" }}>
+      <b style={{ fontSize: 13 }}>{titulo}</b>
+      <TablaOrdenable className={`amg-table ${clase}`} style={{ fontSize: 12.5 }}>
+        <thead><tr><th>{columna}</th><th style={derecha}>Conversaciones</th>{cotizado && <><th style={derecha}>Cotizado</th><th style={derecha}>Del total</th></>}</tr></thead>
+        <tbody>{filas.map((g) => <tr key={g.nombre}><td>{g.nombre}</td><td className="amg-mono" style={derecha}>{num(g.total)}</td>
+          {cotizado && <><td className="amg-mono" style={derecha}>{G.cop(g.valor)}</td><td className="amg-mono" style={derecha}>{pct(x.total ? g.valor / x.total : null)}</td></>}</tr>)}</tbody>
+      </TablaOrdenable>
+    </div>
+  );
+  return (
+    <ui.Modal title={`${DETALLES[cual]} · ${periodo}`} width={1100} onClose={onClose} footer={<button className="amg-btn" onClick={onClose}>Cerrar</button>}>
+      <div className="amg-rl-detalle">
+        <div style={{ marginBottom: 10, fontSize: 13 }}><b className="amg-mono">{num(x.filas.length)}</b> conversación(es){cotizado && <> · cotizado <b className="amg-mono">{G.cop(x.total)}</b></>}</div>
+        {!x.filas.length ? <div style={{ color: "var(--text-faint)" }}>No hay conversaciones en este período.</div> : (<>
+          <div style={{ display: "grid", gridTemplateColumns: cotizado ? "1fr" : "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 14, marginBottom: 14 }}>
+            {cotizado ? resumen("En qué quedó", "Resultado", x.porEstado, "amg-rl-det-estado") : <>{resumen("Por qué", "Motivo", x.porMotivo, "amg-rl-det-motivo")}{resumen("Desde dónde", "Ciudad", x.porCiudad, "amg-rl-det-ciudad")}</>}
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <TablaOrdenable className="amg-table amg-rl-det-filas" style={{ fontSize: 12 }}>
+              <thead><tr><th>Fecha</th><th>Registro</th><th>Cliente</th><th>Ciudad</th><th>Canal</th>{cotizado ? <><th>Productos</th><th>Resultado</th><th style={derecha}>Cotizado</th></> : <><th>Resultado</th><th>Motivo</th></>}<th>Atendió</th></tr></thead>
+              <tbody>{x.filas.map((f) => (
+                <tr key={f.id}><td data-valor={f.fecha} style={{ whiteSpace: "nowrap" }}>{ui.fmtDate(f.fecha)}</td><td className="amg-mono" style={{ whiteSpace: "nowrap" }}>{f.numero}</td><td>{f.cliente || "-"}</td><td>{f.ciudad || f.departamento || "-"}</td><td>{f.canal || "-"}</td>
+                  {cotizado ? <><td style={{ whiteSpace: "normal", minWidth: 200 }}>{f.productos || "-"}</td><td>{f.estado}</td><td className="amg-mono" style={derecha}>{G.cop(f.valor)}</td></> : <><td>{f.estado}</td><td style={{ whiteSpace: "normal" }}>{f.motivo || "-"}</td></>}
+                  <td>{f.atendio || "-"}</td></tr>
+              ))}</tbody>
+            </TablaOrdenable>
+          </div>
+        </>)}
+      </div>
+    </ui.Modal>
   );
 }
 
@@ -79,6 +120,7 @@ export default function ReporteLeads({ ui }) {
   const [leads, setLeads] = useState(null);
   const [error, setError] = useState("");
   const [pdf, setPdf] = useState({ busy: "", error: "" });
+  const [detalle, setDetalle] = useState(""); // tarjeta abierta
   const [f, setF] = useState(() => { const h = G.hoyLocal(); return { desde: `${h.slice(0, 7)}-01`, hasta: h, por: "dia", canal: "", departamento: "" }; });
   useEffect(() => {
     let vivo = true;
@@ -163,9 +205,11 @@ export default function ReporteLeads({ ui }) {
         <div className="amg-rl-comparado" style={{ fontSize: 11.5, color: "var(--text-faint)", marginBottom: 8 }}>Los porcentajes comparan contra el {ui.fmtDate(previo.desde)} al {ui.fmtDate(previo.hasta)}.</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px,1fr))", gap: 10, marginBottom: 14 }}>
           {tarjetas.map(([k, n, nota]) => { const ind = R.INDICADORES.find((x) => x[0] === k) || [k, n, "n", true]; return (
-            <Tarjeta key={k} label={n} valor={formato(ind[2], d.act[k])} nota={nota}><Delta actual={d.act[k]} previo={d.ant[k]} tipo={ind[2]} malo={ind[3]} /></Tarjeta>
+            <Tarjeta key={k} label={n} valor={formato(ind[2], d.act[k])} nota={nota} onDetalle={DETALLES[k] ? () => setDetalle(k) : null}><Delta actual={d.act[k]} previo={d.ant[k]} tipo={ind[2]} malo={ind[3]} /></Tarjeta>
           ); })}
         </div>
+
+        {detalle && <Detalle ui={ui} cual={detalle} lista={d.lista} periodo={`${ui.fmtDate(f.desde)} al ${ui.fmtDate(f.hasta)}`} onClose={() => setDetalle("")} />}
 
         <div className="amg-card amg-rl-tendencia" style={{ padding: 14, marginBottom: 14 }}>
           <div style={{ fontWeight: 600, marginBottom: 8 }}>Gestiones de venta por {POR[f.por]} y su resultado</div>
