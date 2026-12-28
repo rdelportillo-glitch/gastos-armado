@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { Search, AlertTriangle } from "lucide-react";
 import { llenar } from "./lib/guiones";
+import { cierreDelHistorico, detalleCierre } from "./lib/consultaServicio";
 
 // Cuerpo de la conversación cuando el cliente pregunta por su servicio (ruta, hora): se busca y sale el mensaje según cómo está.
 const PLANTILLA = { programado: ["jamarProgramado", "Servicio programado"], pendiente: ["jamarPendiente", "Sin técnico todavía"], otro: ["jamarOtro", "Estado del servicio"] };
@@ -7,6 +9,19 @@ const PLANTILLA = { programado: ["jamarProgramado", "Servicio programado"], pend
 export default function LeadConsulta({ ui, Guion, telefono, guiones, datos, texto, onTexto, hallados, sel, onSel, cargado }) {
   const guion = (key, titulo, extra = {}) => <Guion key={`${key}-${extra.servicio || ""}`} clave={key} titulo={titulo} telefono={telefono} texto={llenar(guiones.pasos[key], { ...datos, ...extra })} />;
   const buscado = texto.replace(/\D/g, "").length >= 5;
+  // Causal y diagnóstico de un servicio que ya pasó, según el histórico. Si no está ahí (o no se puede leer), quedan los de Carga.
+  const [historico, setHistorico] = useState(null);
+  const pasado = sel && sel.tipo === "otro" ? sel : null;
+  useEffect(() => {
+    if (!pasado) return undefined;
+    let vivo = true;
+    cierreDelHistorico(pasado.servicio, pasado.fecha).then((c) => { if (vivo) setHistorico({ clave: pasado.clave, ...c }); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [pasado?.clave]);
+  const cierre = (h) => {
+    const x = historico && historico.clave === h.clave ? historico : {};
+    return detalleCierre({ causal: x.causal || h.causal, diagnostico: x.diagnostico || h.diagnostico, etiqueta: h.etiqueta });
+  };
   return (
     <div className="amg-consulta">
       {!sel && guion("jamarDato", "Pedir la cédula")}
@@ -31,7 +46,7 @@ export default function LeadConsulta({ ui, Guion, telefono, guiones, datos, text
           </div>
         </button>
       ))}
-      {sel && guion(PLANTILLA[sel.tipo][0], PLANTILLA[sel.tipo][1], { servicio: sel.servicio, fecha: ui.fmtDate(sel.fecha), tecnico: sel.tecnico, estado: sel.etiqueta, productos: sel.productos })}
+      {sel && guion(PLANTILLA[sel.tipo][0], PLANTILLA[sel.tipo][1], { servicio: sel.servicio, fecha: ui.fmtDate(sel.fecha), tecnico: sel.tecnico, estado: sel.etiqueta, detalle: cierre(sel), productos: sel.productos })}
 
       {buscado && !hallados.length && (<>
         <div className="amg-alert danger amg-j-noesta" style={{ marginTop: 10, display: "block", fontSize: 12.5 }}>
