@@ -6,6 +6,8 @@ import { AlertTriangle } from "lucide-react";
 import * as G from "./lib/leads";
 import * as X from "./lib/tablero/tableroVentas";
 import * as R from "./lib/reporteLeads";
+import { reporteLeadsPdf } from "./lib/reporteLeadsPdf";
+import { downloadBlob } from "./lib/asignacion/outputs";
 
 /* ============================================================================
    LEADS Y COTIZACIONES (Reportes → Clientes y comercial)
@@ -76,6 +78,7 @@ function PorCampo({ titulo, columna, filas, clase, extra }) {
 export default function ReporteLeads({ ui }) {
   const [leads, setLeads] = useState(null);
   const [error, setError] = useState("");
+  const [pdf, setPdf] = useState({ busy: "", error: "" });
   const [f, setF] = useState(() => { const h = G.hoyLocal(); return { desde: `${h.slice(0, 7)}-01`, hasta: h, por: "dia", canal: "", departamento: "" }; });
   useEffect(() => {
     let vivo = true;
@@ -121,6 +124,15 @@ export default function ReporteLeads({ ui }) {
     XL.writeFile(libro, `leads_${f.desde}_${f.hasta}.xlsx`);
   };
 
+  const exportarPdf = async () => {
+    setPdf({ busy: "Generando el PDF...", error: "" });
+    try {
+      const blob = await reporteLeadsPdf({ datos: d, desde: f.desde, hasta: f.hasta, previo, canal: f.canal, departamento: f.departamento, porNombre: POR[f.por], etiqueta: (clave) => etiqueta(clave, f.por), hoy: G.hoyLocal(), fmtDate: ui.fmtDate });
+      downloadBlob(blob, `leads_${f.desde}_${f.hasta}.pdf`);
+      setPdf({ busy: "", error: "" });
+    } catch (e) { setPdf({ busy: "", error: `No se pudo generar el PDF: ${e.message}` }); }
+  };
+
   if (!leads) return <div style={{ color: "var(--text-faint)" }}>Cargando...</div>;
   const datos = d && d.serie.map((x) => ({ ...x, etiqueta: etiqueta(x.clave, f.por) }));
   const tarjetas = d && [
@@ -133,6 +145,7 @@ export default function ReporteLeads({ ui }) {
   return (
     <div className="amg-rep-leads">
       {error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {error}</div>}
+      {pdf.error && <div className="amg-alert danger" style={{ marginBottom: 10 }}><AlertTriangle size={14} /> {pdf.error}</div>}
       <div className="amg-card" style={{ padding: 12, marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         <label style={{ fontSize: 12.5 }}>Desde <input type="date" className="amg-input amg-rl-desde" style={{ width: 145 }} value={f.desde} onChange={(e) => setF({ ...f, desde: e.target.value })} /></label>
         <label style={{ fontSize: 12.5 }}>hasta <input type="date" className="amg-input amg-rl-hasta" style={{ width: 145 }} value={f.hasta} onChange={(e) => setF({ ...f, hasta: e.target.value })} /></label>
@@ -142,7 +155,7 @@ export default function ReporteLeads({ ui }) {
         </select>
         <select className="amg-select amg-rl-canal" style={{ width: 160 }} value={f.canal} onChange={(e) => setF({ ...f, canal: e.target.value })}><option value="">Todos los canales</option>{canales.map((c) => <option key={c}>{c}</option>)}</select>
         <select className="amg-select amg-rl-depto" style={{ width: 200 }} value={f.departamento} onChange={(e) => setF({ ...f, departamento: e.target.value })}><option value="">Todos los departamentos</option>{departamentos.map((c) => <option key={c}>{c}</option>)}</select>
-        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!d} items={[{ label: "Excel (comparativo, tendencia y detalles)", onClick: exportar }]} /></span>
+        <span style={{ marginLeft: "auto" }}><ExportMenu disabled={!d} busy={pdf.busy} items={[{ label: "PDF (informe para imprimir o enviar)", onClick: exportarPdf }, { label: "Excel (comparativo, tendencia y detalles)", onClick: exportar }]} /></span>
       </div>
       {!rangoOk && <div className="amg-alert warn"><AlertTriangle size={14} /> Elige un período válido (la fecha «desde» no puede ser posterior a «hasta»).</div>}
 
