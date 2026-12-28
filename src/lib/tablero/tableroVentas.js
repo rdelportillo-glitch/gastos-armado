@@ -63,6 +63,15 @@ export function periodoComparable(desde, hasta) {
   return periodoAnterior(d, h);
 }
 
+// Días hábiles del período para los promedios: lunes a sábado sin festivos (festivos = Set de fechas), y solo hasta hoy: lo que no ha pasado no baja el promedio.
+export function diasHabilesDe(desde, hasta, { festivos = new Set(), hoy = "" } = {}) {
+  const fin = hoy && dia(hoy) < dia(hasta) ? dia(hoy) : dia(hasta);
+  let n = 0;
+  for (let d = dia(desde); d && d <= fin; d = sumarDias(d, 1)) if (new Date(aMs(d)).getUTCDay() !== 0 && !festivos.has(d)) n++;
+  return n;
+}
+export const promedioPorDia = (total, dias) => (dias > 0 ? Math.round(num(total) / dias) : null);
+
 // Variación porcentual frente al período anterior (null cuando no hay con qué comparar).
 export const variacion = (actual, previo) => (num(previo) > 0 ? (num(actual) - num(previo)) / num(previo) : null);
 
