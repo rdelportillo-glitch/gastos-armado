@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { AlertTriangle, Check, Plus, Download, Pencil, CalendarPlus, MessageCircle, Ban, Wallet } from "lucide-react";
+import { AlertTriangle, Check, Plus, Download, Pencil, CalendarPlus, MessageCircle, Ban, Wallet, CalendarClock } from "lucide-react";
 import * as T from "./lib/tarifas";
 import { cargarCausales, CAUSALES_INICIALES } from "./lib/causalesParticulares";
 import { cargarCatalogo as cargarPreciosVenta } from "./lib/ventas";
@@ -18,6 +18,9 @@ import { FormParticular } from "./InstalacionTVParticulares";
 import * as TV from "./lib/tv/tvData";
 import { programarParticular } from "./lib/tv/particulares";
 import { valorACobrar } from "./lib/tv/tvCobro";
+import { esParticular } from "./lib/tv/tvText";
+import { reprogramarDejandoElDia, abiertos } from "./lib/asignacion/reprogramar";
+import ReprogramarServicio from "./ReprogramarServicio";
 
 /* ============================================================================
    COMERCIAL → LEADS Y COTIZACIONES
@@ -49,6 +52,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const [form, setForm] = useState(null); // null | { lead?, paso? }
   const [guiones, setGuiones] = useState(porDefecto);
   const [programar, setProgramar] = useState(null); // lead que se está programando
+  const [repro, setRepro] = useState(null); // { lead, order, ocupado, error }: servicio que se está reprogramando
   const [programarTv, setProgramarTv] = useState(null); // { lead, order } para crear la instalación de TV
   const [tvCfg, setTvCfg] = useState(TV.TV_CONFIG_DEFAULT);
   const pendienteTv = useRef(null); // instalación de TV que sigue al cerrar la orden de armado
@@ -95,6 +99,33 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
   const ordenDe = (l) => (l && l.orden_id ? ordenes.find((o) => o.id === l.orden_id) : null);
   const estadoServicio = (l) => { const o = ordenDe(l); return o ? P.estadoOrden(o, db.services).texto : ""; };
+  // Servicio particular ya programado que sigue abierto (la instalación de TV se reprograma en su propio módulo).
+  const registrosDe = (o) => (db.services || []).filter((s) => P.esDeOrden(s, o) && abiertos(s));
+  const reprogramable = (l) => { const o = ordenDe(l); return o && o.status !== "Cancelada" && !esParticular(o.service_number) && registrosDe(o).length ? o : null; };
+  const reprogramar = async ({ fecha, tecnico, motivo }) => {
+    const { lead, order } = repro;
+    setRepro({ ...repro, ocupado: true, error: "" });
+    try {
+      const actuales = dbRef.current, hoy = hoyLocal();
+      const registros = (actuales.services || []).filter((s) => P.esDeOrden(s, order) && abiertos(s));
+      if (!registros.length) throw new Error("Ese servicio ya no está abierto.");
+      const ids = new Set(registros.map((s) => s.id));
+      const ruta = tecnico ? 1 + (actuales.services || []).reduce((m, s) => (!ids.has(s.id) && s.technicianId === tecnico.id && s.date === fecha && s.estadoGestion === "En gestión" ? Math.max(m, s.rutaOrden || 0) : m), 0) : null;
+      const { fotos, movidos } = reprogramarDejandoElDia({ registros, nuevaFecha: fecha, hoy, motivo, userId: session.id, nuevoId: () => crypto.randomUUID(), destino: tecnico ? { tecnico, orden: ruta } : null });
+      const services = [...fotos, ...actuales.services.map((s) => movidos.get(s.id) || s)];
+      const resumen = `${fotos.length ? "Queda el registro de hoy y se" : "Se"} reprogramó ${order.order_no} para el ${ui.fmtDate(fecha)}${tecnico ? ` con ${tecnico.name.replace(/_/g, " ")}` : ""}. Motivo: ${motivo}`;
+      const ok = await persist(addAudit({ ...actuales, services }, { userId: session.id, action: "Servicio reprogramado desde Leads", record: order.order_no, oldValue: ui.fmtDate(order.scheduled_date), newValue: resumen }));
+      if (ok === false) throw new Error("No se pudo guardar. Vuelve a intentarlo.");
+      setRepro(null); setError("");
+      try {
+        await P.updateOrder(order.id, { scheduled_date: fecha, updated_by: session.id, updated_at: new Date().toISOString() });
+        const actual = await G.leer(lead.id);
+        await G.actualizar(lead.id, { gestiones: [...(actual.gestiones || []), { fecha: new Date().toISOString(), usuario: session.name || "", resultado: actual.resultado, nota: resumen }], updated_by: session.id, updated_at: new Date().toISOString() });
+        setMsg(`${resumen}.`);
+      } catch (e) { setError(`El servicio quedó reprogramado, pero no se pudo actualizar la orden o la cotización: ${e.message}. No lo reprogrames otra vez.`); }
+      await recargar(); setOrdenes(await P.listOrders());
+    } catch (e) { setRepro((x) => (x ? { ...x, ocupado: false, error: e.message } : x)); }
+  };
   const abrir = (lead, paso) => { setForm({ lead, paso }); setMsg(""); setError(""); };
   // Los pagos y el valor acordado se guardan al momento, con su rastro en la auditoría.
   const guardarCobro = async (lead, cambios, detalle) => {
@@ -270,6 +301,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
                     {canEdit && !l.anulado && <button type="button" className="amg-btn ghost amg-l-editar" style={{ padding: 4 }} title="Seguir la conversación" onClick={() => abrir(l)}><Pencil size={14} /></button>}
                     {canEdit && G.seCobra(l) && <button type="button" className="amg-btn ghost amg-l-cobrar" style={{ padding: 4 }} title="Control de cobro" onClick={() => abrir(l, "cobro")}><Wallet size={14} /></button>}
                     {canEdit && !l.anulado && (!l.orden_no || G.tvPendiente(l)) && l.resultado !== "Sin cobertura" && l.resultado !== "No prestamos el servicio" && <button type="button" className="amg-btn ghost amg-l-programar" style={{ padding: "2px 6px", fontSize: 11.5 }} title={l.orden_no ? "Programar la instalación de TV" : "Programar el servicio particular"} disabled={!masters} onClick={() => iniciarProgramacion(l)}><CalendarPlus size={13} /> {l.orden_no ? "Programar TV" : "Programar"}</button>}
+                    {canEdit && !l.anulado && reprogramable(l) && <button type="button" className="amg-btn ghost amg-l-reprogramar" style={{ padding: "2px 6px", fontSize: 11.5 }} title="Dejar el registro de hoy y pasar el servicio a otra fecha" onClick={() => { setMsg(""); setError(""); setRepro({ lead: l, order: reprogramable(l) }); }}><CalendarClock size={13} /> Reprogramar</button>}
                     {esAdmin && !l.anulado && !l.orden_no && <button type="button" className="amg-btn ghost amg-l-anular" style={{ padding: 4 }} title="Anular" onClick={() => anular(l)}><Ban size={14} color="var(--red)" /></button>}
                   </td>
                 </tr>
@@ -309,6 +341,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} insumosVenta={insumosVenta} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
         onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
+
+      {repro && <ReprogramarServicio ui={ui} orden={repro.order} registros={registrosDe(repro.order)} technicians={db.technicians} hoy={hoyLocal()} ocupado={repro.ocupado} error={repro.error} onClose={() => setRepro(null)} onGuardar={reprogramar} />}
 
       {programar && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular
         inicial={inicialOrden(programar)} onClose={() => { setProgramar(null); if (pendienteTv.current) { porConfirmar.current = pendienteTv.current.lead; setProgramarTv(pendienteTv.current); pendienteTv.current = null; } else confirmar(); }}
