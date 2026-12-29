@@ -107,6 +107,15 @@ export function soloBiver(filas, tecnicosPersonal) {
   return { filas: out, ocultas };
 }
 
+// Tipo de contrato que el técnico tiene hoy en Personal, buscándolo por su id o por su nombre (mismas reglas de soloBiver). Sirve de filtro y columna en los reportes.
+export const SIN_CONTRATO = "Sin tipo de contrato";
+export function contratoDeTecnico(tecnicosPersonal) {
+  const porId = new Map((tecnicosPersonal || []).map((t) => [t.id, t]));
+  const porNombre = new Map();
+  (tecnicosPersonal || []).forEach((t) => { const k = claveNombre(t.name); if (k) porNombre.set(k, porNombre.has(k) ? null : t); });
+  return (id, nombre) => { const t = (id && porId.get(id)) || porNombre.get(claveNombre(nombre)); return String((t && t.contractType) || "").trim() || SIN_CONTRATO; };
+}
+
 // Guarda sin duplicar (única por clave y unidad). Devuelve cuántas filas se enviaron.
 // soloNuevas: no pisa lo que ya está guardado (se usa con el Excel histórico, para que nunca reemplace lo cargado desde el reporte de Extreme).
 export async function guardarCierres(filas, { soloNuevas = false } = {}) {

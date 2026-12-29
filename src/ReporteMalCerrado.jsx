@@ -5,7 +5,7 @@ import { AlertTriangle } from "lucide-react";
 import { fetchHistory, loadRegionInfo } from "./lib/asignacion/history";
 import { filasCsvDeHistorico } from "./lib/asignacion/csvCarga";
 import { useZonaCoord } from "./lib/useCoordinadores";
-import { sumarDias, diasEntre, semanaIso } from "./lib/cierreExtreme";
+import { sumarDias, diasEntre, semanaIso, contratoDeTecnico } from "./lib/cierreExtreme";
 import * as MC from "./lib/malCerrado";
 
 /* ============================================================================
@@ -25,7 +25,7 @@ const nombre = (s) => String(s || "").replace(/_/g, " ");
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 const TABS = [["resumen", "Resumen"], ["tendencia", "Tendencia"], ["tecnico", "Técnico"], ["departamento", "Departamento"], ["coordinador", "Coordinador"], ["causales", "Cambios de causal"], ["detalle", "Detalle"]];
 const PRESETS = [["hoy", "Hoy"], ["ayer", "Ayer"], ["7", "7 días"], ["30", "30 días"], ["mes", "Este mes"], ["mesAnt", "Mes anterior"], ["todo", "Todo"]];
-const SIN_FILTROS = { dept: "", coord: "", tec: "", ext: "", aud: "" };
+const SIN_FILTROS = { dept: "", coord: "", contrato: "", tec: "", ext: "", aud: "" };
 const PAGINA = 100;
 
 export default function ReporteMalCerrado({ db, ui }) {
@@ -68,11 +68,12 @@ export default function ReporteMalCerrado({ db, ui }) {
   const todos = useMemo(() => {
     if (!rows) return null;
     const filas = filasCsvDeHistorico({ rows, services: db.services, technicians: db.technicians, causales: db.causales, regionLabel: (r) => (regionInfo ? regionInfo.label(r) : ""), coordDe: (d) => zona.coordDe(d), empresaDe: regionInfo ? regionInfo.empresaDe : undefined });
-    return MC.registrosDeFilas(filas);
+    const contratoDe = contratoDeTecnico(db.technicians);
+    return MC.registrosDeFilas(filas).map((r) => ({ ...r, contrato: contratoDe(null, r.tecnico) }));
   }, [rows, db.services, db.technicians, db.causales, regionInfo, zona.nombres]);
 
   const base = useMemo(() => (todos || []).filter((r) => !empresa || r.empresa === empresa), [todos, empresa]);
-  const pasa = (r) => (!f.dept || r.depto === f.dept) && (!f.coord || r.coordinador === f.coord) && (!f.tec || r.tecnico === f.tec) && (!f.ext || r.causalExtreme === f.ext) && (!f.aud || r.causalAuditada === f.aud);
+  const pasa = (r) => (!f.dept || r.depto === f.dept) && (!f.coord || r.coordinador === f.coord) && (!f.contrato || r.contrato === f.contrato) && (!f.tec || r.tecnico === f.tec) && (!f.ext || r.causalExtreme === f.ext) && (!f.aud || r.causalAuditada === f.aud);
   const actual = useMemo(() => base.filter((r) => (!from || r.fecha >= from) && (!to || r.fecha <= to) && pasa(r)), [base, from, to, f]);
   const previo = useMemo(() => (prevDesde ? base.filter((r) => r.fecha >= prevDesde && r.fecha <= prevHasta && pasa(r)) : []), [base, from, to, f]);
   const S = useMemo(() => MC.resumir(actual), [actual]);
@@ -86,15 +87,16 @@ export default function ReporteMalCerrado({ db, ui }) {
     const malos = dentro.filter((r) => r.mal);
     return {
       depto: u(dentro, (r) => r.depto), coord: u(dentro, (r) => (!f.dept || r.depto === f.dept ? r.coordinador : null)),
-      tec: u(dentro, (r) => ((!f.dept || r.depto === f.dept) && (!f.coord || r.coordinador === f.coord) ? r.tecnico : null)),
+      contrato: u(dentro, (r) => r.contrato),
+      tec: u(dentro, (r) => ((!f.dept || r.depto === f.dept) && (!f.coord || r.coordinador === f.coord) && (!f.contrato || r.contrato === f.contrato) ? r.tecnico : null)),
       ext: u(malos, (r) => r.causalExtreme), aud: u(malos, (r) => r.causalAuditada), // solo las causales que aparecen en casos mal cerrados
     };
-  }, [base, from, to, f.dept, f.coord]);
-  const setFiltro = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "dept" ? { coord: "", tec: "" } : {}), ...(k === "coord" ? { tec: "" } : {}) }));
+  }, [base, from, to, f.dept, f.coord, f.contrato]);
+  const setFiltro = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "dept" ? { coord: "", tec: "" } : {}), ...(k === "coord" || k === "contrato" ? { tec: "" } : {}) }));
   const hayFiltros = Object.values(f).some(Boolean) || empresa;
 
   const color = (p) => (p <= meta ? VERDE : p <= meta * 1.5 ? NARANJA : ROJO);
-  const porTec = useMemo(() => MC.agrupar(actual, (r) => r.tecnico).map((x) => ({ ...x, depto: MC.moda(x.regs, (r) => r.depto), coord: MC.moda(x.regs, (r) => r.coordinador) })), [actual]);
+  const porTec = useMemo(() => MC.agrupar(actual, (r) => r.tecnico).map((x) => ({ ...x, depto: MC.moda(x.regs, (r) => r.depto), coord: MC.moda(x.regs, (r) => r.coordinador), contrato: MC.moda(x.regs, (r) => r.contrato) })), [actual]);
   const porDepto = useMemo(() => MC.agrupar(actual, (r) => r.depto), [actual]);
   const porCoord = useMemo(() => MC.agrupar(actual, (r) => r.coordinador), [actual]);
   const porExtreme = useMemo(() => MC.agrupar(actual.filter((r) => r.cierre), (r) => r.causalExtreme).filter((x) => x.mal > 0), [actual]);
@@ -180,6 +182,7 @@ export default function ReporteMalCerrado({ db, ui }) {
           <select className="amg-select" style={{ width: 170 }} value={empresa} onChange={(e) => setEmpresa(e.target.value)}><option value="">Todas las empresas</option>{empresas.map((x) => <option key={x} value={x}>{x}</option>)}</select>
           {Select({ k: "dept", vacio: "Todos los departamentos", lista: opciones.depto })}
           {Select({ k: "coord", vacio: "Todos los coordinadores", lista: opciones.coord })}
+          {Select({ k: "contrato", vacio: "Todos los tipos de contrato", lista: opciones.contrato, ancho: 220 })}
           {Select({ k: "tec", vacio: "Todos los técnicos", lista: opciones.tec, ancho: 220, formato: nombre })}
           {Select({ k: "ext", vacio: "Cerrado en Extreme con…", lista: opciones.ext, ancho: 230 })}
           {Select({ k: "aud", vacio: "Causal correcta…", lista: opciones.aud, ancho: 230 })}
@@ -243,7 +246,7 @@ export default function ReporteMalCerrado({ db, ui }) {
             </>
           )}
 
-          {tab === "tecnico" && Tabla({ lista: porTec, titulo: "Técnico", csv: "tecnicos", esTecnico: true, extra: [{ t: "Departamento", v: (x) => x.depto }, { t: "Coordinador", v: (x) => x.coord }] })}
+          {tab === "tecnico" && Tabla({ lista: porTec, titulo: "Técnico", csv: "tecnicos", esTecnico: true, extra: [{ t: "Tipo de contrato", v: (x) => x.contrato }, { t: "Departamento", v: (x) => x.depto }, { t: "Coordinador", v: (x) => x.coord }] })}
           {tab === "departamento" && Tabla({ lista: porDepto, titulo: "Departamento", csv: "departamentos" })}
           {tab === "coordinador" && Tabla({ lista: porCoord, titulo: "Coordinador", csv: "coordinadores" })}
 
@@ -270,8 +273,8 @@ export default function ReporteMalCerrado({ db, ui }) {
               <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8, flexWrap: "wrap" }}>
                 <input className="amg-input" style={{ width: 280 }} placeholder="Buscar servicio, técnico, cliente, producto, causal..." value={busca} onChange={(e) => setBusca(e.target.value)} />
                 <span style={{ fontSize: 12.5, color: "var(--text-dim)" }}>{fmtInt(detalle.length)} producto(s) mal cerrado(s)</span>
-                <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!detalle.length} onClick={() => ui.downloadCSV("mal_cerrado_detalle.csv", ["Fecha", "Empresa", "Servicio", "Cliente", "Departamento", "Ciudad", "Técnico", "Coordinador", "Producto", "Cerrado en Extreme", "Causal correcta (auditada)", "Diagnóstico Extreme", "Notas"],
-                  detalle.map((r) => [fechaCorta(r.fecha), r.empresa, r.servicio, r.cliente, r.depto, r.ciudad, r.tecnico, r.coordinador, r.producto, r.causalExtreme, r.causalAuditada, r.diagnostico, r.notas]))}>Exportar CSV</button>
+                <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!detalle.length} onClick={() => ui.downloadCSV("mal_cerrado_detalle.csv", ["Fecha", "Empresa", "Servicio", "Cliente", "Departamento", "Ciudad", "Técnico", "Tipo de contrato", "Coordinador", "Producto", "Cerrado en Extreme", "Causal correcta (auditada)", "Diagnóstico Extreme", "Notas"],
+                  detalle.map((r) => [fechaCorta(r.fecha), r.empresa, r.servicio, r.cliente, r.depto, r.ciudad, r.tecnico, r.contrato, r.coordinador, r.producto, r.causalExtreme, r.causalAuditada, r.diagnostico, r.notas]))}>Exportar CSV</button>
               </div>
               <div className="amg-card" style={{ overflow: "auto" }}>
                 <TablaOrdenable paginar={{ datos: detalle, pagina, porPagina: PAGINA, alOrdenar: () => setPagina(0) }} className="amg-table compact" style={{ fontSize: 12.5 }}>
