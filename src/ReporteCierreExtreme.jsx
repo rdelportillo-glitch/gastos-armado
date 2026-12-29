@@ -62,7 +62,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
   const [recarga, setRecarga] = useState(0);
   const [tab, setTab] = useState("resumen");
   const [lim, setLim] = useState(C.HORA_LIMITE);
-  const [f, setF] = useState({ dept: "", muni: "", coord: "", tec: "", est: "" });
+  const [f, setF] = useState({ dept: "", muni: "", coord: "", contrato: "", tec: "", est: "" });
   const [gran, setGran] = useState("dia");
   const [busca, setBusca] = useState("");
   const [orden, setOrden] = useState({ k: "pct", dir: "desc" });
@@ -90,11 +90,15 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
 
   // Solo el personal de Biver (el relacionado en Personal): los técnicos de otros proveedores que trae el reporte de Extreme no se muestran.
   const biver = useMemo(() => (crudoTodo === null ? null : C.soloBiver(crudoTodo, db.technicians || [])), [crudoTodo, db.technicians]);
-  const crudo = biver ? biver.filas : null;
+  const crudo = useMemo(() => {
+    if (!biver) return null;
+    const contratoDe = C.contratoDeTecnico(db.technicians || []);
+    return biver.filas.map((r) => ({ ...r, contrato: contratoDe(r.technician_id, r.tecnico) }));
+  }, [biver, db.technicians]);
 
   const dias = from && to ? C.diasEntre(from, to) + 1 : 0;
   const prevDesde = from ? C.sumarDias(from, -dias) : "", prevHasta = from ? C.sumarDias(from, -1) : "";
-  const pasaFiltros = (r) => (!f.dept || r.departamento === f.dept) && (!f.muni || r.municipio === f.muni) && (!f.coord || (r.coordinador || "Sin coordinador") === f.coord) && (!f.tec || (r.tecnico || "Sin técnico") === f.tec);
+  const pasaFiltros = (r) => (!f.dept || r.departamento === f.dept) && (!f.muni || r.municipio === f.muni) && (!f.coord || (r.coordinador || "Sin coordinador") === f.coord) && (!f.contrato || r.contrato === f.contrato) && (!f.tec || (r.tecnico || "Sin técnico") === f.tec);
   const rows = useMemo(() => (crudo || []).filter((r) => (!from || r.closed_day >= from) && (!to || r.closed_day <= to) && pasaFiltros(r) && (!f.est || C.estadoNds(r, lim) === f.est)), [crudo, from, to, f, lim]);
   const prev = useMemo(() => (from && crudo ? crudo.filter((r) => r.closed_day >= prevDesde && r.closed_day <= prevHasta && pasaFiltros(r)) : []), [crudo, from, f, lim]);
   const S = useMemo(() => C.statsNds(rows, lim), [rows, lim]);
@@ -104,8 +108,8 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
   const opciones = useMemo(() => {
     const base = (crudo || []).filter((r) => (!from || r.closed_day >= from) && (!to || r.closed_day <= to));
     const u = (fn) => [...new Set(base.map(fn).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "es"));
-    return { depto: u((r) => r.departamento), muni: u((r) => (!f.dept || r.departamento === f.dept ? r.municipio : null)), coord: u((r) => r.coordinador || "Sin coordinador"), tec: u((r) => ((!f.coord || (r.coordinador || "Sin coordinador") === f.coord) && (!f.dept || r.departamento === f.dept) ? r.tecnico || "Sin técnico" : null)) };
-  }, [crudo, from, to, f.dept, f.coord]);
+    return { depto: u((r) => r.departamento), muni: u((r) => (!f.dept || r.departamento === f.dept ? r.municipio : null)), coord: u((r) => r.coordinador || "Sin coordinador"), contrato: u((r) => r.contrato), tec: u((r) => ((!f.coord || (r.coordinador || "Sin coordinador") === f.coord) && (!f.contrato || r.contrato === f.contrato) && (!f.dept || r.departamento === f.dept) ? r.tecnico || "Sin técnico" : null)) };
+  }, [crudo, from, to, f.dept, f.coord, f.contrato]);
 
   const ultimaCarga = useMemo(() => (crudo && crudo.length ? crudo.reduce((m, r) => (r.loaded_at > m ? r.loaded_at : m), "") : ""), [crudo]);
   const delta = S.evaluados && Sprev.evaluados && from ? S.pct - Sprev.pct : null;
@@ -118,7 +122,7 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
   const porTec = useMemo(() => g((r) => r.tecnico || "Sin técnico").map((x) => {
     const moda = (fn) => { const m = new Map(); x.rows.forEach((r) => { const v = fn(r); if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || ""; };
     const horas = new Map(); x.rows.forEach((r) => { if (C.tieneHora(r)) horas.set(r.closed_hour, (horas.get(r.closed_hour) || 0) + 1); });
-    return { ...x, coord: moda((r) => r.coordinador) || "Sin coordinador", depto: moda((r) => r.departamento), horaFrec: [...horas.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null };
+    return { ...x, coord: moda((r) => r.coordinador) || "Sin coordinador", contrato: moda((r) => r.contrato), depto: moda((r) => r.departamento), horaFrec: [...horas.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null };
   }), [rows, lim]);
   const periodo = (fn) => g(fn).sort((a, b) => String(a.key).localeCompare(String(b.key)));
   const porDia = useMemo(() => periodo((r) => r.closed_day), [rows, lim]);
@@ -128,13 +132,13 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
   const horaFrec = useMemo(() => { const m = porHora.slice().sort((a, b) => b.n - a.n)[0]; return m && m.n ? m.hora : null; }, [porHora]);
   const servicios = useMemo(() => new Set(rows.map((r) => r.servicio)).size, [rows]);
 
-  const setFiltro = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "dept" ? { muni: "" } : {}), ...(k === "coord" ? { tec: "" } : {}) }));
+  const setFiltro = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "dept" ? { muni: "" } : {}), ...(k === "coord" || k === "contrato" ? { tec: "" } : {}) }));
   const hayFiltros = Object.values(f).some(Boolean);
   const etiquetaDia = (k) => (gran === "dia" ? `${k.slice(8, 10)}/${k.slice(5, 7)}` : gran === "mes" ? nombreMes(k) : k.slice(2));
   const irA = (tabla, k, v) => { setFiltro(k, v); if (tabla) setTab(tabla); };
 
-  const exportarDetalle = () => ui.downloadCSV("cierre_en_linea_detalle.csv", ["Día de cierre", "Hora de cierre", "Servicio", "Clave", "Técnico", "Coordinador", "Departamento", "Municipio", "Estado", "Causal", "Resultado"],
-    rows.map((r) => [r.closed_day, r.closed_hour ?? "", r.servicio, r.clave, r.tecnico || "", r.coordinador || "", r.departamento || "", r.municipio || "", r.estado || "", r.causal || "", { dentro: "Dentro del NDS", fuera: "Fuera del NDS", pendiente: "Sin hora de cierre" }[C.estadoNds(r, lim)]]));
+  const exportarDetalle = () => ui.downloadCSV("cierre_en_linea_detalle.csv", ["Día de cierre", "Hora de cierre", "Servicio", "Clave", "Técnico", "Tipo de contrato", "Coordinador", "Departamento", "Municipio", "Estado", "Causal", "Resultado"],
+    rows.map((r) => [r.closed_day, r.closed_hour ?? "", r.servicio, r.clave, r.tecnico || "", r.contrato, r.coordinador || "", r.departamento || "", r.municipio || "", r.estado || "", r.causal || "", { dentro: "Dentro del NDS", fuera: "Fuera del NDS", pendiente: "Sin hora de cierre" }[C.estadoNds(r, lim)]]));
   const filasTabla = (lista, nombre) => ui.downloadCSV(`cierre_en_linea_${nombre}.csv`, [nombre, "Productos", "Dentro", "Fuera", "Sin hora", "% cumplimiento"], lista.map((x) => [x.key.split("|")[0], x.total, x.dentro, x.fuera, x.pend, (Math.round(x.pct * 10) / 10).toString().replace(".", ",")]));
 
   /* ---------------- Carga del Excel histórico del tablero ---------------- */
@@ -205,11 +209,12 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
           <select className="amg-select" style={{ width: 170 }} value={f.dept} onChange={(e) => setFiltro("dept", e.target.value)}><option value="">Todos los departamentos</option>{opciones.depto.map((x) => <option key={x} value={x}>{bonito(x)}</option>)}</select>
           <select className="amg-select" style={{ width: 170 }} value={f.muni} onChange={(e) => setFiltro("muni", e.target.value)}><option value="">Todos los municipios</option>{opciones.muni.map((x) => <option key={x} value={x}>{bonito(x)}</option>)}</select>
           <select className="amg-select" style={{ width: 170 }} value={f.coord} onChange={(e) => setFiltro("coord", e.target.value)}><option value="">Todos los coordinadores</option>{opciones.coord.map((x) => <option key={x} value={x}>{x}</option>)}</select>
+          <select className="amg-select" style={{ width: 220 }} value={f.contrato} onChange={(e) => setFiltro("contrato", e.target.value)}><option value="">Todos los tipos de contrato</option>{opciones.contrato.map((x) => <option key={x} value={x}>{x}</option>)}</select>
           <select className="amg-select" style={{ width: 190 }} value={f.tec} onChange={(e) => setFiltro("tec", e.target.value)}><option value="">Todos los técnicos</option>{opciones.tec.map((x) => <option key={x} value={x}>{x}</option>)}</select>
           <select className="amg-select" style={{ width: 150 }} value={f.est} onChange={(e) => setFiltro("est", e.target.value)}><option value="">Todos los estados</option><option value="dentro">Dentro del NDS</option><option value="fuera">Fuera del NDS</option><option value="pendiente">Sin hora de cierre</option></select>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }} title="Un producto está dentro del NDS si su hora fin de trabajo es antes de esta hora">Cerrar antes de las
             <select className="amg-select" style={{ width: 90 }} value={lim} onChange={(e) => setLim(Number(e.target.value))}>{[12, 13, 14, 15, 16, 17, 18, 19, 20].map((h) => <option key={h} value={h}>{h}:00</option>)}</select></label>
-          {hayFiltros && <button className="amg-btn" onClick={() => setF({ dept: "", muni: "", coord: "", tec: "", est: "" })}>✕ Limpiar filtros</button>}
+          {hayFiltros && <button className="amg-btn" onClick={() => setF({ dept: "", muni: "", coord: "", contrato: "", tec: "", est: "" })}>✕ Limpiar filtros</button>}
           <button className="amg-btn" style={{ marginLeft: "auto" }} disabled={!rows.length} onClick={exportarDetalle} title="Detalle de todos los productos del rango y los filtros">Exportar detalle (CSV)</button>
           {puedeCargar && (
             <label className="amg-btn" style={{ cursor: "pointer" }} title="Carga el Excel del tablero de Cierre en Línea (hoja Base) para tener el histórico anterior. No reemplaza lo ya cargado desde Extreme.">
@@ -354,22 +359,22 @@ export default function ReporteCierreExtreme({ db, session, ui }) {
       {crudo !== null && rows.length > 0 && tab === "tecnico" && (() => {
         const q = busca.trim().toLowerCase();
         const lista = porTec.filter((x) => !q || x.key.toLowerCase().includes(q) || x.coord.toLowerCase().includes(q))
-          .sort((a, b) => { const va = orden.k === "key" ? a.key : orden.k === "coord" ? a.coord : a[orden.k], vb = orden.k === "key" ? b.key : orden.k === "coord" ? b.coord : b[orden.k]; const c = typeof va === "string" ? va.localeCompare(vb, "es") : va - vb; return orden.dir === "asc" ? c : -c; });
+          .sort((a, b) => { const va = a[orden.k], vb = b[orden.k]; const c = typeof va === "string" ? va.localeCompare(vb, "es") : va - vb; return orden.dir === "asc" ? c : -c; });
         const th = (k, t) => <th style={{ cursor: "pointer" }} onClick={() => setOrden((o) => ({ k, dir: o.k === k && o.dir === "desc" ? "asc" : "desc" }))}>{t}{orden.k === k ? (orden.dir === "desc" ? " ▼" : " ▲") : ""}</th>;
         return (
           <>
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
               <input className="amg-input" style={{ width: 240 }} placeholder="Buscar técnico o coordinador..." value={busca} onChange={(e) => setBusca(e.target.value)} />
               <span style={{ fontSize: 12, color: "var(--text-faint)" }}>{lista.length} técnicos. Pulsa un encabezado para ordenar.</span>
-              <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={() => ui.downloadCSV("cierre_en_linea_tecnicos.csv", ["Técnico", "Coordinador", "Departamento", "Productos", "Dentro", "Fuera", "Sin hora", "% cumplimiento", "Hora más frecuente"], lista.map((x) => [x.key, x.coord, bonito(x.depto), x.total, x.dentro, x.fuera, x.pend, (Math.round(x.pct * 10) / 10).toString().replace(".", ","), x.horaFrec ?? ""]))}>Exportar CSV</button>
+              <button className="amg-btn" style={{ marginLeft: "auto" }} onClick={() => ui.downloadCSV("cierre_en_linea_tecnicos.csv", ["Técnico", "Tipo de contrato", "Coordinador", "Departamento", "Productos", "Dentro", "Fuera", "Sin hora", "% cumplimiento", "Hora más frecuente"], lista.map((x) => [x.key, x.contrato, x.coord, bonito(x.depto), x.total, x.dentro, x.fuera, x.pend, (Math.round(x.pct * 10) / 10).toString().replace(".", ","), x.horaFrec ?? ""]))}>Exportar CSV</button>
             </div>
             <div className="amg-card" style={{ overflow: "auto", maxHeight: 560 }}>
               <TablaOrdenable className="amg-table compact" style={{ fontSize: 12.5 }}>
-                <thead><tr>{th("key", "Técnico")}{th("coord", "Coordinador")}<th>Departamento</th>{th("total", "Productos")}{th("dentro", "Dentro")}{th("fuera", "Fuera")}{th("pend", "Sin hora")}{th("pct", "% cumplimiento")}<th>Hora frecuente</th></tr></thead>
+                <thead><tr>{th("key", "Técnico")}{th("contrato", "Tipo de contrato")}{th("coord", "Coordinador")}<th>Departamento</th>{th("total", "Productos")}{th("dentro", "Dentro")}{th("fuera", "Fuera")}{th("pend", "Sin hora")}{th("pct", "% cumplimiento")}<th>Hora frecuente</th></tr></thead>
                 <tbody>{lista.map((x) => (
                   <tr key={x.key}>
                     <td><button className="amg-btn ghost" style={{ padding: 0, fontWeight: 600 }} title="Filtrar por este técnico" onClick={() => irA("resumen", "tec", x.key)}>{x.key}</button></td>
-                    <td>{x.coord}</td><td>{bonito(x.depto) || "-"}</td><td className="amg-mono">{fmtInt(x.total)}</td><td className="amg-mono" style={{ color: VERDE }}>{fmtInt(x.dentro)}</td><td className="amg-mono" style={{ color: x.fuera ? ROJO : undefined }}>{fmtInt(x.fuera)}</td><td className="amg-mono">{fmtInt(x.pend)}</td>
+                    <td>{x.contrato}</td><td>{x.coord}</td><td>{bonito(x.depto) || "-"}</td><td className="amg-mono">{fmtInt(x.total)}</td><td className="amg-mono" style={{ color: VERDE }}>{fmtInt(x.dentro)}</td><td className="amg-mono" style={{ color: x.fuera ? ROJO : undefined }}>{fmtInt(x.fuera)}</td><td className="amg-mono">{fmtInt(x.pend)}</td>
                     <td><BarraPct p={x.pct} /></td><td className="amg-mono">{x.horaFrec === null ? "-" : `${x.horaFrec}:00`}</td>
                   </tr>))}</tbody>
               </TablaOrdenable>
