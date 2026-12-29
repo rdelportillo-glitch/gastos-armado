@@ -5027,7 +5027,7 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={(s.asig && s.asig.empresa) || "JAMAR"} maxChars={14} /></td>
                 <td className="amg-mono">{fmtDate(s.date)}</td>
                 <td className="amg-mono">{s.servicioExterno}<div style={{ fontSize: 10.5, color: "var(--text-faint)" }}>{s.productoExternoCodigo}</div>
-                  {esFotoReprogramada(s) ? <div style={{ marginTop: 3 }} title={`Reprogramado desde Por asignar para el ${fmtDate(s.asig.reprogramado.para)}`}><Badge text="Reprogramado" color="amber" /></div> : s.asig && s.asig.cancelada ? <div style={{ marginTop: 3 }}><Badge text={gestionDe(s.causalAuditada) === "Devuelto" ? "Devuelto" : "Cancelado"} color="red" /></div> : null}</td>
+                  {esFotoReprogramada(s) ? <div style={{ marginTop: 3 }} title={`Reprogramado para el ${fmtDate(s.asig.reprogramado.para)}${s.asig.reprogramado.motivo ? `: ${s.asig.reprogramado.motivo}` : ""}`}><Badge text="Reprogramado" color="amber" /></div> : s.asig && s.asig.cancelada ? <div style={{ marginTop: 3 }}><Badge text={gestionDe(s.causalAuditada) === "Devuelto" ? "Devuelto" : "Cancelado"} color="red" /></div> : null}</td>
                 <td style={{ whiteSpace: "nowrap" }}>{tipoDeReg(s) || "-"}</td>
                 <td style={{ maxWidth: 160 }}><HoverText text={s.clienteNombre} maxChars={22} /></td>
                 <td style={{ whiteSpace: "nowrap" }}><HoverText text={regionLabel(regionOf(s))} maxChars={13} /></td>

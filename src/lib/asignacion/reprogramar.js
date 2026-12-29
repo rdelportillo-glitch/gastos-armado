@@ -34,3 +34,31 @@ export function reprogramar({ registros, dia, nuevaFecha, userId, nuevoId, desti
   });
   return { fotos, movidos };
 }
+
+/* ---------- Reprogramar dejando el registro del día (Comercial → Leads y cotizaciones) ---------- */
+// El cliente pide otro día, pero lo de hoy también cuenta: del registro salen dos.
+//  · el de hoy es la "foto": sigue con su técnico, que lo cierra con su resultado; al finalizar el día va al histórico y no vuelve a Pendientes;
+//  · el mismo registro (conserva el enlace con la orden) pasa a la fecha nueva sin resultado: Pendiente en Asignación o, si se elige técnico, En gestión en Carga.
+// Si el registro todavía no tiene técnico (o su día no ha llegado) no hay visita que dejar registrada: solo cambia de fecha.
+
+// Registros de un servicio que se pueden reprogramar: los que siguen abiertos.
+export const abiertos = (s) => !!(s && s.asig) && !s.finalizedAt && !s.asig.cancelada && !s.asig.anulada && !s.asig.reprogramado && ["Pendiente", "En gestión"].includes(s.estadoGestion);
+export const dejaRegistro = (s, hoy) => s.estadoGestion === "En gestión" && !!s.technicianId && String(s.date) <= hoy;
+
+export function reprogramarDejandoElDia({ registros, nuevaFecha, hoy, userId, nuevoId, destino = null, motivo = "", ahora = new Date().toISOString() }) {
+  const fechaTexto = `${nuevaFecha.slice(8, 10)}/${nuevaFecha.slice(5, 7)}/${nuevaFecha.slice(0, 4)}`;
+  const nota = `Reprogramado para el ${fechaTexto}${motivo ? `: ${motivo}` : ""}`;
+  const fotos = [], movidos = new Map();
+  registros.filter(abiertos).forEach((s) => {
+    // Lo anotado al auditar o al asignar es de la visita de hoy: el registro nuevo empieza limpio.
+    const { notas, solucion, primerPiso, valorPagarTecnico, porAsignar, devueltoFecha, motivoDevolucion, tecnicoOriginal, asignacionDirecta, ...asig } = s.asig;
+    const limpio = { ...s, date: nuevaFecha, fechaProg: nuevaFecha, estadoGestion: "Pendiente", technicianId: null, tecnico2Nombre: "", tecnico3Nombre: "", rutaOrden: null,
+      estadoExtreme: "", causalExtreme: "", causalAuditada: "", diagnostico: "", asig: { ...asig, reprogramadoDe: s.date, reprogramadoEn: ahora, reprogramadoPor: userId } };
+    movidos.set(s.id, destino ? conTecnico(limpio, { ...destino, fecha: nuevaFecha }) : limpio);
+    if (!dejaRegistro(s, hoy)) return;
+    const { solicitudId, armadoKey, ...asigFoto } = s.asig; // la foto no es otra unidad por armar en el almacén
+    fotos.push({ ...s, id: nuevoId(), createdAt: ahora, finalizedAt: null, finalizedBy: null,
+      asig: { ...asigFoto, notas: [asigFoto.notas, nota].filter(Boolean).join(" · "), reprogramado: { para: nuevaFecha, en: ahora, por: userId, registro: s.id, motivo } } });
+  });
+  return { fotos, movidos };
+}
