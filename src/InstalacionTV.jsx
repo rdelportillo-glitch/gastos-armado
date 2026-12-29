@@ -22,7 +22,7 @@ import TvLista from "./TvLista";
 import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 import TarifaDelMes, { faltaRevisarTarifa } from "./TvTarifaMes";
 import { cambiosEntre, fechaColombia } from "./lib/tv/tvSugerencia";
-import { valorACobrar, valorBiver, parteTecnico, sobreTarifa, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato } from "./lib/tv/tvCobro";
+import { valorACobrar, valorBiver, parteTecnico, sobreTarifa, descuentoAlCliente, descuentoABiver, DESCUENTO_CLIENTE, repartoDeEstrato, REPARTOS_DEPTO } from "./lib/tv/tvCobro";
 import * as P from "./lib/preventiva";
 import { loadCoordinadores, coordinadorDe, cfgEfectiva } from "./lib/coordinadores";
 
@@ -2168,7 +2168,16 @@ function Configuracion({ cfg, setCfg, isAdmin, session, db, persist, addAudit, u
             <thead><tr><th>Estrato del barrio</th><th>Hasta {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th><th>Más de {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th></tr></thead>
             <tbody>{[1, 2, 3, 4, 5, 6].map((e) => <tr key={e}><td>{e}{e === 3 ? " (base, y sin estrato)" : ""}</td>{repartoDeEstrato(e).map((r) => [<td key={`c${r.cobra}`} className="amg-mono"><b>{T.fmtCOP(r.cobra)}</b></td>, <td key={`b${r.cobra}`} className="amg-mono">{T.fmtCOP(r.biver)}</td>, <td key={`t${r.cobra}`} className="amg-mono">{T.fmtCOP(r.tecnico)}</td>])}</tr>)}</tbody>
           </table>
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Cada estrato suma o resta un 10 % a la tarifa del estrato 3. El técnico gana lo mismo en todos: la diferencia de precio es de Biver. El estrato de cada barrio se cambia en Maestros → Barrios y zonas equivalentes.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 6 }}>Cada estrato suma o resta un 10 % a la tarifa del estrato 3. Salvo en los departamentos de abajo, el técnico gana lo mismo en todos: la diferencia de precio es de Biver. El estrato de cada barrio se cambia en Maestros → Barrios y zonas equivalentes.</div>
+          {Object.entries(REPARTOS_DEPTO).map(([k, r]) => (
+            <div key={k} style={{ marginTop: 14 }}>
+              <label className="amg-label">{T.DEPTOS_TV[k] || k}: instalaciones desde el {ui.fmtDate(r.desde)}, {r.biver} % Biver y {100 - r.biver} % técnico</label>
+              <table className="amg-table amg-tv-reparto-depto" style={{ fontSize: 12.5, maxWidth: 760 }}>
+                <thead><tr><th>Estrato del barrio</th><th>Hasta {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th><th>Más de {f.umbralPulgadas}"</th><th>A Biver</th><th>Técnico</th></tr></thead>
+                <tbody>{[1, 2, 3, 4, 5, 6].map((e) => <tr key={e}><td>{e}{e === 3 ? " (base, y sin estrato)" : ""}</td>{repartoDeEstrato(e, r.biver).map((r) => [<td key={`c${r.cobra}`} className="amg-mono"><b>{T.fmtCOP(r.cobra)}</b></td>, <td key={`b${r.cobra}`} className="amg-mono">{T.fmtCOP(r.biver)}</td>, <td key={`t${r.cobra}`} className="amg-mono">{T.fmtCOP(r.tecnico)}</td>])}</tr>)}</tbody>
+              </table>
+            </div>
+          ))}
         </div>
         <div className="amg-tv-por-depto" style={{ marginTop: 16 }}>
           <label className="amg-label">Dónde se sube y dónde se baja</label>

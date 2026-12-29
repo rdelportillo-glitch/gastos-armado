@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, RefreshCw } from "lucide-react";
 import * as T from "./lib/tv/tvData";
 import * as S from "./lib/tv/tvSugerencia";
+import { porcentajeBiver } from "./lib/tv/tvCobro";
 
 const ESTADOS = {
   sugerencia: { texto: "Sugerencia", color: "amber" },
@@ -158,7 +159,7 @@ export default function TarifaDelMes({ cfg, setCfg, session, ui, db, persist, ad
           <Precios cfg={cfg} regla={confirmar.ficha.regla} />
           <label className="amg-label" style={{ marginTop: 14 }}>Se pasaría a cobrar</label>
           <Precios cfg={cfg} regla={{ ...confirmar.ficha.regla, [confirmar.lado.cambio.campo]: confirmar.lado.cambio.valor }} comparar={confirmar.ficha.regla} />
-          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 12 }}>En miles, TV hasta {cfg.umbralPulgadas}". El de más de {cfg.umbralPulgadas}" se mueve en el mismo porcentaje y el técnico gana lo mismo. Aplica de inmediato a las cotizaciones nuevas; los precios ya acordados no cambian.</div>
+          <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 12 }}>En miles, TV hasta {cfg.umbralPulgadas}". El de más de {cfg.umbralPulgadas}" se mueve en el mismo porcentaje y {porcentajeBiver(confirmar.ficha.nombre, "9999-12-31") ? `el técnico recibe el ${100 - porcentajeBiver(confirmar.ficha.nombre, "9999-12-31")} % del precio` : "el técnico gana lo mismo"}. Aplica de inmediato a las cotizaciones nuevas; los precios ya acordados no cambian.</div>
         </ui.Modal>
       )}
     </div>
