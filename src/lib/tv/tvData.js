@@ -7,6 +7,7 @@ import { valorACobrar, televisoresDe, valorEnEstrato } from "./tvCobro.js";
 import { esParticular } from "./tvText.js";
 import { esMotivoDevolucion } from "../asignacion/devolucion.js";
 import { DATOS_PAGO, TEXTO_CUENTA, conCuentaVigente } from "./cuentaComercial.js";
+import { subirArchivo } from "../subirArchivo";
 export { fmtCOP, tvTexto, sinMontajeTv, esParticular, textoPulgadas, detalleTvs, televisoresDe };
 
 export const FALTA_SQL_TVS = "Para guardar más de un televisor falta correr el SQL 94 en Supabase.";
@@ -620,8 +621,7 @@ export async function subirSoporte(offer, file, session) {
   if (listo.size > SOPORTE_MAX) throw new Error("El archivo pesa más de 5 MB. Toma la foto con menor resolución o envía un PDF más liviano.");
   const seguro = listo.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.\-]+/g, "_");
   const path = `${offer.id}/${Date.now()}-${seguro}`;
-  const { error } = await supabase.storage.from("tv-soportes").upload(path, listo, { contentType: listo.type || undefined, upsert: false });
-  if (error) throw new Error(error.message);
+  await subirArchivo("tv-soportes", path, listo);
   const patch = { soporte_pago_path: path, soporte_pago_nombre: file.name, soporte_pago_at: new Date().toISOString(), soporte_pago_by: session.id };
   await actualizarOferta(offer.id, patch);
   return { ...offer, ...patch };

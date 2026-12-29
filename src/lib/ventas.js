@@ -2,6 +2,7 @@
 // Las ventas se crean y se anulan solo con funciones de la base de datos (registrar_venta, anular_venta): ahí se fijan el precio y la comisión y se revisa el stock.
 import { supabase } from "./supabaseClient";
 import { comprimirImagen } from "./tv/tvData";
+import { subirArchivo } from "./subirArchivo";
 import { rowToService } from "./mapping";
 import { agruparPorServicio } from "./ruta";
 
@@ -190,8 +191,7 @@ export async function subirSoporteVenta(tecnicoId, file) {
   if (listo.size > SOPORTE_MAX) throw new Error("El archivo pesa más de 5 MB. Toma la foto con menor resolución o envía un PDF más liviano.");
   const seguro = listo.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.\-]+/g, "_");
   const path = `${tecnicoId}/${Date.now()}-${seguro}`;
-  const { error } = await supabase.storage.from("ventas-soportes").upload(path, listo, { contentType: listo.type || undefined, upsert: false });
-  if (error) throw new Error(`No se pudo subir el soporte: ${error.message}`);
+  try { await subirArchivo("ventas-soportes", path, listo); } catch (e) { throw new Error(`No se pudo subir el soporte: ${e.message}`); }
   return { path, nombre: file.name };
 }
 
