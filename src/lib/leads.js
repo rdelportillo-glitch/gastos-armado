@@ -42,6 +42,11 @@ export const CONSULTA = "Consulta Jamar";
 export const MOTIVO_FABRICACION = "Pide fabricación";
 // Escriben desde un departamento donde no prestamos el servicio: se responde de una vez, sin cotizar. Se guarda como «Sin cobertura» con este motivo.
 export const MOTIVO_SIN_DEPARTAMENTO = "No prestamos el servicio en el departamento";
+// Piden un trabajo que no tenemos (revisión de gas, fugas...). Se guarda como «No prestamos el servicio» con el motivo «Servicio que no ofrecemos: <lo que pide>».
+export const MOTIVO_OTRO_SERVICIO = "Servicio que no ofrecemos";
+export const SERVICIOS_QUE_NO_HACEMOS = ["Revisión de instalaciones de gas", "Fugas de gas"]; // sugerencias: se puede escribir cualquier otro
+// null si el motivo no es ese; "" si todavía no se ha escrito el servicio.
+export const servicioPedido = (motivo) => (String(motivo || "").startsWith(MOTIVO_OTRO_SERVICIO) ? String(motivo).slice(MOTIVO_OTRO_SERVICIO.length).replace(/^: ?/, "") : null);
 export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE, CONSULTA];
 export const estadoDe = (l) => {
   if (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO) return ABANDONO;
@@ -184,6 +189,11 @@ export function minutosSugeridos(masters, linea, sublinea) {
     .map(([code]) => Number((M.producto[code] || [])[0]) || 0).filter((x) => x > 0).sort((a, b) => a - b);
   return t.length ? Math.round(t[Math.floor(t.length / 2)]) : 0;
 }
+
+// Visita de diagnóstico (inspección sin costo antes de instalar): va como servicio particular, sin tarifa (`entrega`).
+export const TIPO_DIAGNOSTICO = "Visita de diagnóstico";
+const MINUTOS_DIAGNOSTICO = 30;
+export const productoDiagnostico = () => ({ code: codigoManual("VISITA DE DIAGNÓSTICO"), name: "VISITA DE DIAGNÓSTICO", manual: true, entrega: true, diagnostico: true, quantity: 1, persons: 1, minutes: MINUTOS_DIAGNOSTICO, line: "", subline: "" });
 
 // Los productos cotizados pasan a la orden con su tarifa. No son códigos del maestro: entran como productos escritos a mano.
 export function productosParaOrden(lead, masters) {

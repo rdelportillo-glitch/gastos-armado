@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const CLAVE = "guiones_leads";
 
-// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {pagado} {web} {catalogo}
+// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {pagado} {web} {catalogo} {servicio} {anticipo} {objetivo} {agenda}
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
@@ -12,7 +12,7 @@ export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las p
 const RENGLON_WEB = "\nConoce nuestros servicios en nuestra página web: {web}";
 const RENGLON_CATALOGO = "\nTe compartimos nuestro catálogo: {catalogo}";
 const ENLACES = RENGLON_WEB + RENGLON_CATALOGO;
-const DE_CIERRE = ["gracias", "programado", "sinCobertura", "despedida", "inactividad", "fabricacion", "sinDepartamento"];
+const DE_CIERRE = ["gracias", "programado", "sinCobertura", "despedida", "inactividad", "fabricacion", "sinDepartamento", "otroServicio"];
 // También cuando el texto guardado en la pestaña Guiones es anterior y no los trae.
 function conEnlaces(pasos) {
   const out = { ...pasos };
@@ -31,6 +31,7 @@ export const PASOS_GUION = [
   { key: "productos", titulo: "Preguntar qué necesita", texto: "Cuéntame qué muebles son y cuántos. Si puedes, envíame una foto o la referencia y el tamaño, así te doy el valor exacto." },
   { key: "tv", titulo: "Ofrecer instalación de TV y soporte (panel o centro de entretenimiento)", texto: "{nombre}, como vas a armar un panel o centro de entretenimiento, ¿requieres también la instalación del televisor y el soporte? Así te dejo todo en una sola cotización. Si te interesa, dime de cuántas pulgadas es tu TV y si ya tienes el soporte." },
   { key: "cotizacion", titulo: "Enviar la cotización", texto: "{nombre}, esta es tu cotización:\n{productos}\nValor total: {valor}.\n¿Qué día te queda bien para hacer el servicio?" },
+  { key: "diagnostico", titulo: "Diagnóstico (inspección gratuita y anticipo del 50 %)", texto: "{nombre}, queremos hacerte una visita de diagnóstico {objetivo}.\n\n🔎 La inspección es totalmente GRATIS: no tiene ningún costo.\n\nPara confirmar tu servicio te pedimos un anticipo del 50 % de lo cotizado:\n• Valor cotizado: {valor}\n• Anticipo (50 %): {anticipo}\n• El saldo lo pagas el día del servicio.\n\n{cuentas}\n\nEl pago se hace por transferencia directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\n{agenda}" },
   { key: "cierre", titulo: "Cierre", texto: "¡Perfecto! Para dejar tu servicio programado confírmame, por favor, el nombre de quien recibe, un número de teléfono de contacto, la dirección completa y la fecha que prefieres." },
   { key: "programado", titulo: "Confirmar la programación", texto: "¡Listo, {nombre}! ✅ Tu servicio quedó programado con éxito.\n\nDatos de tu programación:\n• Orden: {orden}\n• Fecha: {fecha}\n• Recibe: {recibe}\n• Dirección: {direccion}\n{productos}\nValor total: {valor}\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat.\n\nEl técnico se comunicará contigo antes de llegar. ¡Gracias por confiar en Biver!" + ENLACES },
   { key: "cobro", titulo: "Cobro", texto: "{nombre}, el saldo de tu servicio {orden} es {saldo}.\n\n{cuentas}\n\nPuedes pagar por transferencia, ahora o cuando el técnico llegue a tu casa. El pago se hace directamente a la empresa: no recibimos efectivo, por favor no le pagues al técnico. Cuando pagues, envíanos el comprobante por este chat. ¡Gracias!" },
@@ -43,6 +44,7 @@ export const PASOS_GUION = [
   { key: "vacantes", titulo: "Pregunta por vacantes (trabaja con nosotros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por tu interés en trabajar con nosotros. Las postulaciones las recibimos en nuestra página:\nhttps://biver.com.co/trabaja-con-nosotros\nRegistra allí tus datos y, si tu perfil se ajusta, el equipo te contactará. ¡Muchos éxitos!" },
   { key: "fabricacion", titulo: "Pide fabricación (no la manejamos)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos procesos de fabricación. Lo que sí hacemos es el armado e instalación de muebles: cuando lo necesites, con gusto te ayudamos." + ENLACES },
   { key: "sinDepartamento", titulo: "No prestamos el servicio en su departamento", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos cobertura en {departamento}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
+  { key: "otroServicio", titulo: "No manejamos ese servicio (gas, fugas y otros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no manejamos {servicio}. Lo que sí hacemos es el armado e instalación de muebles y la instalación de TV: cuando lo necesites, con gusto te ayudamos." + ENLACES },
   { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
   { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
