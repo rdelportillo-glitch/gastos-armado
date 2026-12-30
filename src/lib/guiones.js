@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const CLAVE = "guiones_leads";
 
-// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {pagado} {web} {catalogo} {servicio} {emergencia}
+// Variables: {nombre} {asesor} {ciudad} {departamento} {direccion} {recibe} {cuentas} {productos} {valor} {orden} {fecha} {saldo} {pagado} {web} {catalogo} {servicio}
 import { WEB_BIVER } from "./tv/mensajeWsp.js";
 // Cuando el cliente deja de responder: se envían en orden y, si no contesta, se cierra como «Abandono».
 export const PASOS_SIN_RESPUESTA = [["recordatorio1", "Recordatorio 1", "A las pocas horas"], ["recordatorio2", "Recordatorio 2 · incentivo", "Al día siguiente"], ["inactividad", "Despedida por inactividad", "Si no contesta"]];
@@ -43,7 +43,7 @@ export const PASOS_GUION = [
   { key: "vacantes", titulo: "Pregunta por vacantes (trabaja con nosotros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por tu interés en trabajar con nosotros. Las postulaciones las recibimos en nuestra página:\nhttps://biver.com.co/trabaja-con-nosotros\nRegistra allí tus datos y, si tu perfil se ajusta, el equipo te contactará. ¡Muchos éxitos!" },
   { key: "fabricacion", titulo: "Pide fabricación (no la manejamos)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos procesos de fabricación. Lo que sí hacemos es el armado e instalación de muebles: cuando lo necesites, con gusto te ayudamos." + ENLACES },
   { key: "sinDepartamento", titulo: "No prestamos el servicio en su departamento", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no tenemos ni manejamos cobertura en {departamento}. Guardamos tus datos para avisarte apenas lleguemos a tu zona." + ENLACES },
-  { key: "otroServicio", titulo: "No manejamos ese servicio (gas, fugas y otros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no manejamos {servicio}. Lo que sí hacemos es el armado e instalación de muebles y la instalación de TV: cuando lo necesites, con gusto te ayudamos.\n{emergencia}" + ENLACES },
+  { key: "otroServicio", titulo: "No manejamos ese servicio (gas, fugas y otros)", texto: "¡Hola {nombre}! 👋 Soy {asesor}, de Biver. Gracias por escribirnos. Actualmente no manejamos {servicio}. Lo que sí hacemos es el armado e instalación de muebles y la instalación de TV: cuando lo necesites, con gusto te ayudamos." + ENLACES },
   { key: "jamarDato", titulo: "Consulta de servicio · pedir la cédula", texto: "{nombre}, con gusto te ayudo. ¿Me regalas el número de cédula del comprador para validar si tu servicio está asignado con nosotros?" },
   { key: "jamarProgramado", titulo: "Consulta de servicio · programado", texto: "{nombre}, ya validé: tu servicio {servicio} está programado para el {fecha} con nuestro técnico {tecnico}. La hora exacta depende de su recorrido del día; se comunicará contigo antes de llegar." },
   { key: "jamarPendiente", titulo: "Consulta de servicio · sin técnico todavía", texto: "{nombre}, tu servicio {servicio} está registrado para el {fecha}. Todavía estamos organizando las rutas; apenas quede asignado, el técnico se comunicará contigo antes de llegar." },
@@ -115,7 +115,7 @@ export function nombreAsesor(nombre) {
 // Pone los datos del cliente en el texto. Lo que no se sabe no deja huecos raros.
 export function llenar(texto, datos) {
   // Sin página web, catálogo, cuentas, dirección o quien recibe, no queda el renglón a medias.
-  const vacios = ["web", "catalogo", "cuentas", "direccion", "recibe", "emergencia"].filter((k) => k in datos && !datos[k]);
+  const vacios = ["web", "catalogo", "cuentas", "direccion", "recibe"].filter((k) => k in datos && !datos[k]);
   const util = String(texto || "").split("\n").filter((l) => !vacios.some((k) => l.includes(`{${k}}`))).join("\n");
   return util.replace(/\{(\w+)\}/g, (m, k) => (k in datos ? String(datos[k] ?? "") : m))
     .replace(/[ \t]+([,.!?])/g, "$1").replace(/¡Hola ,/g, "¡Hola,").replace(/ {2,}/g, " ").replace(/^ *,[ ,]*(\p{L})?/gmu, (_, l) => (l || "").toUpperCase()).replace(/^ +/gm, "").trim(); // sin nombre, la frase empieza en mayúscula

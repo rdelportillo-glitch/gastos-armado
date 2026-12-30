@@ -23,6 +23,8 @@ import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 
 const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["sinrespuesta", "Sin respuesta"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
+// Estos resultados salen de «¿Por qué escribe?» (o de Ubicación, «Sin cobertura»): en Cierre no se repiten.
+const FUERA_DE_CIERRE = ["Sin cobertura", "No prestamos el servicio", G.VACANTE, G.CONSULTA];
 const vacio = () => ({ linea: "", sublinea: "", cantidad: 1, detalle: "" });
 const primero = (s) => String(s || "").trim().split(/\s+/)[0] || "";
 const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : "");
@@ -267,7 +269,6 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
             <datalist id="amg-lead-no-hacemos">{G.SERVICIOS_QUE_NO_HACEMOS.map((s) => <option key={s} value={s} />)}</datalist></div>
           {guion("otroServicio", "No manejamos ese servicio", {
             servicio: pedido.trim() ? pedido.trim().replace(/^\p{Lu}(?=\p{Ll})/u, (l) => l.toLowerCase()) : "ese servicio",
-            emergencia: /\bgas\b/i.test(pedido) ? "⚠️ Si percibes olor a gas, cierra la llave de paso, ventila y llama a la línea de emergencias 164." : "",
           })}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué necesitaba, desde dónde escribe..." /></div>
           <div className="amg-m-otroservicio" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>No prestamos el servicio</b> (no tenemos ese servicio).</div>
@@ -299,11 +300,9 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
         </div>
         {fueraDeZona && <div className="amg-m-zona" style={{ fontSize: 12, color: "var(--accent)", marginTop: 5 }}>{f.ciudad} no está en el maestro de zonas: puede que no haya cobertura.</div>}
         {guion("ubicacion", "Pedir la ubicación")}
-        {(fueraDeZona || f.resultado === "Sin cobertura") && (<>
-          {guion("sinCobertura", "Sin cobertura")}
-          {f.resultado !== "Sin cobertura" && <button type="button" className="amg-btn amg-l-sincobertura" style={{ marginTop: 8 }} onClick={() => cambiarResultado("Sin cobertura")}>Marcar «Sin cobertura»</button>}
-          {f.resultado === "Sin cobertura" && <div style={{ fontSize: 12, marginTop: 6 }}>Marcado como <b>Sin cobertura</b>. Pulsa Guardar.</div>}
-        </>)}
+        {(fueraDeZona || f.resultado === "Sin cobertura") && guion("sinCobertura", "Sin cobertura")}
+        {f.resultado === "Sin cobertura" ? <div style={{ fontSize: 12, marginTop: 6 }}>Marcado como <b>Sin cobertura</b>. Pulsa Guardar.</div>
+          : f.ciudad.trim() && !lead?.orden_no && <button type="button" className="amg-btn amg-l-sincobertura" style={{ marginTop: 8 }} onClick={() => cambiarResultado("Sin cobertura")}>{fueraDeZona ? "Marcar «Sin cobertura»" : "No llegamos allí: marcar «Sin cobertura»"}</button>}
       </>)}
 
       {!aparte && paso === "cotizacion" && (<>
@@ -415,7 +414,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 
       {!aparte && paso === "cierre" && (<>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={G.estadoDe(f)} onChange={(e) => cambiarResultado(e.target.value)}>{G.ESTADOS.map((r) => <option key={r}>{r}</option>)}</select></div>
+          <div>{lbl("Resultado", true)}<select className="amg-select amg-m-resultado" value={G.estadoDe(f)} onChange={(e) => cambiarResultado(e.target.value)}>{G.ESTADOS.filter((r) => !FUERA_DE_CIERRE.includes(r) || r === G.estadoDe(f)).map((r) => <option key={r}>{r}</option>)}</select></div>
           {f.resultado === "No efectiva" && !abandono ? <div>{lbl("¿Por qué no quiso el servicio?", true)}<select className="amg-select amg-m-motivo" value={f.motivo} onChange={(e) => setF({ ...f, motivo: e.target.value })}><option value="">Seleccionar...</option>{[...activas.map((o) => o.titulo), ...(f.motivo && !activas.some((o) => o.titulo === f.motivo) ? [f.motivo] : [])].map((m) => <option key={m}>{m}</option>)}</select></div> : <div />}
           <div style={{ gridColumn: "1 / -1" }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué se habló, cuándo volver a escribir..." /></div>
         </div>
