@@ -84,7 +84,12 @@ export function estadoCobro(l) {
   if (p <= 0) return v > 0 ? "Pendiente" : "Sin valor";
   return p < v ? "Abono" : "Pagado";
 }
-export const valorDeProductos = (productos) => (productos || []).reduce((s, p) => s + (sinValor(p.valor) ? 0 : Number(p.valor) * (Number(p.cantidad) || 1)), 0);
+// Descuento ofrecido sobre el armado: el renglón guarda el valor completo y `desc` (porcentaje); lo que se cobra es el neto.
+export const DESCUENTOS = [10, 20];
+export const valorNeto = (p) => (sinValor(p.valor) ? null : p.desc ? Math.round((Number(p.valor) * (100 - Number(p.desc))) / 100) : Number(p.valor));
+export const descuentoDe = (productos) => Number(muebles(productos).find((p) => p.desc)?.desc) || 0;
+export const ahorroDe = (productos) => (productos || []).reduce((s, p) => s + (p.desc && !sinValor(p.valor) ? (Number(p.valor) - valorNeto(p)) * (Number(p.cantidad) || 1) : 0), 0);
+export const valorDeProductos = (productos) => (productos || []).reduce((s, p) => s + (valorNeto(p) || 0) * (Number(p.cantidad) || 1), 0);
 
 export const listar = () => fetchAll("comercial_leads", "*", "created_at");
 export async function leer(id) {
@@ -160,7 +165,7 @@ export function porProducto(leads) {
       const n = Number(p.cantidad) || 1;
       g.unidades += n;
       if (!vistos.has(k)) { vistos.add(k); g.contactos++; if (x.resultado === "Efectiva") g.efectivas++; }
-      if (x.resultado === "Efectiva" && !sinValor(p.valor)) g.valor += Number(p.valor) * n;
+      if (x.resultado === "Efectiva" && !sinValor(p.valor)) g.valor += valorNeto(p) * n;
       m.set(k, g);
     });
   });
@@ -210,7 +215,7 @@ export function productosParaOrden(lead, masters) {
     let code = codigoManual(nombre);
     for (let i = 2; usados.has(code); i++) code = `${codigoManual(nombre)}-${i}`;
     usados.add(code);
-    const valor = sinValor(p.valor) ? null : Number(p.valor);
+    const valor = valorNeto(p); // con descuento, a la orden pasa lo que se cobra
     return {
       code, name: nombre, manual: true, quantity: Number(p.cantidad) || 1, persons: 1,
       minutes: otra ? 0 : minutosSugeridos(masters, p.linea, p.sublinea),
