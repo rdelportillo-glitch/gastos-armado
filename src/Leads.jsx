@@ -211,7 +211,7 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     ...(geo ? G.ubicacionEnMaestro(geo, lead) : {}),
     products: G.productosParaOrden(lead, masters),
     insumos: G.insumosDeOrden(lead),
-    customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
+    customer_report: `Cotización ${G.numeroDe(lead)} (${lead.canal})${G.descuentoDe(lead.productos) ? ` · Con ${G.descuentoDe(lead.productos)} % de descuento` : ""}${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
     company: "PARTICULAR",
     scheduled_date: G.mananaLocal(),
   });

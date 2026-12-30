@@ -75,6 +75,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const [domicilio, setDomicilio] = useState(() => G.domicilioDe(lead?.productos) || "");
   const tvGuardada = G.itemTv(lead?.productos);
   const [tvCot, setTvCot] = useState(() => ({ quiere: tvGuardada?.tv.quiere || "", tvs: tvGuardada?.tv.tvs?.length ? tvGuardada.tv.tvs : TV.tvsDeOferta(null), valorEd: tvGuardada?.tv.quiere === "si" ? String(tvGuardada.valor ?? "") : null }));
+  const [descuento, setDescuento] = useState(() => G.descuentoDe(lead?.productos)); // % ofrecido sobre el armado (no aplica a TV, insumos ni domicilio)
   const [objeciones, setObjeciones] = useState(() => [...(lead?.objeciones || [])]);
   const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
   const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
@@ -100,9 +101,9 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   };
   const causalDe = (p, porcentaje) => (p.causal ? { causal: p.causal, pct: porcentaje } : {});
   const completos = productos.filter((p) => p.linea).map((p) => {
-    if (p.linea === G.OTRA_LINEA) return { ...causalDe(p, C.porcentajeDe(causales, p.causal)), linea: p.linea, sublinea: "", tamano: "", cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: T.sinValor(p.valor) ? null : Number(p.valor), ...(T.sinValor(p.valor) ? {} : { manual: true }) };
+    if (p.linea === G.OTRA_LINEA) return { ...causalDe(p, C.porcentajeDe(causales, p.causal)), linea: p.linea, sublinea: "", tamano: "", cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor: T.sinValor(p.valor) ? null : Number(p.valor), ...(T.sinValor(p.valor) ? {} : { manual: true, ...(descuento ? { desc: descuento } : {}) }) };
     const { e, porcentaje, valor } = calculo(p);
-    return { ...causalDe(p, porcentaje), linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor, ...(e.manual && valor !== null ? { manual: true } : {}) };
+    return { ...causalDe(p, porcentaje), linea: p.linea, sublinea: p.sublinea, ...(e.tamano !== undefined ? { tamano: e.tamano } : {}), cantidad: Number(p.cantidad) || 1, detalle: (p.detalle || "").trim(), valor, ...(e.manual && valor !== null ? { manual: true } : {}), ...(descuento && valor !== null ? { desc: descuento } : {}) };
   });
   // Tarifa de la instalación según las pulgadas y el estrato del barrio, igual que en Instalación de TV.
   const lugar = geo ? G.ubicacionEnMaestro(geo, f) : null;
@@ -124,6 +125,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const conInsumos = [...completos, ...insumosElegidos, ...(insumosElegidos.length && Number(domicilio) > 0 ? [{ domicilio: true, cantidad: 1, valor: Number(domicilio) }] : [])];
   const todos = renglonTv ? [...conInsumos, renglonTv] : conInsumos;
   const total = G.valorDeProductos(todos);
+  const ahorro = G.ahorroDe(todos);
+  const renglonDescuento = ahorro > 0 ? `\n🎁 Descuento del ${descuento} % en el armado: ahorras ${G.cop(ahorro)} (antes ${G.cop(total + ahorro)}).` : "";
   const ficha = { ...(lead || {}), resultado: f.resultado, valor_cotizado: total, pagos: cobro.pagos, valor_cobrar: cobro.valor_cobrar };
   const aCobrar = G.valorCobrar(ficha);
   const repetidos = G.mismoTelefono(leads, f.telefono, lead?.id);
@@ -132,7 +135,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
 
   const datosGuion = {
     nombre: capital(primero(f.nombre)), asesor: nombreAsesor(session.name) || "tu asesor", ciudad: f.ciudad || "tu zona",
-    productos: G.cotizados(todos).map((p) => `• ${p.domicilio ? "" : `${p.cantidad} x `}${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(p.valor * p.cantidad)}`}`).join("\n"),
+    productos: G.cotizados(todos).map((p) => `• ${p.domicilio ? "" : `${p.cantidad} x `}${G.nombreDe(p)}${T.sinValor(p.valor) ? "" : `: ${G.cop(G.valorNeto(p) * p.cantidad)}`}`).join("\n") + renglonDescuento,
     web: guiones.web || "", catalogo: guiones.catalogo || enlaceCatalogo(tvCfg.catalogo),
     departamento: f.departamento || "tu departamento",
     direccion: [orden?.address || f.direccion, orden?.neighborhood || f.barrio, orden?.city || f.ciudad].map((x) => String(x || "").trim()).filter(Boolean).join(", "),
@@ -212,6 +215,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
       const objetivo = OBJETIVOS_VISITA.find(([k]) => k === visita.para)[1].toLowerCase();
       gestiones.push({ fecha: visitaEnviada || new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), paso: "diagnostico", diagnostico: visita, nota: `Diagnóstico gratuito (${objetivo})${visita.fecha ? ` para el ${ui.fmtDate(visita.fecha)}` : ""}${visitaEnviada ? ": mensaje enviado" : ""}` });
     }
+    if (descuento !== G.descuentoDe(lead?.productos)) gestiones.push({ fecha: new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), paso: "descuento", nota: descuento ? `Descuento ofrecido: ${descuento} % en el armado (ahorra ${G.cop(ahorro)})` : "Se quitó el descuento" });
     const { nota, ...datos } = f;
     setBusy(true);
     try {
@@ -346,7 +350,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
               <input type="number" min="1" className="amg-input amg-p-cantidad" style={{ ...sel, width: 62 }} title="Cantidad" value={p.cantidad} onChange={(ev) => cambiar(i, { cantidad: ev.target.value })} />
               {(otra || sinTarifa)
                 ? <input type="number" min="0" className="amg-input amg-p-manual" style={{ ...sel, width: 104 }} placeholder="Valor c/u" title="No está en el tarifario: escribe el valor cotizado" value={p.valor ?? ""} onChange={(ev) => cambiar(i, { valor: ev.target.value === "" ? undefined : Math.max(0, Number(ev.target.value)), manual: true })} />
-                : <span className="amg-mono amg-p-valor" style={{ fontSize: 12.5, fontWeight: 700, width: 104, textAlign: "right" }}>{c && c.valor !== null && e.tamano !== undefined ? `${G.cop(c.valor)} c/u` : ""}</span>}
+                : <span className="amg-mono amg-p-valor" style={{ fontSize: 12.5, fontWeight: 700, width: 104, textAlign: "right" }}>{c && c.valor !== null && e.tamano !== undefined ? (descuento ? <><s style={{ fontWeight: 400, color: "var(--text-faint)", marginRight: 4 }}>{G.cop(c.valor)}</s>{G.cop(G.valorNeto({ valor: c.valor, desc: descuento }))}</> : `${G.cop(c.valor)} c/u`) : ""}</span>}
               <button type="button" className="amg-btn ghost" style={{ padding: 3 }} title="Quitar" onClick={() => setProductos((l) => (l.length > 1 ? l.filter((_, k) => k !== i) : [nuevo()]))}><X size={13} /></button>
             </div>
           );
@@ -354,7 +358,12 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
           <button type="button" className="amg-btn ghost amg-p-agregar" style={{ fontSize: 12, padding: "2px 6px" }} onClick={() => setProductos((l) => [...l, nuevo()])}><Plus size={12} /> Otro producto</button>
           <button type="button" className="amg-btn ghost amg-i-agregar" style={{ fontSize: 12, padding: "2px 6px", marginRight: "auto" }} onClick={() => setInsumos((l) => [...l, { productId: "", nombre: "", cantidad: 1, valor: 0 }])}><Plus size={12} /> Insumo para la venta</button>
-          <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b></div>
+          <div className="amg-m-total" style={{ fontSize: 13.5 }}>Valor cotizado: <b>{G.cop(total)}</b>{ahorro > 0 && <span style={{ fontSize: 12, color: "var(--green)", marginLeft: 6 }}>con {descuento} % de descuento (ahorra {G.cop(ahorro)})</span>}</div>
+        </div>
+        <div className="amg-m-descuento" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 8, fontSize: 12.5 }}>
+          Descuento en el armado
+          {[0, ...G.DESCUENTOS].map((d) => <button type="button" key={d} className={`amg-btn amg-p-desc-${d} ${descuento === d ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => setDescuento(d)}>{d ? `${d} %` : "Sin descuento"}</button>)}
+          <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>No aplica a la instalación de TV, insumos ni domicilio.{lead?.orden_no ? " El servicio ya está programado: cambia lo que se cobra, no la orden." : ""}</span>
         </div>
         {insumos.length > 0 && (
           <div className="amg-m-insumos" style={{ borderTop: "1px solid var(--border)", marginTop: 10, paddingTop: 10 }}>
