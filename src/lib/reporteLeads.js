@@ -33,6 +33,7 @@ export const porQueEscribe = (l) => {
   if (e === G.CONSULTA) return "Consulta su servicio (Jamar)";
   if (l.motivo === G.MOTIVO_FABRICACION) return "Pide fabricación";
   if (l.motivo === G.MOTIVO_SIN_DEPARTAMENTO) return "Departamento sin cobertura";
+  if (G.servicioPedido(l.motivo) !== null) return G.MOTIVO_OTRO_SERVICIO;
   return "Quiere un servicio";
 };
 

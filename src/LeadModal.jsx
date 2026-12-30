@@ -128,7 +128,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     recibe: String(orden?.customer_name || f.nombre || "").trim(), cuentas: cuentasDePago(guiones, tvCfg.datosPago),
     valor: G.cop(aCobrar), saldo: G.cop(G.saldo(ficha)), pagado: G.cop(G.cobrado(ficha)), orden: lead?.orden_no || "", fecha: orden ? ui.fmtDate(orden.scheduled_date) : "",
   };
-  const guion = (key, titulo) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], datosGuion)} />;
+  const guion = (key, titulo, extra) => <Guion key={key} clave={key} titulo={titulo} telefono={f.telefono} texto={llenar(guiones.pasos[key], extra ? { ...datosGuion, ...extra } : datosGuion)} />;
 
   const faltanCuentas = !datosGuion.cuentas && <div className="amg-m-sincuentas" style={{ fontSize: 12, color: "var(--accent)", marginTop: 6 }}>Este mensaje todavía no lleva las cuentas ni las llaves: el administrador las escribe en la pestaña Guiones o en Instalación de TV → Configuración.</div>;
   const cambiar = (i, cambios) => setProductos((l) => l.map((p, k) => (k === i ? { ...p, ...cambios } : p)));
@@ -148,7 +148,8 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     if (r === G.CONSULTA) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_CONSULTA };
     if (r === G.MOTIVO_FABRICACION) return { ...x, resultado: "No prestamos el servicio", motivo: G.MOTIVO_FABRICACION };
     if (r === G.MOTIVO_SIN_DEPARTAMENTO) return { ...x, resultado: "Sin cobertura", motivo: G.MOTIVO_SIN_DEPARTAMENTO };
-    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA, G.MOTIVO_FABRICACION, G.MOTIVO_SIN_DEPARTAMENTO].includes(x.motivo) ? "" : x.motivo;
+    if (r === G.MOTIVO_OTRO_SERVICIO) return { ...x, resultado: "No prestamos el servicio", motivo: `${G.MOTIVO_OTRO_SERVICIO}: ` };
+    const antes = [G.MOTIVO_ABANDONO, G.MOTIVO_VACANTE, G.MOTIVO_CONSULTA, G.MOTIVO_FABRICACION, G.MOTIVO_SIN_DEPARTAMENTO].includes(x.motivo) || G.servicioPedido(x.motivo) !== null ? "" : x.motivo;
     return { ...x, resultado: r, motivo: r === "No efectiva" ? antes || objeciones.slice(-1)[0] || "" : antes };
   });
   const enviadoAntes = (k) => [...(lead?.gestiones || [])].reverse().find((g) => g.paso === k);
@@ -158,7 +159,10 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const consulta = G.estadoDe(f) === G.CONSULTA; // ya es cliente de Jamar y pregunta por su servicio
   const fabricacion = f.resultado === "No prestamos el servicio" && f.motivo === G.MOTIVO_FABRICACION; // pide fabricar: solo se le responde con el catálogo
   const sinDepartamento = f.resultado === "Sin cobertura" && f.motivo === G.MOTIVO_SIN_DEPARTAMENTO; // no llegamos a su departamento: solo se le responde
-  const aparte = vacante || consulta || fabricacion || sinDepartamento; // sin pasos de cotización
+  const pedido = G.servicioPedido(f.motivo);
+  const otroServicio = f.resultado === "No prestamos el servicio" && pedido !== null; // pide un trabajo que no hacemos
+  const noPrestamos = sinDepartamento || otroServicio;
+  const aparte = vacante || consulta || fabricacion || noPrestamos; // sin pasos de cotización
   // Mientras no escriban otra cosa, se busca por el teléfono del contacto.
   const [busqueda, setBusqueda] = useState(null);
   const textoBuscado = busqueda ?? (usuarioWsp(f.telefono) || G.soloDigitos(f.telefono).length < 10 ? "" : f.telefono);
@@ -175,6 +179,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     if (!conArroba && G.soloDigitos(f.telefono).length < 7) return falta("saludo", "Falta el teléfono del cliente. Si solo tienes su usuario de WhatsApp, escríbelo con @ al inicio.");
     if (sinDepartamento && !f.departamento) return falta("saludo", "Elige el departamento desde donde escriben: sirve para saber dónde falta cobertura.");
     if (f.resultado === "Sin cobertura" && !sinDepartamento && !f.ciudad.trim()) return falta("ubicacion", "Escribe la ciudad desde donde escriben: sirve para saber dónde falta cobertura.");
+    if (otroServicio && !pedido.trim()) return falta("saludo", "Escribe qué servicio pide: sirve para saber qué más nos están buscando.");
     const malo = !aparte && completos.find((p) => (p.linea === G.OTRA_LINEA ? !p.detalle : !p.sublinea));
     if (malo) return falta("cotizacion", malo.linea === G.OTRA_LINEA ? "Escribe qué producto piden en «OTRO»." : `Falta la sublínea de ${malo.linea}.`);
     if (!aparte && renglonTv && !tvProgramada && tvCot.quiere === "si") {
@@ -194,7 +199,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo : null, productos: todos, valor_cotizado: total, objeciones, gestiones, etapa: aparte ? null : paso }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo.trim() : null, productos: todos, valor_cotizado: total, objeciones, gestiones, etapa: aparte ? null : paso }, yProgramar);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
@@ -218,7 +223,14 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           <button type="button" className={`amg-btn amg-l-motivo-vacante ${vacante ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.VACANTE); setPaso("saludo"); }}>Pregunta por vacantes</button>
           <button type="button" className={`amg-btn amg-l-motivo-jamar ${consulta ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.CONSULTA); setPaso("saludo"); }}>Consulta su servicio (Jamar)</button>
           <button type="button" className={`amg-btn amg-l-motivo-fabricacion ${fabricacion ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.MOTIVO_FABRICACION); setPaso("saludo"); }}>Pide fabricación</button>
-          <button type="button" className={`amg-btn amg-l-motivo-departamento ${sinDepartamento ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { setError(""); cambiarResultado(G.MOTIVO_SIN_DEPARTAMENTO); setPaso("saludo"); }}>No prestamos el servicio</button>
+          <button type="button" className={`amg-btn amg-l-motivo-departamento ${noPrestamos ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { if (!noPrestamos) { setError(""); cambiarResultado(G.MOTIVO_SIN_DEPARTAMENTO); setPaso("saludo"); } }}>No prestamos el servicio</button>
+        </div>
+      )}
+      {puedeSerVacante && noPrestamos && (
+        <div className="amg-m-porquenoprestamos" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12, alignItems: "center", fontSize: 12.5 }}>
+          <span style={{ color: "var(--text-dim)", marginRight: 4 }}>¿Por qué no lo prestamos?</span>
+          <button type="button" className={`amg-btn amg-l-no-cobertura ${sinDepartamento ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { if (!sinDepartamento) { setError(""); cambiarResultado(G.MOTIVO_SIN_DEPARTAMENTO); } }}>No llegamos a su departamento</button>
+          <button type="button" className={`amg-btn amg-l-no-servicio ${otroServicio ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => { if (!otroServicio) { setError(""); cambiarResultado(G.MOTIVO_OTRO_SERVICIO); } }}>No tenemos ese servicio</button>
         </div>
       )}
       <div style={{ display: aparte ? "none" : "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
@@ -250,6 +262,15 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           {guion("sinDepartamento", "No prestamos el servicio en su departamento")}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué necesitaba..." /></div>
           <div className="amg-m-sindepto" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>Sin cobertura</b>.</div>
+        </>) : otroServicio ? (<>
+          <div style={{ marginTop: 10 }}>{lbl("¿Qué servicio pide?", true)}<input className="amg-input amg-m-servicio-pedido" list="amg-lead-no-hacemos" value={pedido} placeholder="Revisión de gas, fugas u otro" onChange={(e) => { setError(""); setF({ ...f, motivo: `${G.MOTIVO_OTRO_SERVICIO}: ${e.target.value}` }); }} />
+            <datalist id="amg-lead-no-hacemos">{G.SERVICIOS_QUE_NO_HACEMOS.map((s) => <option key={s} value={s} />)}</datalist></div>
+          {guion("otroServicio", "No manejamos ese servicio", {
+            servicio: pedido.trim() ? pedido.trim().replace(/^\p{Lu}(?=\p{Ll})/u, (l) => l.toLowerCase()) : "ese servicio",
+            emergencia: /\bgas\b/i.test(pedido) ? "⚠️ Si percibes olor a gas, cierra la llave de paso, ventila y llama a la línea de emergencias 164." : "",
+          })}
+          <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué necesitaba, desde dónde escribe..." /></div>
+          <div className="amg-m-otroservicio" style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Queda como <b>No prestamos el servicio</b> (no tenemos ese servicio).</div>
         </>) : fabricacion ? (<>
           {guion("fabricacion", "No manejamos fabricación")}
           <div style={{ marginTop: 10 }}>{lbl("Nota de esta gestión")}<textarea className="amg-textarea amg-m-nota" rows={2} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Qué mueble quiere fabricar..." /></div>

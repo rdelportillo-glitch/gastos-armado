@@ -42,6 +42,11 @@ export const CONSULTA = "Consulta Jamar";
 export const MOTIVO_FABRICACION = "Pide fabricación";
 // Escriben desde un departamento donde no prestamos el servicio: se responde de una vez, sin cotizar. Se guarda como «Sin cobertura» con este motivo.
 export const MOTIVO_SIN_DEPARTAMENTO = "No prestamos el servicio en el departamento";
+// Piden un trabajo que no tenemos (revisión de gas, fugas...). Se guarda como «No prestamos el servicio» con el motivo «Servicio que no ofrecemos: <lo que pide>».
+export const MOTIVO_OTRO_SERVICIO = "Servicio que no ofrecemos";
+export const SERVICIOS_QUE_NO_HACEMOS = ["Revisión de instalaciones de gas", "Fugas de gas"]; // sugerencias: se puede escribir cualquier otro
+// null si el motivo no es ese; "" si todavía no se ha escrito el servicio.
+export const servicioPedido = (motivo) => (String(motivo || "").startsWith(MOTIVO_OTRO_SERVICIO) ? String(motivo).slice(MOTIVO_OTRO_SERVICIO.length).replace(/^: ?/, "") : null);
 export const ESTADOS = [...RESULTADOS.slice(0, 3), ABANDONO, ...RESULTADOS.slice(3), VACANTE, CONSULTA];
 export const estadoDe = (l) => {
   if (l.resultado === "No efectiva" && l.motivo === MOTIVO_ABANDONO) return ABANDONO;
