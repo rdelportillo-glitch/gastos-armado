@@ -57,6 +57,8 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
   const [tvCfg, setTvCfg] = useState(TV.TV_CONFIG_DEFAULT);
   const pendienteTv = useRef(null); // instalación de TV que sigue al cerrar la orden de armado
   const porConfirmar = useRef(null); // lead recién programado: falta abrirle el mensaje de confirmación
+  const [programarVisita, setProgramarVisita] = useState(null); // { lead, visita }: inspección de diagnóstico que se está programando
+  const visitaLista = useRef(null); // lead con la inspección recién programada: se vuelve a abrir en Diagnóstico
   const dbRef = useRef(db); dbRef.current = db; // los pasos encadenados guardan sobre lo más reciente
   const [f, setF] = useState(() => { const h = hoyLocal(); return { desde: `${h.slice(0, 7)}-01`, hasta: h, resultado: "", canal: "", ciudad: "", cobro: "", q: "", anulados: false }; });
 
@@ -214,6 +216,23 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
     scheduled_date: G.mananaLocal(),
   });
 
+  // La inspección de diagnóstico: un servicio particular aparte, sin costo. No cambia el resultado ni es la orden de la venta.
+  const visitaDe = (l) => {
+    const g = [...(l?.gestiones || [])].reverse().find((x) => x.diagnostico?.orden_id);
+    const o = g && ordenes.find((x) => x.id === g.diagnostico.orden_id);
+    return o ? { ...o, estado: P.estadoOrden(o, db.services).texto } : null;
+  };
+  const inicialVisita = ({ lead, visita }) => ({
+    ...inicialOrden(lead), products: [G.productoDiagnostico()], insumos: null, scheduled_date: visita.fecha || G.mananaLocal(),
+    customer_report: `VISITA DE DIAGNÓSTICO (sin costo): ${visita.para === "medir" ? "medir antes de instalar" : "confirmar la cotización"}. Cotización ${G.numeroDe(lead)}${usuarioWsp(lead.telefono) ? ` · WhatsApp ${lead.telefono}` : ""}`,
+  });
+  const enlazarVisita = async ({ lead, visita }, o) => {
+    const actual = await G.leer(lead.id);
+    const nota = { fecha: new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(actual), paso: "diagnostico", diagnostico: { ...visita, fecha: o.scheduled_date, orden_no: o.order_no, orden_id: o.id }, nota: `Inspección de diagnóstico programada: ${o.order_no} para el ${ui.fmtDate(o.scheduled_date)}` };
+    visitaLista.current = await G.actualizar(lead.id, { etapa: "diagnostico", gestiones: [...(actual.gestiones || []), nota], updated_by: session.id, updated_at: new Date().toISOString() });
+    await persist(addAudit(dbRef.current, { userId: session.id, action: "Inspección de diagnóstico programada", record: G.numeroDe(lead), oldValue: "-", newValue: o.order_no }));
+  };
+
   const exportar = async () => {
     const XL = await import("xlsx");
     const libro = XL.utils.book_new();
@@ -339,8 +358,14 @@ export default function Leads({ db, session, persist, addAudit, ui }) {
 
       {tab === "guiones" && <LeadGuiones datosPago={tvCfg.datosPago} catalogoSubido={enlaceCatalogo(tvCfg.catalogo)} guiones={guiones} session={session} db={db} persist={persist} addAudit={addAudit} onGuardado={setGuiones} />}
 
-      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} insumosVenta={insumosVenta} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
-        onSave={async (datos, yProgramar) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); }} />}
+      {form && <LeadModal ui={ui} session={session} leads={leads} services={db.services} technicians={db.technicians} lead={form.lead} pasoInicial={form.paso} aviso={form.aviso} tarifas={tarifas} causales={causales} insumosVenta={insumosVenta} geo={geo} masters={masters} tvCfg={tvCfg} guiones={guiones} orden={ordenDe(form.lead)} estadoServicio={estadoServicio(form.lead)} visitaOrden={visitaDe(form.lead)} onCobro={guardarCobro} onClose={() => setForm(null)}
+        onSave={async (datos, yProgramar, visita) => { const out = await guardarLead(datos, form.lead); setForm(null); setError(""); if (yProgramar) iniciarProgramacion(out); else if (visita) setProgramarVisita({ lead: out, visita }); }} />}
+
+      {programarVisita && masters && <OrdenModal ui={ui} masters={masters} session={session} esCliente={false} order={undefined} ordenes={ordenes} servicios={[]} soloParticular
+        inicial={inicialVisita(programarVisita)} onClose={() => { setProgramarVisita(null); const lead = visitaLista.current; visitaLista.current = null; if (lead) setForm({ lead, paso: "diagnostico" }); }}
+        enviar={(o, accion) => enviarUna(o, accion, { db: dbRef.current, session, persist, addAudit, masters, uid: ui.uid })}
+        onGuardada={(o) => enlazarVisita(programarVisita, o)}
+        reload={async () => { await recargar(); setOrdenes(await P.listOrders()); }} setMsg={setMsg} />}
 
       {repro && <ReprogramarServicio ui={ui} orden={repro.order} registros={registrosDe(repro.order)} technicians={db.technicians} hoy={hoyLocal()} ocupado={repro.ocupado} error={repro.error} onClose={() => setRepro(null)} onGuardar={reprogramar} />}
 

@@ -107,7 +107,7 @@ export function ordenAFilas(order, masters) {
     "Productos.TIEMPOS": p.minutes || null, "Tiempo ARMADO": (p.minutes || 0) * (p.quantity || 1),
     CLIENTEREPORTA: order.customer_report || "", Cantidad: p.quantity || 1, Prioridad: esCritica(order.request_type) ? "Prioridad 1" : undefined,
     CLIENTE: order.customer_document || "", // documento del cliente (para Consulta de cliente); solo las órdenes que lo traen
-    "Tipo de Servicio": esParticular(order.service_number) ? "Instalación de TV" : undefined,
+    "Tipo de Servicio": p.diagnostico ? "Visita de diagnóstico" : esParticular(order.service_number) ? "Instalación de TV" : undefined,
     _origen: "Programación",
   }));
   const insumos = order.insumos?.items?.length ? { insumos: order.insumos } : {}; // el técnico los ve en Ventas

@@ -190,6 +190,11 @@ export function minutosSugeridos(masters, linea, sublinea) {
   return t.length ? Math.round(t[Math.floor(t.length / 2)]) : 0;
 }
 
+// Visita de diagnóstico (inspección sin costo antes de instalar): va como servicio particular, sin tarifa (`entrega`).
+export const TIPO_DIAGNOSTICO = "Visita de diagnóstico";
+const MINUTOS_DIAGNOSTICO = 30;
+export const productoDiagnostico = () => ({ code: codigoManual("VISITA DE DIAGNÓSTICO"), name: "VISITA DE DIAGNÓSTICO", manual: true, entrega: true, diagnostico: true, quantity: 1, persons: 1, minutes: MINUTOS_DIAGNOSTICO, line: "", subline: "" });
+
 // Los productos cotizados pasan a la orden con su tarifa. No son códigos del maestro: entran como productos escritos a mano.
 export function productosParaOrden(lead, masters) {
   const usados = new Set();

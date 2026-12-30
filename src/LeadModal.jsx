@@ -16,14 +16,16 @@ import TvLista from "./TvLista";
 import { useEstrato, TarifaEstrato, avisoEstrato } from "./TvEstrato";
 
 /* ============================================================================
-   CONVERSACIÓN GUIADA (Comercial → Leads): saludo → ubicación → cotización → objeciones → cierre y programación → cobro.
+   CONVERSACIÓN GUIADA (Comercial → Leads): saludo → ubicación → cotización → diagnóstico → objeciones → cierre y programación → cobro.
    Cada paso trae el mensaje sugerido (se puede ajustar antes de enviarlo) y los datos que hay que anotar.
    WhatsApp se abre con el texto escrito; quien atiende lo envía.
 ============================================================================ */
 
-const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["objeciones", "Objeciones"], ["sinrespuesta", "Sin respuesta"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
+const PASOS = [["saludo", "Saludo"], ["ubicacion", "Ubicación"], ["cotizacion", "Cotización"], ["diagnostico", "Diagnóstico"], ["objeciones", "Objeciones"], ["sinrespuesta", "Sin respuesta"], ["cierre", "Cierre"], ["cobro", "Cobro"]];
 const okBox = { background: "rgba(63,157,110,0.1)", border: "1px solid rgba(63,157,110,0.3)", color: "var(--green)" };
 // Estos resultados salen de «¿Por qué escribe?» (o de Ubicación, «Sin cobertura»): en Cierre no se repiten.
+// Diagnóstico: visita gratuita antes de instalar. [clave, botón, cómo se dice en el mensaje]
+const OBJETIVOS_VISITA = [["confirmar", "Confirmar la cotización", "para confirmar en el sitio la cotización que te enviamos"], ["medir", "Medir antes de instalar", "para tomar medidas y decirte a tiempo si debes hacer alguna remodelación o ajuste antes de la instalación"]];
 const FUERA_DE_CIERRE = ["Sin cobertura", "No prestamos el servicio", G.VACANTE, G.CONSULTA];
 const vacio = () => ({ linea: "", sublinea: "", cantidad: 1, detalle: "" });
 const primero = (s) => String(s || "").trim().split(/\s+/)[0] || "";
@@ -49,13 +51,13 @@ function Guion({ titulo, texto, telefono, clave, onUsar }) {
             : <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Escribe el teléfono o @usuario para abrir WhatsApp</span>}
         </span>
       </div>
-      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(["gracias", "jamarOtro", "jamarNoEsta"].includes(clave) ? 18 : 7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
+      <textarea className="amg-textarea amg-guion-texto" rows={Math.min(["gracias", "jamarOtro", "jamarNoEsta", "diagnostico"].includes(clave) ? 18 : 7, Math.max(2, valor.split("\n").length + Math.floor(valor.length / 110)))} style={{ fontSize: 12.5 }} value={valor} onChange={(e) => setPropio({ de: texto, texto: e.target.value })} />
       {usuario && <div className="amg-guion-usuario" style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>Si el enlace no abre el chat, busca @{usuario} en WhatsApp y pega el mensaje: al abrir queda copiado.</div>}
     </div>
   );
 }
 
-export default function LeadModal({ ui, session, leads, services, technicians, lead, pasoInicial, aviso, tarifas, causales, insumosVenta = [], geo, masters, tvCfg, guiones, orden, estadoServicio, onClose, onSave, onCobro }) {
+export default function LeadModal({ ui, session, leads, services, technicians, lead, pasoInicial, aviso, tarifas, causales, insumosVenta = [], geo, masters, tvCfg, guiones, orden, estadoServicio, visitaOrden, onClose, onSave, onCobro }) {
   // Al volver a abrir se sigue en la etapa donde se guardó (sql/117). Los registros anteriores se ubican por lo que ya tienen anotado.
   const etapaGuardada = PASOS.some(([k]) => k === lead?.etapa) ? lead.etapa : "";
   const [paso, setPaso] = useState(pasoInicial || etapaGuardada || (!lead ? "saludo" : lead.orden_no ? "cobro" : lead.productos?.length ? "cierre" : lead.ciudad ? "cotizacion" : "saludo"));
@@ -77,6 +79,13 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const [abierta, setAbierta] = useState(() => (lead?.objeciones || []).slice(-1)[0] || "");
   const [cobro, setCobro] = useState(() => ({ pagos: lead?.pagos || [], valor_cobrar: lead?.valor_cobrar ?? null }));
   const [enviados, setEnviados] = useState({}); // recordatorios copiados o abiertos en WhatsApp en esta visita
+  // La visita queda anotada en el historial (sin columnas nuevas): se retoma lo último que se guardó.
+  const visitaGuardada = [...(lead?.gestiones || [])].reverse().find((g) => g.paso === "diagnostico" && g.diagnostico)?.diagnostico;
+  const [visita, setVisita] = useState(() => ({ para: visitaGuardada?.para || "confirmar", fecha: visitaGuardada?.fecha || "" }));
+  const [visitaEnviada, setVisitaEnviada] = useState("");
+  // La inspección ya programada (servicio particular aparte del que se vende): mientras siga abierta no se programa otra.
+  const ordenVisita = [...(lead?.gestiones || [])].reverse().find((g) => g.diagnostico?.orden_no)?.diagnostico;
+  const visitaAbierta = !!ordenVisita && !(visitaOrden && ["Cancelada", "Realizada"].includes(visitaOrden.estado));
   const [error, setError] = useState(aviso || "");
   const [busy, setBusy] = useState(false);
 
@@ -172,7 +181,7 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
   const [elegido, setElegido] = useState("");
   const servicioSel = hallados.find((h) => h.clave === elegido) || hallados[0] || null;
 
-  const guardar = async (yProgramar) => {
+  const guardar = async (yProgramar, yVisita) => {
     setError("");
     const falta = (p, texto) => { setPaso(p); setError(texto); };
     if (!f.fecha) return falta("saludo", "Falta la fecha.");
@@ -198,10 +207,15 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
       : servicioSel ? `Consultó el servicio ${servicioSel.servicio} del ${ui.fmtDate(servicioSel.fecha)}: ${servicioSel.etiqueta}` : "Consultó un servicio que no aparece en la plataforma";
     const yaAnotado = revisado && (lead?.gestiones || []).some((g) => String(g.nota || "").startsWith(revisado));
     const gestiones = [...(lead?.gestiones || []), ...recordatorios, ...(cambio || (revisado && !yaAnotado) ? [{ fecha: new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), nota: [revisado, f.nota.trim()].filter(Boolean).join(". "), ...(consulta && servicioSel ? { servicio: servicioSel.servicio } : {}) }] : [])];
+    // La visita de diagnóstico: cuando se envió el mensaje o cambió la fecha o el objetivo.
+    if (!aparte && (visitaEnviada || (visita.fecha && (visita.fecha !== visitaGuardada?.fecha || visita.para !== visitaGuardada?.para)))) {
+      const objetivo = OBJETIVOS_VISITA.find(([k]) => k === visita.para)[1].toLowerCase();
+      gestiones.push({ fecha: visitaEnviada || new Date().toISOString(), usuario: session.name || "", resultado: G.estadoDe(f), paso: "diagnostico", diagnostico: visita, nota: `Diagnóstico gratuito (${objetivo})${visita.fecha ? ` para el ${ui.fmtDate(visita.fecha)}` : ""}${visitaEnviada ? ": mensaje enviado" : ""}` });
+    }
     const { nota, ...datos } = f;
     setBusy(true);
     try {
-      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo.trim() : null, productos: todos, valor_cotizado: total, objeciones, gestiones, etapa: aparte ? null : paso }, yProgramar);
+      await onSave({ ...datos, nombre: f.nombre.trim() || null, telefono: f.telefono.trim(), departamento: f.departamento || null, ciudad: f.ciudad.trim() || null, barrio: f.barrio.trim() || null, direccion: f.direccion.trim() || null, motivo: f.resultado === "No efectiva" || aparte ? f.motivo.trim() : null, productos: todos, valor_cotizado: total, objeciones, gestiones, etapa: aparte ? null : paso }, yProgramar, yVisita ? visita : null);
     } catch (e) { setError(`No se pudo guardar: ${e.message}`); setBusy(false); }
     return undefined;
   };
@@ -387,6 +401,31 @@ export default function LeadModal({ ui, session, leads, services, technicians, l
           <button type="button" className="amg-btn ghost amg-tv-ofrecer" style={{ fontSize: 12, padding: "2px 6px", marginTop: 6 }} onClick={() => setTvCot((x) => ({ ...x, quiere: "si" }))}><Plus size={12} /> Instalación de TV y soporte</button>
         )}
         {G.cotizados(todos).length > 0 && guion("cotizacion", "Enviar la cotización")}
+      </>)}
+
+      {!aparte && paso === "diagnostico" && (<>
+        <div style={{ fontSize: 12.5, color: "var(--text-dim)", marginBottom: 8 }}>Visita para revisar en el sitio antes de instalar. <b>La inspección es gratuita</b>; para confirmar el servicio se pide el 50 % de lo cotizado.</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 12.5 }}>
+          ¿Para qué es la visita?
+          {OBJETIVOS_VISITA.map(([k, t]) => <button type="button" key={k} className={`amg-btn amg-d-para-${k} ${visita.para === k ? "primary" : ""}`} style={{ fontSize: 12, padding: "3px 10px" }} onClick={() => setVisita((x) => ({ ...x, para: k }))}>{t}</button>)}
+          <span style={{ marginLeft: 8 }}>Fecha de la visita</span>
+          <input type="date" className="amg-input amg-d-fecha" style={{ width: 150 }} value={visita.fecha} onChange={(e) => setVisita((x) => ({ ...x, fecha: e.target.value }))} />
+        </div>
+        {ordenVisita && <div className="amg-alert amg-d-orden" style={{ marginTop: 10, ...okBox }}><Check size={14} /> Inspección programada: {ordenVisita.orden_no} para el {ui.fmtDate(visitaOrden?.scheduled_date || ordenVisita.fecha)}{visitaOrden?.estado ? ` · ${visitaOrden.estado}` : ""}.</div>}
+        {!visitaAbierta && !["Sin cobertura", "No prestamos el servicio", "No efectiva"].includes(f.resultado) && (
+          <div style={{ marginTop: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="amg-btn primary amg-d-programar" disabled={busy || !geo} onClick={() => guardar(false, true)}><CalendarPlus size={14} /> Guardar y programar la inspección</button>
+            <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Entra como servicio particular «{G.TIPO_DIAGNOSTICO}», sin costo.</span>
+          </div>
+        )}
+        {aCobrar > 0 ? (<>
+          <div className="amg-d-valores" style={{ fontSize: 13.5, marginTop: 10 }}>Valor cotizado: <b>{G.cop(aCobrar)}</b> · Anticipo (50 %): <b>{G.cop(aCobrar / 2)}</b></div>
+          <Guion clave="diagnostico" titulo="Visita de diagnóstico" telefono={f.telefono} onUsar={() => setVisitaEnviada(new Date().toISOString())} texto={llenar(guiones.pasos.diagnostico, { ...datosGuion, anticipo: G.cop(aCobrar / 2), objetivo: OBJETIVOS_VISITA.find(([k]) => k === visita.para)[2], agenda: visitaAbierta ? `Tu visita quedó programada para el ${ui.fmtDate(visitaOrden?.scheduled_date || ordenVisita.fecha)}. El técnico se comunicará contigo antes de llegar.` : visita.fecha ? `Tu visita queda para el ${ui.fmtDate(visita.fecha)}. ¿Te queda bien?` : "¿Qué día te queda bien para la visita?" })} />
+          {faltanCuentas}
+          <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: 8 }}>Cuando pague el anticipo: en <b>Cierre</b> márcala <b>Efectiva</b>, guarda y regístralo en <b>Cobro</b> (queda como Abono).</div>
+        </>) : (
+          <div className="amg-d-sinvalor" style={{ fontSize: 12.5, color: "var(--accent)", marginTop: 10 }}>Falta el valor cotizado: el mensaje pide el 50 %. <button type="button" className="amg-btn ghost" style={{ padding: "0 4px", fontSize: 12 }} onClick={() => setPaso("cotizacion")}>Ir a Cotización</button></div>
+        )}
       </>)}
 
       {!aparte && paso === "objeciones" && (<>
