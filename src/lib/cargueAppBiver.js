@@ -2,6 +2,8 @@
 // las 21 columnas de la plantilla y al final LINEA y SUBLINEA del producto y la EMPRESA del servicio, separadas por punto y coma, una fila por producto, en la codificación de Excel en Windows (la Ñ y las tildes salen bien).
 import { numerosDeTelefono } from "./whatsapp";
 import { supabase } from "./supabaseClient";
+import { instalacionesPorServicio, productoTv, minutosTv } from "./tv/tvFilas";
+import { CODIGO_INSTTV } from "./tv/tvText";
 
 export const COLUMNAS_APP = ["FECHA SERVICIO", "SERVICIO", "NOMBRE CLIENTE", "DIRECCION", "TELEFONO CLIENTE", "COMENTARIO DIRECCION", "DEPARTAMENTO", "CIUDAD", "BARRIO", "NOMBRE PRODUCTO", "CODIGO PRODUCTO",
   "TIEMPO ARMADO (MINS)", "WHATSAPP CLIENTE", "TECNICO SUGERIDO", "IMAGEN PRODUCTO", "APELLIDO CLIENTE", "DESCRIPCION PRODUCTO", "CEDULA CLIENTE", "LONGITUD", "LATITUD", "PAIS", "LINEA", "SUBLINEA", "EMPRESA"];
@@ -55,6 +57,19 @@ export function serviciosParaApp({ services, technicians, fecha, pasa = () => tr
   return { items, fuera: { sinApp: lista(sinApp), sinId: lista(sinId), sinTecnico, cancelados } };
 }
 
+// Debajo de cada servicio con instalación de TV, una fila aparte para el mismo técnico (empresa PARTICULAR, código INSTTV). El número INSTTV
+// se asigna cuando la instalación queda Realizada; antes sale con el número del servicio de Jamar.
+export function conInstalacionesTv(items, ofertas) {
+  const oferta = new Map((ofertas || []).map((o) => [String(o.servicio), o]));
+  const itemDe = new Map(items.map((x) => [x.s, x]));
+  const instalaciones = instalacionesPorServicio(items.map((x) => x.s), (servicio) => oferta.get(servicio));
+  return items.flatMap((x) => {
+    const tv = instalaciones.get(String(x.s.servicioExterno));
+    if (!tv || itemDe.get(tv.s) !== x) return [x];
+    return [x, { ...x, tvId: tv.o.id, servicio: tv.o.numero_insttv || x.s.servicioExterno, producto: productoTv(tv.o), codigo: CODIGO_INSTTV, minutos: minutosTv(tv.o), linea: "", sublinea: "", empresa: "PARTICULAR" }];
+  });
+}
+
 // Línea y sublínea del maestro de productos, por código (solo productos activos que tengan línea).
 export async function lineasDelMaestro(codigos) {
   const lista = [...new Set((codigos || []).map((c) => String(c || "").trim()).filter(Boolean))];
@@ -72,8 +87,8 @@ export const conLinea = (items, maestro) => items.map((x) => ({ ...x, ...(maestr
 // Una fila por producto (un registro que agrupa varias unidades sale una vez por unidad).
 export function filasApp(items, fecha) {
   return items.flatMap((x) => {
-    const fila = [fechaApp(fecha), x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", x.cedula, "", "", "", x.linea, x.sublinea, x.empresa].map(limpio);
-    return Array.from({ length: unidadesDe(x.s) }, () => fila);
+    const fila = [fechaApp(fecha), x.servicio || x.s.servicioExterno, x.cliente, x.direccion, x.telefono, x.senas, x.depto, x.ciudad, x.barrio, x.producto, x.codigo, x.minutos, WHATSAPP_APP, String(x.tecnico.appBiverId).trim(), "", "", "", x.cedula, "", "", "", x.linea, x.sublinea, x.empresa].map(limpio);
+    return Array.from({ length: x.tvId ? 1 : unidadesDe(x.s) }, () => fila);
   });
 }
 
