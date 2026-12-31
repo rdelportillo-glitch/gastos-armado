@@ -117,6 +117,8 @@ import { construirPivot, pivotJpgBlob } from "./lib/resumenPivot";
 import { planDesdeCarga, buildRegionsPdf, buildSummaryPdf, downloadBlob, CSV_HEADERS as ASIG_CSV_HEADERS, filaCsvDeRegistro } from "./lib/asignacion/outputs";
 import { loadOffersByServicio, loadTvConfig, esProductoTv, sinMontajeTv, tvTexto } from "./lib/tv/tvData";
 import { esParticular, textoPulgadas, tvLlevaInstalacion, CODIGO_INSTTV } from "./lib/tv/tvText";
+import { instalacionesPorServicio } from "./lib/tv/tvFilas";
+import { filasCargaConTv } from "./lib/asignacion/csvHistoricoTv";
 import { loadChangeEmailConfig, saveChangeEmailConfig, CAMBIO_EMAIL_DEFAULT, loadMasters as loadAsignacionMasters, loadRules as loadAsignacionRules, DEFAULT_RULES as DEFAULT_ASIG_RULES } from "./lib/asignacion/data";
 import { listasGeo } from "./lib/programacion/progData";
 import { loadAuxilio, saveAuxilio, valorAuxilio, ciudadConPyP, AUXILIO_DEFAULT, CONTRATOS, plano as planoAux, cargarArmadosAlmacen } from "./lib/auxilioMovilidad";
@@ -4558,13 +4560,13 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
   // Lo que pinta la tabla: los registros y, debajo del último de cada servicio con instalación de TV, la fila de esa instalación. Esa fila es de consulta: no se audita,
   // no se selecciona y no suma en los totales. Con un filtro de causal, de Extreme o de auditado no sale.
   const conTv = !causalQ && !estadoQ && !extremeQ && !auditadoQ && (!empresaFQ || empresaFQ === "PARTICULAR") && (!tipoQ || tipoQ === CODIGO_INSTTV);
-  const ultimoConTv = new Map();
-  if (conTv) base.forEach((s) => { if (instalacionTvDe(s) && !esFotoReprogramada(s) && !(s.asig && s.asig.cancelada)) ultimoConTv.set(String(s.servicioExterno), s.id); });
+  const instalaciones = conTv ? instalacionesPorServicio(base, (servicio) => ofertasTv.get(servicio)) : new Map();
   const enRows = new Set(rows);
   const filasTabla = [];
   base.forEach((s) => {
     if (enRows.has(s)) filasTabla.push({ s });
-    if (ultimoConTv.get(String(s.servicioExterno)) === s.id) filasTabla.push({ s, tv: instalacionTvDe(s) });
+    const tv = instalaciones.get(String(s.servicioExterno));
+    if (tv && tv.s === s) filasTabla.push({ s, tv: tv.o });
   });
 
   const saveEdit = (data) => {
@@ -4819,11 +4821,17 @@ function AuditoriaCarga({ db, persist, addAudit, session, onGoTech, datosFrescos
     } catch (e) { setWspAviso(`No se pudo generar la imagen del resumen: ${e.message}`); }
   };
   const exportCSV = async () => {
-    const ordenadas = ordenarComoAsignacion(rows);
-    const valorTvDe = await cargarValoresTv(ordenadas);
+    // Las instalaciones de TV van como fila aparte, igual que en la tabla. Se vuelven a consultar para que salgan como están ahora.
+    let ofertas = ofertasTv;
+    try { ofertas = new Map((await loadOffersByServicio(base.map((s) => s.servicioExterno))).map((o) => [String(o.servicio), o])); } catch (e) { /* con las que hay en pantalla */ }
+    const instalacionesCsv = conTv ? instalacionesPorServicio(base, (servicio) => ofertas.get(servicio)) : new Map();
+    const conInstalacion = new Set([...instalacionesCsv.values()].map((x) => x.s));
+    const lista = ordenarComoAsignacion(base.filter((s) => enRows.has(s) || conInstalacion.has(s)));
+    const valorTvDe = await cargarValoresTv(lista);
     // Las filas y los encabezados salen de csvCarga.js: el cierre del día guarda la misma fila en el histórico, así el CSV del Histórico de asignación es igual a este.
-    const filas = filasCsvCarga({ registros: ordenadas, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOf(s)), coordDe: coordDeRegistro });
-    downloadCSV("auditoria_carga.csv", CSV_CARGA_HEADERS, filas);
+    const filas = filasCsvCarga({ registros: lista, technicians: db.technicians, causales: db.causales, valorTvDe, regionLabelDe: (s) => regionLabel(regionOf(s)), coordDe: coordDeRegistro });
+    const filaDe = new Map(lista.map((s, i) => [s, filas[i]]));
+    downloadCSV("auditoria_carga.csv", CSV_CARGA_HEADERS, filasCargaConTv({ lista, filas: filaDe, incluidos: enRows, instalaciones: instalacionesCsv }));
   };
 
   // PDF de rutas desde Carga: mismo formato que el de Asignación por región, pero con lo que hay hoy en Carga (reasignaciones y cambios incluidos)

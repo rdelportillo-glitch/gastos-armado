@@ -3,6 +3,7 @@
 import { CSV_CARGA_HEADERS } from "./csvCarga";
 import { ddmmyyyy } from "./outputs";
 import { esParticular, numeroInstTv, CODIGO_INSTTV } from "../tv/tvText";
+import { productoTv, minutosTv, valorTvRealizada } from "../tv/tvFilas";
 
 const EMPRESA = "PARTICULAR";
 const VALOR = "VALOR INSTALACION DE TV";
@@ -31,6 +32,31 @@ export function filaCsvDeTv(r, { usuario, regionLabel, coordDe }) {
     "Región": regionLabel(r.region), COORDINADOR: coordDe(r.departamento),
   };
   return CSV_CARGA_HEADERS.map((h) => (o[h] === undefined || o[h] === null ? "" : o[h]));
+}
+
+// CSV de Carga: la fila de la instalación parte de la del mueble (cliente, dirección, técnico, apoyo) y cambia lo propio de la TV.
+// Lo del armado (causales, auditoría, resultado de Extreme) queda vacío.
+const SIN_DATO_EN_TV = ["CLIENTE REPORTA", "TIPOARMADO", "ARMADO?", "CAUSALES", "SUBCAUSALES", "GARANTIA", "SOLUCION", "AUDITORIA", "PRIMER PISO", "Causal auditada", "Diagnóstico Extreme", "TIPO DE PAGO", "Estado Extreme", "Causal Extreme"];
+export function filaCargaDeTv(filaMueble, oferta, servicio) {
+  return poner(filaMueble, {
+    ...Object.fromEntries(SIN_DATO_EN_TV.map((h) => [h, ""])),
+    EMPRESA, SERVICIO: oferta.numero_insttv || filaMueble[CSV_CARGA_HEADERS.indexOf("SERVICIO")], PRODUCTO: productoTv(oferta), "CÓDIGO": CODIGO_INSTTV, TIEMPO: minutosTv(oferta),
+    OBSERVACION: CODIGO_INSTTV, NOTAS: `Servicio Jamar ${servicio}`, [VALOR]: valorTvRealizada(oferta),
+  });
+}
+
+// Filas del CSV de Carga con cada instalación de TV debajo de la última línea de su servicio. lista: registros ya ordenados, incluidos los que solo acompañan
+// a una instalación (con filtro de empresa PARTICULAR); filas: Map registro → su fila; incluidos: los registros que sí salen; instalaciones: de instalacionesPorServicio.
+export function filasCargaConTv({ lista, filas, incluidos, instalaciones }) {
+  const ultima = new Map();
+  lista.forEach((s, i) => ultima.set(String(s.servicioExterno), i));
+  return lista.flatMap((s, i) => {
+    const servicio = String(s.servicioExterno);
+    const tv = instalaciones.get(servicio);
+    // El valor de la TV va en su propia fila, no en la del mueble, para no sumarlo dos veces.
+    const propia = incluidos.has(s) ? [tv ? poner(filas.get(s), { [VALOR]: "" }) : filas.get(s)] : [];
+    return tv && ultima.get(servicio) === i ? [...propia, filaCargaDeTv(filas.get(tv.s), tv.o, servicio)] : propia;
+  });
 }
 
 // Pone cada registro de TV justo debajo de las líneas de su servicio ese día (si no están, al final de ese día). lista y tv: [{ r, fila }], lista ya ordenada por día descendente.

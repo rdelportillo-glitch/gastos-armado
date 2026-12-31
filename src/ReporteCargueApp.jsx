@@ -4,6 +4,7 @@ import { Download, AlertTriangle } from "lucide-react";
 import * as A from "./lib/cargueAppBiver";
 import { downloadBlob } from "./lib/asignacion/outputs";
 import { useZonaCoord } from "./lib/useCoordinadores";
+import { loadOffersByServicio } from "./lib/tv/tvData";
 
 /* ============================================================================
    CARGUE A APP DE BIVER (Reportes)
@@ -23,7 +24,20 @@ export default function ReporteCargueApp({ db, ui }) {
 
   const deptos = useMemo(() => [...new Set((db.services || []).filter((s) => s.servicioExterno && s.date === fecha).map((s) => (s.asig && s.asig.depto) || s.departamentoExterno).filter(Boolean))].sort(), [db.services, fecha]);
   const coordinadores = useMemo(() => [...new Set(deptos.map((d) => zona.coordDe(d)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), [deptos, zona.nombres]);
-  const { items: delDia, fuera } = useMemo(() => A.serviciosParaApp({ services: db.services, technicians: db.technicians, fecha, pasa: (d) => (!depto || d === depto) && (!coord || zona.coordDe(d) === coord) }), [db.services, db.technicians, fecha, depto, coord, zona.nombres]);
+  const { items: deCarga, fuera } = useMemo(() => A.serviciosParaApp({ services: db.services, technicians: db.technicians, fecha, pasa: (d) => (!depto || d === depto) && (!coord || zona.coordDe(d) === coord) }), [db.services, db.technicians, fecha, depto, coord, zona.nombres]);
+  // Instalaciones de TV de los servicios del día. Mientras se consultan no se puede descargar, para que el archivo no salga sin ellas.
+  const serviciosDia = useMemo(() => [...new Set(deCarga.map((x) => String(x.s.servicioExterno)))].sort().join("|"), [deCarga]);
+  const [tv, setTv] = useState({ de: "", ofertas: [], error: "" });
+  useEffect(() => {
+    if (!serviciosDia) return undefined;
+    let vivo = true;
+    loadOffersByServicio(serviciosDia.split("|"))
+      .then((ofertas) => { if (vivo) setTv({ de: serviciosDia, ofertas, error: "" }); })
+      .catch((e) => { if (vivo) setTv({ de: serviciosDia, ofertas: [], error: e.message }); });
+    return () => { vivo = false; };
+  }, [serviciosDia]);
+  const cargandoTv = !!serviciosDia && tv.de !== serviciosDia;
+  const delDia = useMemo(() => A.conInstalacionesTv(deCarga, tv.ofertas), [deCarga, tv.ofertas]);
   // elegidos: null = todos (también los que se marquen después en Personal).
   const [elegidos, setElegidos] = useState(leerElegidos);
   const [buscar, setBuscar] = useState("");
@@ -69,8 +83,10 @@ export default function ReporteCargueApp({ db, ui }) {
         <label className="amg-label" style={{ margin: 0 }}>Fecha del servicio</label><input type="date" className="amg-input" style={{ width: 160 }} value={fecha} onChange={(e) => { setFecha(e.target.value); setDepto(""); setCoord(""); }} />
         <select className="amg-select" style={{ width: 220 }} value={depto} onChange={(e) => setDepto(e.target.value)}><option value="">Todos los departamentos</option>{deptos.map((d) => <option key={d}>{d}</option>)}</select>
         <select className="amg-select" style={{ width: 220 }} value={coord} onChange={(e) => setCoord(e.target.value)}><option value="">Todos los coordinadores</option>{coordinadores.map((c) => <option key={c}>{c}</option>)}</select>
-        <button className="amg-btn primary" style={{ marginLeft: "auto" }} disabled={!filas.length} onClick={descargar}><Download size={14} /> Descargar archivo para la APP</button>
+        <button className="amg-btn primary" style={{ marginLeft: "auto" }} disabled={!filas.length || cargandoTv} onClick={descargar}><Download size={14} /> {cargandoTv ? "Consultando instalaciones de TV..." : "Descargar archivo para la APP"}</button>
       </div>
+
+      {tv.error && <div className="amg-alert warn" style={{ marginBottom: 14 }}>No se pudieron consultar las instalaciones de TV: el archivo saldría sin ellas. {tv.error}</div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px,1fr))", gap: 12, marginBottom: 14 }}>
         <ui.StatCard label="Filas del archivo" value={filas.length} sub="una por producto" accent />
@@ -116,9 +132,9 @@ export default function ReporteCargueApp({ db, ui }) {
           <thead><tr><th>Técnico (ID APP)</th><th>Servicio</th><th>Cliente</th><th>Cédula</th><th>Teléfonos</th><th>Ciudad / barrio</th><th>Producto</th><th>Código</th><th>Línea</th><th>Sublínea</th><th>Min</th><th>Empresa</th></tr></thead>
           <tbody>
             {items.map((x) => (
-              <tr key={x.s.id}>
+              <tr key={x.tvId ? `tv-${x.tvId}` : x.s.id}>
                 <td>{x.tecnico.name} <span className="amg-mono" style={{ color: "var(--accent)" }}>({x.tecnico.appBiverId})</span></td>
-                <td className="amg-mono">{x.s.servicioExterno}</td><td>{x.cliente}</td><td className="amg-mono">{x.cedula || "-"}</td><td className="amg-mono" style={{ fontSize: 11.5 }}>{x.telefono || "-"}</td>
+                <td className="amg-mono">{x.servicio || x.s.servicioExterno}</td><td>{x.cliente}</td><td className="amg-mono">{x.cedula || "-"}</td><td className="amg-mono" style={{ fontSize: 11.5 }}>{x.telefono || "-"}</td>
                 <td>{x.ciudad}<div style={{ fontSize: 11, color: "var(--text-faint)" }}>{x.barrio}</div></td><td>{x.producto}</td><td className="amg-mono">{x.codigo}</td><td>{x.linea || "-"}</td><td>{x.sublinea || "-"}</td><td className="amg-mono">{x.minutos || "-"}</td><td>{x.empresa}</td>
               </tr>
             ))}
