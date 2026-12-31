@@ -1670,10 +1670,12 @@ function useFechaPago(db) {
 }
 const textoEnvioBanco = (ultimoEnvioHoy) => fmtDateTime(ultimoEnvioHoy).replace(/^[^,]*,\s*/, "");
 
+const PRESUPUESTOS = ["Operaciones", "Comercial"];
+
 function RegistrarGasto({ db, persist, addAudit, session, onGoInventario }) {
   const L = useLookups(db);
   const { hoy, ultimoEnvioHoy, fechaSugerida } = useFechaPago(db);
-  const blank = { date: fechaSugerida, payee: "personal", technicianId: "", supplierId: "", categoryId: "", subcategoryId: "", productId: "", conceptManual: "", manualMode: false, quantity: 1, unitValue: "", observation: "", attachment: "" };
+  const blank = { date: fechaSugerida, payee: "personal", technicianId: "", supplierId: "", categoryId: "", subcategoryId: "", productId: "", conceptManual: "", manualMode: false, quantity: 1, unitValue: "", observation: "", attachment: "", budget: "" };
   const [form, setForm] = useState(blank);
   const [fechaTocada, setFechaTocada] = useState(false); // si la persona cambia la fecha a mano, ya no se toca
   useEffect(() => { if (!fechaTocada) setForm((f) => (f.date === fechaSugerida ? f : { ...f, date: fechaSugerida })); }, [fechaSugerida, fechaTocada]);
@@ -1701,7 +1703,7 @@ function RegistrarGasto({ db, persist, addAudit, session, onGoInventario }) {
     return db.expenses.some((e) => e.status === "Activo" && e.technicianId === form.technicianId && e.subcategoryId === selectedSub.id);
   }, [selectedSub, form.technicianId, db.expenses, aProveedor]);
 
-  const canSave = !bloqueadoPorInventario && (aProveedor ? form.supplierId : form.technicianId) && form.categoryId && form.subcategoryId && (form.productId || form.conceptManual.trim()) && form.quantity && form.unitValue && (!selectedTech || selectedTech.status === "Activo" || includeRetired);
+  const canSave = !bloqueadoPorInventario && form.budget && (aProveedor ? form.supplierId : form.technicianId) && form.categoryId && form.subcategoryId && (form.productId || form.conceptManual.trim()) && form.quantity && form.unitValue && (!selectedTech || selectedTech.status === "Activo" || includeRetired);
 
   const reset = (keepDims) => {
     setForm(keepDims ? { ...blank, payee: form.payee, technicianId: form.technicianId, supplierId: form.supplierId, categoryId: form.categoryId, subcategoryId: form.subcategoryId, date: form.date } : blank);
@@ -1716,7 +1718,7 @@ function RegistrarGasto({ db, persist, addAudit, session, onGoInventario }) {
       quantity: parseFloat(form.quantity), unitValue: parseFloat(form.unitValue), totalValue: total,
       observation: form.observation, responsibleUserId: session.id, status: "Activo",
       annulReason: "", annulUserId: "", annulDate: "", createdAt: new Date().toISOString(),
-      attachmentName: form.attachment || "",
+      attachmentName: form.attachment || "", budget: form.budget,
     };
     let next = { ...db, expenses: [exp, ...db.expenses] };
     next = addAudit(next, { userId: session.id, action: "Registro de gasto", record: exp.id, oldValue: "-", newValue: fmtCOP(exp.totalValue) });
@@ -1771,7 +1773,12 @@ function RegistrarGasto({ db, persist, addAudit, session, onGoInventario }) {
               : <SearchSelect options={techOptions} value={form.technicianId} onChange={(v) => setForm({ ...form, technicianId: v })} placeholder="Buscar persona de Personal..." />}
           </div>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14 }}>
+          <div><label className="amg-label">Presupuesto</label>
+            <select className="amg-select amg-presupuesto" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })}>
+              <option value="">Seleccionar</option>{PRESUPUESTOS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
           <div><label className="amg-label">Categoría</label><SearchSelect options={catOptions} value={form.categoryId} onChange={(v) => setForm({ ...form, categoryId: v, subcategoryId: "", productId: "" })} placeholder="Seleccionar categoría" /></div>
           <div><label className="amg-label">Subcategoría</label><SearchSelect options={subOptions} value={form.subcategoryId} onChange={(v) => setForm({ ...form, subcategoryId: v, productId: "" })} placeholder="Seleccionar subcategoría" disabled={!form.categoryId} /></div>
         </div>
@@ -1815,6 +1822,7 @@ function RegistrarGasto({ db, persist, addAudit, session, onGoInventario }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
             <Row k="Fecha" v={fmtDate(form.date)} />
             <Row k={aProveedor ? "Proveedor" : "Personal"} v={aProveedor ? selectedSupplier?.name : selectedTech?.name} />
+            <Row k="Presupuesto" v={form.budget} />
             <Row k="Categoría" v={L.catById[form.categoryId]?.name} />
             <Row k="Subcategoría" v={L.subById[form.subcategoryId]?.name} />
             <Row k="Concepto" v={selectedProd?.name || form.conceptManual} />
@@ -1843,7 +1851,7 @@ function EditarGastoModal({ db, expense: e0, session, persist, addAudit, onClose
   const L = useLookups(db);
   const tienePagador = !!(e0.technicianId || e0.supplierId); // los gastos del banco no tienen persona ni proveedor
   const [f, setF] = useState({ date: e0.date, payee: e0.supplierId ? "proveedor" : "personal", technicianId: e0.technicianId || "", supplierId: e0.supplierId || "", categoryId: e0.categoryId, subcategoryId: e0.subcategoryId,
-    productId: e0.productId || "", conceptManual: e0.conceptManual || "", manualMode: !e0.productId, quantity: e0.quantity, unitValue: e0.unitValue, observation: e0.observation || "" });
+    productId: e0.productId || "", conceptManual: e0.conceptManual || "", manualMode: !e0.productId, quantity: e0.quantity, unitValue: e0.unitValue, observation: e0.observation || "", budget: e0.budget || "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (p) => setF((x) => ({ ...x, ...p }));
@@ -1864,12 +1872,12 @@ function EditarGastoModal({ db, expense: e0, session, persist, addAudit, onClose
     const nombrePagador = (x) => (x.supplierId ? (L.supById[x.supplierId]?.name || "Proveedor") : x.technicianId ? (L.techById[x.technicianId]?.name || "-") : "-");
     const nuevo = { ...e0, date: f.date, technicianId: tienePagador ? (aProveedor ? null : f.technicianId) : null, supplierId: tienePagador ? (aProveedor ? f.supplierId : null) : null,
       categoryId: f.categoryId, subcategoryId: f.subcategoryId, productId: f.productId || null, conceptManual: f.productId ? "" : f.conceptManual.trim(),
-      quantity: parseFloat(f.quantity), unitValue: parseFloat(f.unitValue), totalValue: total, observation: f.observation };
+      quantity: parseFloat(f.quantity), unitValue: parseFloat(f.unitValue), totalValue: total, observation: f.observation, budget: f.budget };
     const cambios = [];
     const dif = (campo, a, b) => { if (String(a ?? "") !== String(b ?? "")) cambios.push(campo + ": " + (a === "" || a === null || a === undefined ? "-" : a) + " → " + (b === "" || b === null || b === undefined ? "-" : b)); };
     dif("fecha", e0.date, nuevo.date); dif("pagado a", nombrePagador(e0), nombrePagador(nuevo));
     dif("categoría", L.catById[e0.categoryId]?.name, L.catById[nuevo.categoryId]?.name); dif("subcategoría", L.subById[e0.subcategoryId]?.name, L.subById[nuevo.subcategoryId]?.name);
-    dif("concepto", conceptOf(e0, L), conceptOf(nuevo, L)); dif("cantidad", e0.quantity, nuevo.quantity); dif("valor unitario", fmtCOP(e0.unitValue), fmtCOP(nuevo.unitValue)); dif("observación", e0.observation || "", nuevo.observation || "");
+    dif("concepto", conceptOf(e0, L), conceptOf(nuevo, L)); dif("cantidad", e0.quantity, nuevo.quantity); dif("valor unitario", fmtCOP(e0.unitValue), fmtCOP(nuevo.unitValue)); dif("observación", e0.observation || "", nuevo.observation || ""); dif("presupuesto", e0.budget || "", nuevo.budget);
     if (!cambios.length) { onClose(); return; }
     setBusy(true);
     const next = addAudit({ ...db, expenses: db.expenses.map((e) => (e.id === e0.id ? nuevo : e)) }, { userId: session.id, action: "Edición de gasto", record: e0.id, oldValue: fmtCOP(e0.totalValue), newValue: (fmtCOP(nuevo.totalValue) + " — " + cambios.join(" · ")).slice(0, 900) });
@@ -1904,7 +1912,12 @@ function EditarGastoModal({ db, expense: e0, session, persist, addAudit, onClose
             ) : (<><label className="amg-label">Pagado a</label><div className="amg-input" style={{ background: "var(--panel)", color: "var(--text-dim)" }}>{e0.bankMovementId ? "Banco (costo financiero)" : "Sin persona ni proveedor"}</div></>)}
           </div>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
+          <div><label className="amg-label">Presupuesto</label>
+            <select className="amg-select amg-presupuesto" value={f.budget} onChange={(e) => set({ budget: e.target.value })}>
+              <option value="">{e0.budget ? "Seleccionar" : "Sin presupuesto"}</option>{PRESUPUESTOS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
           <div><label className="amg-label">Categoría</label><SearchSelect options={catOptions} value={f.categoryId} onChange={(v) => set({ categoryId: v, subcategoryId: "", productId: "" })} placeholder="Seleccionar categoría" /></div>
           <div><label className="amg-label">Subcategoría</label><SearchSelect options={subOptions} value={f.subcategoryId} onChange={(v) => set({ subcategoryId: v, productId: "" })} placeholder="Seleccionar subcategoría" disabled={!f.categoryId} /></div>
         </div>
@@ -2073,9 +2086,9 @@ function Historial({ db, persist, addAudit, session, onGoTech }) {
     // Departamento: el de la persona de Personal; los proveedores, los gastos del banco y las compras de stock no tienen departamento y salen como "Todos".
     const deptoDe = (e) => (e.technicianId ? (L.techById[e.technicianId]?.department || "Sin departamento") : "Todos");
     downloadCSV("historial_gastos.csv",
-      ["Fecha", "Registrado (fecha y hora)", "Enviado al banco (fecha y hora)", "Pagado a", "Tipo", "Departamento", "Categoría", "Subcategoría", "Concepto", "Cantidad", "Valor unitario", "Valor total", "Responsable", "Estado", "Observación"],
+      ["Fecha", "Registrado (fecha y hora)", "Enviado al banco (fecha y hora)", "Pagado a", "Tipo", "Departamento", "Categoría", "Subcategoría", "Concepto", "Cantidad", "Valor unitario", "Valor total", "Responsable", "Estado", "Observación", "Presupuesto"],
       // Una compra distribuida sale en una fila por departamento (más lo que quede sin distribuir): la suma sigue siendo el valor del gasto.
-      rows.flatMap((e) => (reparto[e.id] || [null]).map((p) => [fmtDate(e.date), fmtDateTime(e.createdAt), fmtDateTime(e.bankSentAt), e.technicianId ? L.techById[e.technicianId]?.name : e.supplierId ? (L.supById[e.supplierId]?.name || "Proveedor") : e.bankMovementId ? "Banco" : "Compra de stock", e.technicianId ? "Personal" : e.supplierId ? "Proveedor" : e.bankMovementId ? "Banco" : "Compra de stock", (p && p.depto) || deptoDe(e), L.catById[e.categoryId]?.name, L.subById[e.subcategoryId]?.name, conceptOf(e, L) + (p ? (p.depto ? " · enviado a " + p.depto : " · sin distribuir") : ""), num(p ? p.cantidad : e.quantity), num(e.unitValue), num(p ? p.valor : e.totalValue), L.userById[e.responsibleUserId]?.name, e.status, e.observation]))
+      rows.flatMap((e) => (reparto[e.id] || [null]).map((p) => [fmtDate(e.date), fmtDateTime(e.createdAt), fmtDateTime(e.bankSentAt), e.technicianId ? L.techById[e.technicianId]?.name : e.supplierId ? (L.supById[e.supplierId]?.name || "Proveedor") : e.bankMovementId ? "Banco" : "Compra de stock", e.technicianId ? "Personal" : e.supplierId ? "Proveedor" : e.bankMovementId ? "Banco" : "Compra de stock", (p && p.depto) || deptoDe(e), L.catById[e.categoryId]?.name, L.subById[e.subcategoryId]?.name, conceptOf(e, L) + (p ? (p.depto ? " · enviado a " + p.depto : " · sin distribuir") : ""), num(p ? p.cantidad : e.quantity), num(e.unitValue), num(p ? p.valor : e.totalValue), L.userById[e.responsibleUserId]?.name, e.status, e.observation, e.budget]))
     );
   };
 
